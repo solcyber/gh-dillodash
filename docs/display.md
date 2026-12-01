@@ -224,7 +224,7 @@ the mullions themselves.
 ![w steps out of the room: the plain dashboard, the same night, for getting work done](shots/room-off.png)
 
 `w` steps out to the plain dashboard (the brass plaque under the window
-says so) and back in; while you are out the key bar shows `W room`. The
+says so) and back in; while you are out the key bar shows `w room`. The
 choice lasts until the window closes, so every night's window opens in the
 room again. Outside the window `w` shows the room anyway.
 

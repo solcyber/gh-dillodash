@@ -13,7 +13,7 @@ import (
 // A config pulled from a repo (`config pull`) carries its source and
 // blob sha in a header. The dashboard compares that sha with the repo's
 // now and then: when the repo has a newer file, the status line says so
-// and P pulls it and restarts into it, keeping the place. An approver
+// and U pulls it and restarts into it, keeping the place. An approver
 // running yesterday's window times is how a night goes wrong quietly.
 
 // configCheckEverySecs is how often the source is compared.

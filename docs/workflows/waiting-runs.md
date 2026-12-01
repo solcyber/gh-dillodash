@@ -43,6 +43,7 @@ deployment APIs.
 | `repos` | `"auto"` | `"auto"`: every repo of `orgs` with an environment that needs a reviewer (see [Which repos](#which-repos)). A list of `"owner/name"`: exactly those repos, which need not be review repos. |
 | `orgs` | `requested_orgs`, else the review repos' owners | With `"auto"`: the organizations to look in. |
 | `discover_ttl_secs` | `21600` | With `"auto"`: how long a discovery is kept. |
+| `poll_secs` | `30` | How often the waiting runs are read between refreshes, so a run that starts waiting on you shows within it (floor 10; `0` reads them only with the refresh). |
 | `cache` | `~/.cache/dillodash/waiting-repos-{org}.json` | With `"auto"`: the discovery cache. `{org}` is the organizations joined by `+`. |
 | `approval_comment` | `"dillodash: approved {workflow} run {run} in {repo}"` | The comment GitHub records with each approval. `{repo}` is `owner/name`, `{workflow}` the workflow's name, `{run}` the run id; any other placeholder is a config error. |
 

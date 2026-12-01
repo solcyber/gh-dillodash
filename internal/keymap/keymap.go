@@ -21,7 +21,7 @@ const (
 	CloseReopen = 'Z' // close or reopen an issue
 	Handoff     = 'H' // hand the open item to the agent
 	Promote     = 'P' // move a change one tier on
-	Window      = 'W' // the window's commands (/attend, /release)
+	Window      = 'W' // the window's commands (/attend, /release, /window-cancel)
 	Update      = 'U' // restart into the installed build, pull the newer config
 )
 

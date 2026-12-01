@@ -58,7 +58,7 @@ type Need struct {
 	What string
 }
 
-// Needs maps the release actions (the keys a, M, D and w) to the
+// Needs maps the release actions (the keys A, M, D and W) to the
 // release that last fixed them. A build older than an entry lacks that
 // fix, and the action says which version it needs instead of falling
 // back to a generic answer that hides the gap.
@@ -66,7 +66,7 @@ var Needs = map[string]Need{
 	"approve": {"v1.5.3", "release NOW on an approved release"},
 	"merge":   {"v1.5.3", "merging a release by hand"},
 	"deploy":  {"v1.5.4", "a release deploy held at an environment"},
-	"window":  {"v1.5.4", "w on a release"},
+	"window":  {"v1.5.4", "W on a release"},
 }
 
 // Gate is what a release action says before it runs on this build, or

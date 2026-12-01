@@ -14,7 +14,7 @@ list is empty.
 
 ## Install
 
-Needs the GitHub CLI (`gh` 2.x) and a terminal with 256 colors or
+Needs the GitHub CLI (`gh` 2.x; 2.49 or newer to verify updates) and a terminal with 256 colors or
 truecolor; the release binaries cover macOS, Linux, FreeBSD and Windows,
 and building from source needs Go 1.27.3 or newer.
 
@@ -51,7 +51,7 @@ installed beside the old one; `U` restarts into it where you were.
 `gh dillodash update` does it now and `--rollback` undoes it;
 `[update] auto = false` (or `DILLODASH_AUTO_UPDATE=0`, for one host under
 an org's pulled config) only warns: the header turns the version gold,
-`v1.5.2 → v1.5.4`, and `A`, `M`, `D` and `W` say what this build lacks
+`v2.8.0 → v2.9.0`, and `A`, `M`, `D`, `W` and `P` say what this build lacks
 before they run. Once a newer release is installed, those keys offer the
 restart first. `config check` lists every dillodash on the machine with
 its version and says whether auto-update is on. Remove it with
@@ -150,7 +150,7 @@ the line above it says what the row is waiting on.
 
 The essentials: `enter` opens, `A` approves, `C` comments, `M` merges,
 `D` approves deployments, `X` re-runs or cancels a run, `W` posts
-`/attend` or `/release` in a maintenance window, `U` restarts into an
+`/attend`, `/release` or `/window-cancel` for a maintenance window, `U` restarts into an
 update, `/` filters or searches, `d` is fortress mode, `w` steps out of
 the room in the release window (and back in), `?` is the help with every
 key and the glyph legend, `q` quits (`Esc` clears the filter instead).

@@ -1,9 +1,13 @@
 # Security
 
 dillodash acts on GitHub as you, with the token the `gh` CLI holds. It
-posts reviews and comments, merges when you press `M`, approves
-deployments when you press `D`, and nothing else. It never writes a token
-anywhere, and it refuses to run signed in as a bot account.
+writes only when you press a key that says so, and asks first: reviews
+and comments (and the commands posted as comments), merges (`M`),
+deployment approvals and rejections (`D`, `X`), run re-runs, cancels and
+dispatches (`X`), issue labels, assignees and state (`L`, `S`, `Z`, `H`),
+and, in a promote repo, the promotion branch, PR, merge and tag (`P`).
+The full list is in [docs/auth.md](docs/auth.md). It never writes a
+token anywhere, and it refuses to run signed in as a bot account.
 
 If you find a way to make it do more than the keys say, post something it
 did not show you, leak the token, or read what the token should not, please

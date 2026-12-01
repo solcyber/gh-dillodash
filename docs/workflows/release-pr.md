@@ -117,8 +117,8 @@ the day after it is enrolled, or at once after the cache file is deleted.
 
 ![The release-now prompt: the reason, its length meter, and the exact comment that will be posted](../shots/release-now-prompt.png)
 
-Open it with `enter` first. `A` refuses drafts, your own PRs, merged ones
-and a PR that is not a release, then offers:
+`A` works on the release's row or in its detail. It refuses drafts, your
+own PRs, merged ones and a PR that is not a release, then offers:
 
 - **queue it for the window (approve review)**, when
   `approval_queues_for_window = true` and the window workflow is enabled:
@@ -191,8 +191,8 @@ and a PR that is not a release, then offers:
   release, not a plan.
 - **Bumped.** A release the freeze left out of tonight (the manifest
   item's `bumped` flag) ends its rail as `bumped`; a bumped or rolled
-  release you approved says `bumped — a: release NOW` on its chip, and
-  its card's `a:` line says the same.
+  release you approved says `bumped — A: release NOW` on its chip, and
+  its card's `A:` line says the same.
 
 Without the window workflow, an approving review is just an approval, and
 `M` merges whenever GitHub allows.
@@ -227,7 +227,7 @@ Without the window workflow, an approving review is just an approval, and
   approve; with another environment that is yours, it approves that one
   and names the one it left. An environment reviewed only by people or
   teams is yours at once. This is about a merged PR's own deploy; a run
-  in the waiting-approvals section is one somebody started, and is never
+  in the `deploys waiting` section is one somebody started, and is never
   left to automation.
 - `X` on a release (its row, or its detail) lists its runs: the release
   run in the manifest repo, then the runs on its merge (or head) commit.
@@ -235,9 +235,10 @@ Without the window workflow, an approving review is just an approval, and
   deployment it waits on (a second choice with its own prompt and confirm;
   `D` only ever approves). `x` reads a job's log in `$PAGER`. Every write
   asks first.
-- While a deploy waits or runs dillodash refreshes every
-  `deploy_refresh_secs` and says once per environment when one starts
-  waiting for you (`web-portal#143: prod now waits for your approval —
+- While a deploy waits or runs dillodash follows it every
+  `deploy_refresh_secs` (a light poll of its runs, not a whole refresh;
+  the list refreshes when its phase changes) and says once per
+  environment when one starts waiting for you (`web-portal#143: prod now waits for your approval —
   press D on its row`). With two gated environments in a row, approve the
   first, wait for the message, and press `D` again for the next.
 
@@ -301,21 +302,27 @@ replays one offline; these shots are its steps.
 
 ## The whole release in one approval
 
-With `set_approve = true`, `A` on a release offers the whole release
-whenever two or more releases are ready. It leads the menu with:
+With `set_approve = true`, `A` on a release can offer the whole release
+when two or more releases are ready. Each entry has its own condition,
+and with neither met `set_approve` changes nothing:
 
 - **`approve the whole release (N): queue every one for <night> window`:**
   one confirm, then one approving review per release, each pinned to the
-  head on screen.
+  head on screen. Offered when approvals queue releases
+  (`approval_queues_for_window` with the window workflow on) and at least
+  one release still needs your review.
 - **`release the whole set NOW (N), in lane order — one reason for all`:**
   the same reviews, then one reason, then the command on every release
-  and its dispatch, in `lane_order`.
+  and its dispatch, in `lane_order`. Offered only with `server_lane`
+  (below): without a lane on the manifest repo the commands would all
+  start at once.
 
 The single release's own choices stay below them. The confirm lists
 every release in lane order with its head, marks the ones your approval
 already covers (no second review is posted), and names each release
-left out and why: a draft, your own, changes requested, or failing
-checks. A hotfix is never part of the set.
+left out and why: a draft, your own, changes requested, failing checks,
+or a repo outside `allowed_repos` (read-only here). A hotfix is never
+part of the set.
 
 Every review and every command is your own, on its own PR, exactly what
 `A` on each row would post. The set saves keystrokes; it is not a new
@@ -350,7 +357,8 @@ and stops the rest when one does not verify. dillodash then:
     approval stands, so no second review is posted.
 
 Leave `server_lane` off unless the manifest repo runs such a lane:
-without it, the commands of a set all start at once.
+without it the set's NOW is not offered, and a NOW on one release asks
+first while another in the lane is on its way.
 
 ## Live progress
 
@@ -414,7 +422,7 @@ new run.
   (a rolling ball while a dispatch waits for its run). A scheduled release
   shows its slot and no spinner. The chip says how it ended: `✓ released`
   pale blue, `✗ release FAILED` dark gold, `deploy waiting · D` and
-  `bumped — a: release NOW` bold gold (yours to act on).
+  `bumped — A: release NOW` bold gold (yours to act on).
 - **The detail's mission control**, in the release card: the state chip,
   the run and attempt (or the night and slot), a bold `T+` clock since the
   command (`T-` to the slot) with the apply budget's countdown after it,
