@@ -19,7 +19,7 @@ const (
 	TurnYou                     // nothing moves until the viewer acts
 	TurnRunning                 // it moves on its own: watch it
 	TurnOthers                  // it waits on somebody else, or on automation
-	TurnDone                    // finished well
+	TurnDone                    // finished well (Stopped: finished, nothing more to do, but not well)
 	TurnFailed                  // finished badly: look at it
 )
 
@@ -44,6 +44,19 @@ type Turn struct {
 	ETA time.Time
 	// Prio orders the "your turn" section (lower first).
 	Prio int
+	// Stopped marks a TurnDone that ended without succeeding (a release
+	// canceled, not run, or lost track of): drawn with a neutral glyph,
+	// not the pass mark.
+	Stopped bool
+}
+
+// DoneGlyph is the glyph name a TurnDone is drawn with: "pass", or
+// "skip" when it stopped short.
+func (t Turn) DoneGlyph() string {
+	if t.Stopped {
+		return "skip"
+	}
+	return "pass"
 }
 
 // The your-turn order: what holds a deploy first, then a release, then

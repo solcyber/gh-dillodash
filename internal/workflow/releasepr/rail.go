@@ -170,7 +170,7 @@ func phaseStates(p Progress) []string {
 			return out // it never ran (refused, rolled, bumped, not run)
 		}
 		at := "failed"
-		if p.Phase == PhaseCancelled || p.Phase == PhaseNotRun || p.Phase == PhaseLost {
+		if p.Phase == PhaseCanceled || p.Phase == PhaseNotRun || p.Phase == PhaseLost {
 			at = "stopped"
 		}
 		fill(i, at)
