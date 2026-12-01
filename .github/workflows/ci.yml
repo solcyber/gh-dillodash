@@ -31,6 +31,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # govulncheck-action sets up Go again and restores the same
+          # module cache, whose tar then warns "File exists" over this one
+          cache: false
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: go mod tidy and verify
@@ -73,7 +76,7 @@ jobs:
           printf '%s\n' "$PR_TITLE" | "$RUNNER_TEMP/scan" -name "PR title" || status=1
           printf '%s\n' "$PR_BODY" | "$RUNNER_TEMP/scan" -name "PR body" || status=1
           printf '%s\n' "$PR_HEAD_REF" | "$RUNNER_TEMP/scan" -name "PR branch" || status=1
-          git log --format='%B' "$BASE..$HEAD" | "$RUNNER_TEMP/scan" -name "commit messages" || status=1
+          git log --format='%B' "$BASE..$HEAD" | "$RUNNER_TEMP/scan" -trailers -name "commit messages" || status=1
           exit $status
       - name: the denylist over the pushed commit messages
         if: github.event_name == 'push'
@@ -90,4 +93,4 @@ jobs:
           else
             range="$BEFORE..$AFTER"
           fi
-          git log --format='%B' "$range" | go run ./internal/hygiene/cmd/scan -name "commit messages"
+          git log --format='%B' "$range" | go run ./internal/hygiene/cmd/scan -trailers -name "commit messages"

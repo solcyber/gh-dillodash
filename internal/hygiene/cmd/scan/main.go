@@ -3,7 +3,12 @@
 // the files named) and exits 1 on a hit, printing only where it is and a
 // hash prefix, never the text:
 //
-//	git log --format=%B base..head | go run ./internal/hygiene/cmd/scan -name "commit messages"
+//	git log --format=%B base..head | go run ./internal/hygiene/cmd/scan -trailers -name "commit messages"
+//
+// -trailers blanks the identity trailers GitHub writes on a merge
+// (Co-authored-by with a noreply address) before the scan: the account is
+// already public on the commit, and the same login anywhere else still
+// counts.
 //
 // Without $DILLODASH_HYGIENE_KEY only the structural shapes are checked,
 // unless $DILLODASH_HYGIENE_REQUIRED=1, which makes it fail.
@@ -21,6 +26,7 @@ import (
 
 func main() {
 	name := flag.String("name", "stdin", "what the text is, for the report")
+	trailers := flag.Bool("trailers", false, "skip Co-authored-by/Signed-off-by trailers with a GitHub noreply address (commit messages)")
 	flag.Parse()
 	var m *hygiene.Matcher
 	if key := strings.TrimSpace(os.Getenv(hygiene.KeyEnv)); key != "" {
@@ -52,6 +58,9 @@ func main() {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "scan: %s: %v\n", src, err)
 			os.Exit(2)
+		}
+		if *trailers {
+			data = []byte(hygiene.StripIdentityTrailers(string(data)))
 		}
 		for n, line := range strings.Split(string(data), "\n") {
 			for _, re := range hygiene.Structural {

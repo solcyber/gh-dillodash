@@ -9,7 +9,7 @@
 // missing required key) stop the load, while warnings (unknown keys with a
 // "did you mean", a clamped refresh, a missing enabled = ...) are collected
 // in Config.Warnings for the app to show. FindPath implements the search
-// order and spots a legacy INI config, which MigrateINI converts.
+// order.
 package config
 
 import (

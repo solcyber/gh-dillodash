@@ -24,7 +24,6 @@ func TestFindPath(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), "env.toml")
 	xdgCfg := filepath.Join(xdg, "dillodash", "config.toml")
 	homeCfg := filepath.Join(home, ".config", "dillodash", "config.toml")
-	legacy := filepath.Join(home, ".config", LegacyDir, "config.ini")
 
 	env := func(m map[string]string) func(string) string {
 		base := map[string]string{"HOME": home}
@@ -34,62 +33,55 @@ func TestFindPath(t *testing.T) {
 		return func(k string) string { return base[k] }
 	}
 
-	// nothing anywhere: no path, no legacy, no error
-	p, ini, err := FindPath("", env(nil))
-	if p != "" || ini != "" || err != nil {
-		t.Fatalf("empty home: %q %q %v", p, ini, err)
+	// nothing anywhere: no path, no error
+	p, err := FindPath("", env(nil))
+	if p != "" || err != nil {
+		t.Fatalf("empty home: %q %v", p, err)
 	}
 
-	// a legacy INI alone is reported
-	touch(t, legacy)
-	p, ini, err = FindPath("", env(nil))
-	if p != "" || ini != legacy || err != nil {
-		t.Fatalf("legacy: %q %q %v", p, ini, err)
-	}
-
-	// ~/.config/dillodash/config.toml wins over the INI
+	// ~/.config/dillodash/config.toml
 	touch(t, homeCfg)
-	p, ini, err = FindPath("", env(nil))
-	if p != homeCfg || ini != "" || err != nil {
-		t.Fatalf("home: %q %q %v", p, ini, err)
+	p, err = FindPath("", env(nil))
+	if p != homeCfg || err != nil {
+		t.Fatalf("home: %q %v", p, err)
 	}
 
 	// XDG_CONFIG_HOME set but without a file falls back to ~/.config
-	p, _, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg}))
+	p, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg}))
 	if p != homeCfg || err != nil {
 		t.Fatalf("xdg unset file: %q %v", p, err)
 	}
 	// XDG_CONFIG_HOME with a file wins
 	touch(t, xdgCfg)
-	p, _, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg}))
+	p, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg}))
 	if p != xdgCfg || err != nil {
 		t.Fatalf("xdg: %q %v", p, err)
 	}
 
 	// $DILLODASH_CONFIG beats both; missing is an error
-	_, _, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg, envVar: envPath}))
+	_, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg, envVar: envPath}))
 	if err == nil || !strings.Contains(err.Error(), envPath+": not found ($DILLODASH_CONFIG)") {
 		t.Fatalf("env missing: %v", err)
 	}
 	touch(t, envPath)
-	p, ini, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg, envVar: envPath}))
-	if p != envPath || ini != "" || err != nil {
-		t.Fatalf("env: %q %q %v", p, ini, err)
+	p, err = FindPath("", env(map[string]string{"XDG_CONFIG_HOME": xdg, envVar: envPath}))
+	if p != envPath || err != nil {
+		t.Fatalf("env: %q %v", p, err)
 	}
 
 	// --config beats everything; missing is an error, a directory is not a file
-	_, _, err = FindPath(explicit, env(map[string]string{envVar: envPath}))
+	_, err = FindPath(explicit, env(map[string]string{envVar: envPath}))
 	if err == nil || err.Error() != explicit+": not found" {
 		t.Fatalf("explicit missing: %v", err)
 	}
-	_, _, err = FindPath(home, env(nil))
+	_, err = FindPath(home, env(nil))
 	if err == nil {
 		t.Fatal("a directory is not a config")
 	}
 	touch(t, explicit)
-	p, ini, err = FindPath(explicit, env(map[string]string{envVar: envPath}))
-	if p != explicit || ini != "" || err != nil {
-		t.Fatalf("explicit: %q %q %v", p, ini, err)
+	p, err = FindPath(explicit, env(map[string]string{envVar: envPath}))
+	if p != explicit || err != nil {
+		t.Fatalf("explicit: %q %v", p, err)
 	}
 }
 
@@ -126,7 +118,7 @@ func TestFindPathWithoutHOME(t *testing.T) {
 	cfg := filepath.Join(home, ".config", "dillodash", "config.toml")
 	touch(t, cfg)
 	// a Windows shell: no HOME, only USERPROFILE
-	p, _, err := FindPath("", fakeEnv(map[string]string{"USERPROFILE": home}))
+	p, err := FindPath("", fakeEnv(map[string]string{"USERPROFILE": home}))
 	if p != cfg || err != nil {
 		t.Errorf("USERPROFILE: %q %v", p, err)
 	}

@@ -285,3 +285,25 @@ var Structural = []*regexp.Regexp{
 // AccountID is a 12-digit number (an account id?); 123456789012 is the
 // documentation placeholder.
 var AccountID = regexp.MustCompile(`\b[0-9]{12}\b`)
+
+// ---- commit identity trailers ----
+
+// identityTrailer is a trailer that names a GitHub account by its noreply
+// address, as GitHub writes on a squash merge (Co-authored-by) or a
+// sign-off does. The account is public on the commit itself, so a scan of
+// commit messages blanks these lines rather than report the login in them.
+// Any other text on such a line, or the same login elsewhere, still counts.
+var identityTrailer = regexp.MustCompile(`(?i)^\s*(co-authored-by|signed-off-by):[ \t]+[^<>\n]*<[0-9]+\+[a-z0-9-]+(\[bot\])?@users\.noreply\.github\.com>\s*$`)
+
+// StripIdentityTrailers blanks every identity trailer line in text and
+// keeps the line count, so a hit's line number still points at the
+// original line.
+func StripIdentityTrailers(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if identityTrailer.MatchString(strings.TrimSuffix(l, "\r")) {
+			lines[i] = ""
+		}
+	}
+	return strings.Join(lines, "\n")
+}

@@ -62,8 +62,19 @@ under `DILLODASH_HYGIENE_KEY`), so neither the list nor a guess can be
 checked without the key. Without the key the test runs its structural
 checks only and logs that it skipped the rest; CI holds the key and also
 runs the same check over a pull request's title, body, branch name and
-commit messages (`internal/hygiene/cmd/scan`). Maintainers regenerate the
+commit messages (`internal/hygiene/cmd/scan`; on commit messages it skips
+the `Co-authored-by` trailers GitHub writes with a `noreply` address,
+since the account is on the commit anyway). Maintainers regenerate the
 list with `internal/hygiene/cmd/gen-denylist`; it is never edited by hand.
+
+Issues, comments and edited pull request text are public for good too.
+The same rule holds there: describe a problem with the fictional
+vocabulary, and keep real repository names, people, run ids and incident
+numbers out. A report that cannot be told without them belongs in the
+maintainers' private tracker, with a fictional twin here if the fix is
+public. The `text-hygiene` workflow scans what members and collaborators
+write in issues, comments and edited pull requests, fails on a hit and
+labels it `needs-scrub`.
 
 Name branches by what they change (`fix/detail-merge-commit`,
 `docs/window-rules`), not by who or what wrote them, and commit with a

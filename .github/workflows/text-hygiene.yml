@@ -1,0 +1,64 @@
+name: text-hygiene
+# The denylist over text that never reaches the tree: an issue's title and
+# body, a comment, a pull request's title and body when they are edited
+# after the PR opened (ci.yml scans them on open and on every push).
+#
+# Only text by the org's own people is scanned: they are the ones who know
+# the private names. Scanning an outsider's text would turn the job's
+# pass/fail into an oracle for guessing what is on the list.
+#
+# The job checks out the default branch (never a PR's code) and gets the
+# text through the environment, never interpolated into a script. A hit
+# fails the job and labels the issue or PR needs-scrub; the log shows only
+# a line number and a hash prefix, never the text.
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  pull_request:
+    types: [edited]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+concurrency:
+  group: text-hygiene-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.event.comment.id || 'body' }}
+  cancel-in-progress: true
+jobs:
+  scan:
+    if: >-
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+        github.event.comment.author_association ||
+        github.event.issue.author_association ||
+        github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: the denylist over the text
+        id: scan
+        env:
+          DILLODASH_HYGIENE_KEY: ${{ secrets.DILLODASH_HYGIENE_KEY }}
+          DILLODASH_HYGIENE_REQUIRED: '1'
+          WHAT: ${{ github.event_name }}
+          TITLE: ${{ github.event_name != 'issue_comment' && (github.event.issue.title || github.event.pull_request.title) || '' }}
+          BODY: ${{ github.event.comment.body || github.event.issue.body || github.event.pull_request.body }}
+        run: |
+          go build -o "$RUNNER_TEMP/scan" ./internal/hygiene/cmd/scan
+          status=0
+          printf '%s\n' "$TITLE" | "$RUNNER_TEMP/scan" -name "$WHAT title" || status=1
+          printf '%s\n' "$BODY" | "$RUNNER_TEMP/scan" -name "$WHAT body" || status=1
+          exit $status
+      - name: label it needs-scrub
+        if: failure() && steps.scan.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f 'labels[]=needs-scrub' --silent
