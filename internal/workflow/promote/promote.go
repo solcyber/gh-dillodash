@@ -80,8 +80,17 @@ func (s *State) Changes() []*Change {
 
 type runsCached struct {
 	runs    []model.WorkflowRun
-	settled bool
+	settled bool      // every run completed
+	failed  bool      // one of them did not pass: read again each refresh
+	at      time.Time // when it was read
 }
+
+// runsRecheck is how long a settled, passing commit's runs are trusted
+// before they are read again: a re-run of a passing workflow, or one
+// started by hand, shows within it. A failed one is read every refresh
+// (a conditional request: free when nothing changed), so "re-run failed
+// jobs" clears the ✗ on the next refresh, and r reads everything.
+const runsRecheck = 15 * time.Minute
 
 // Workflow is the promote workflow.
 type Workflow struct {
@@ -91,7 +100,7 @@ type Workflow struct {
 	mu   sync.Mutex
 	last map[model.Repo]RepoState // worker: each repo's last good read
 	// worker caches: ancestry answers never change; a commit's runs once
-	// every run on it completed
+	// every run on it completed and passed, for runsRecheck
 	ancestry map[string]bool
 	runs     map[string]runsCached
 	// commits: a PR's own commits by repo, number and head; a merged PR's
@@ -305,13 +314,16 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 	if err := g.Wait(); err != nil {
 		return rs, nil, err
 	}
+	keep := map[string]bool{}
 	for i, c := range changes {
+		keep[runsKey(repo, c.SHA())] = true
 		if runErrs[i] != nil {
 			set.Notes = append(set.Notes, fmt.Sprintf("promote: %s #%d's runs: %s", repo.Name, c.Number(), runErrs[i]))
 			continue
 		}
 		c.Runs = runs[i]
 	}
+	w.pruneRuns(repo, keep)
 	rs.Changes, rs.Released = changes, released
 	return rs, set.Notes, nil
 }
@@ -457,49 +469,107 @@ func firstErr(errs ...error) error {
 	return nil
 }
 
-// tierRuns is the newest run of each workflow on sha, cached once every
-// run on it completed.
+// tierRuns is the newest run of each of sha's own workflows (tierRunsOf),
+// cached while every run on it completed and passed, for runsRecheck.
 func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Repo, sha string) ([]model.WorkflowRun, error) {
 	if sha == "" {
 		return nil, nil
 	}
-	key := repo.String() + "@" + sha
+	key := runsKey(repo, sha)
 	w.mu.Lock()
 	c, ok := w.runs[key]
 	w.mu.Unlock()
-	if ok && c.settled {
+	if ok && c.settled && !c.failed && clock.Now().Sub(c.at) < runsRecheck {
 		return c.runs, nil
 	}
 	all, err := gh.WorkflowRuns(ctx, repo, sha)
 	if err != nil {
 		return nil, err
 	}
-	runs := latestPerWorkflow(all)
-	settled := len(runs) > 0
+	runs := tierRunsOf(all)
+	settled, failed := len(runs) > 0, false
 	for _, r := range runs {
 		if r.Status != "completed" {
 			settled = false
+		} else if !passed(r) {
+			failed = true
 		}
 	}
 	w.mu.Lock()
-	w.runs[key] = runsCached{runs: runs, settled: settled}
+	w.runs[key] = runsCached{runs: runs, settled: settled, failed: failed, at: clock.Now()}
 	w.mu.Unlock()
 	return runs, nil
 }
 
-// latestPerWorkflow keeps the first (newest) run of each workflow name.
-func latestPerWorkflow(all []model.WorkflowRun) []model.WorkflowRun {
-	seen := map[string]bool{}
+func runsKey(repo model.Repo, sha string) string { return repo.String() + "@" + sha }
+
+// pruneRuns keeps only the runs of the commits a repo's refresh read
+// (the rest left the list), so the cache doesn't grow for the session.
+func (w *Workflow) pruneRuns(repo model.Repo, keep map[string]bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	prefix := repo.String() + "@"
+	for k := range w.runs {
+		if strings.HasPrefix(k, prefix) && !keep[k] {
+			delete(w.runs, k)
+		}
+	}
+}
+
+// Flush forgets every cached run (workflow.Flusher): r reads them again.
+func (w *Workflow) Flush() {
+	w.mu.Lock()
+	w.runs = map[string]runsCached{}
+	w.mu.Unlock()
+}
+
+// passed is a completed run that didn't fail.
+func passed(r model.WorkflowRun) bool {
+	switch r.Conclusion {
+	case "success", "skipped", "neutral":
+		return true
+	}
+	return false
+}
+
+// tierRunsOf is what a tier's chip counts on sha: the branch's own runs,
+// the newest of each workflow.
+//
+// A pull request's runs are left out: a release PR from the tier branch
+// has the same head commit, so its CI (canceled when the release is
+// re-cut, say) would otherwise stand in for the branch's push CI. Its
+// head_branch is the tier's too, so the event is what tells them apart.
+// Dynamic runs (GitHub's own: Pages, Dependabot) are left out as well.
+//
+// Each workflow is keyed by its file (Path), else its name. A canceled
+// run is superseded by an older run of the same workflow that completed
+// otherwise (re-run, or a concurrency group canceled the later one).
+func tierRunsOf(all []model.WorkflowRun) []model.WorkflowRun {
+	best := map[string]int{}
 	var out []model.WorkflowRun
-	for _, r := range all {
-		if seen[r.Name] {
+	for _, r := range all { // newest first
+		if strings.HasPrefix(r.Event, "pull_request") || r.Event == "dynamic" {
 			continue
 		}
-		seen[r.Name] = true
-		out = append(out, r)
+		k := r.Path
+		if k == "" {
+			k = r.Name
+		}
+		i, seen := best[k]
+		switch {
+		case !seen:
+			best[k] = len(out)
+			out = append(out, r)
+		case canceled(out[i]) && !canceled(r):
+			out[i] = r
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+func canceled(r model.WorkflowRun) bool {
+	return r.Status == "completed" && r.Conclusion == "cancelled" // GitHub's conclusion
 }
 
 // Apply stores the state.
@@ -525,13 +595,15 @@ const (
 	DeployRunning
 	DeployWaiting
 	DeployFailed
+	DeployCanceled
 )
 
-// deployOf sums the runs: waiting beats failed beats running beats ok.
+// deployOf sums the runs: waiting beats failed beats running beats
+// canceled beats ok. A canceled run is not a failure: nothing ran.
 func deployOf(runs []model.WorkflowRun) (Deploy, string) {
 	d, name := DeployNone, ""
 	rank := func(x Deploy) int {
-		return map[Deploy]int{DeployNone: 0, DeployOK: 1, DeployRunning: 2, DeployFailed: 3, DeployWaiting: 4}[x]
+		return map[Deploy]int{DeployNone: 0, DeployOK: 1, DeployCanceled: 2, DeployRunning: 3, DeployFailed: 4, DeployWaiting: 5}[x]
 	}
 	for _, r := range runs {
 		var x Deploy
@@ -540,8 +612,10 @@ func deployOf(runs []model.WorkflowRun) (Deploy, string) {
 			x = DeployWaiting
 		case r.Status != "completed":
 			x = DeployRunning
-		case r.Conclusion == "success" || r.Conclusion == "skipped" || r.Conclusion == "neutral":
+		case passed(r):
 			x = DeployOK
+		case canceled(r):
+			x = DeployCanceled
 		default:
 			x = DeployFailed
 		}
@@ -613,8 +687,8 @@ func (w *Workflow) whereChip(c *Change) (string, string) {
 
 // deployChip is the tier deploy: "dev ✓", "stage deploying", "stage
 // waits · D" (gold: the wait is the viewer's, or nobody read whose it
-// is), "stage waits" (somebody else's), "stage ✗ <workflow>", or nothing
-// without runs.
+// is), "stage waits" (somebody else's), "stage ✗ <workflow>", "stage
+// canceled <workflow>", or nothing without runs.
 func (w *Workflow) deployChip(app workflow.App, c *Change) (string, string) {
 	d, name := deployOf(c.Runs)
 	tier := w.tierName(c)
@@ -634,6 +708,8 @@ func (w *Workflow) deployChip(app workflow.App, c *Change) (string, string) {
 		return glyphs.Ico("wait") + tier + " waits · D", "chip.await"
 	case DeployFailed:
 		return glyphs.Ico("fail") + tier + " " + text.Ellip(name, 18), "chip.fail"
+	case DeployCanceled:
+		return glyphs.Ico("wait") + tier + " canceled " + text.Ellip(name, 14), "chip.state"
 	}
 	return "", ""
 }

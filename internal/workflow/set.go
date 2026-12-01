@@ -295,6 +295,19 @@ func (s *Set) ProvidesDeploys() bool {
 	return false
 }
 
+// Flush tells every Flusher that a manual refresh wants settled caches
+// read again.
+func (s *Set) Flush() {
+	if s == nil {
+		return
+	}
+	for _, w := range s.Items {
+		if f, ok := w.(Flusher); ok {
+			f.Flush()
+		}
+	}
+}
+
 // PollEvery is the shortest poll cadence among the workflows with
 // something live, or 0 when nothing is in flight (no poll goroutine).
 func (s *Set) PollEvery(app App) time.Duration {

@@ -31,6 +31,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # govulncheck-action sets up Go again and restores the same
+          # module cache, whose tar then warns "File exists" over this one
+          cache: false
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: go mod tidy and verify
@@ -57,23 +60,24 @@ jobs:
         run: go test ./internal/hygiene -count=1 -run TestNoPrivateTerms -v
       - name: the denylist over the PR's title, body and commit messages
         if: github.event_name == 'pull_request'
+        # The PR's text is read from the event file inside the script, never
+        # through env: (the log prints a step's env values), and the scan
+        # reports counts only (-quiet): this log is public.
         env:
           DILLODASH_HYGIENE_KEY: ${{ secrets.DILLODASH_HYGIENE_KEY }}
           # Dependabot's runs get no Actions secrets, so no key: its PRs
           # (go.mod and go.sum) skip the keyed scans; the rest still run
           DILLODASH_HYGIENE_REQUIRED: ${{ github.actor == 'dependabot[bot]' && '0' || '1' }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           go build -o "$RUNNER_TEMP/scan" ./internal/hygiene/cmd/scan
+          ev="$GITHUB_EVENT_PATH"
+          base=$(jq -r .pull_request.base.sha "$ev")
+          head=$(jq -r .pull_request.head.sha "$ev")
           status=0
-          printf '%s\n' "$PR_TITLE" | "$RUNNER_TEMP/scan" -name "PR title" || status=1
-          printf '%s\n' "$PR_BODY" | "$RUNNER_TEMP/scan" -name "PR body" || status=1
-          printf '%s\n' "$PR_HEAD_REF" | "$RUNNER_TEMP/scan" -name "PR branch" || status=1
-          git log --format='%B' "$BASE..$HEAD" | "$RUNNER_TEMP/scan" -name "commit messages" || status=1
+          jq -r '.pull_request.title // ""' "$ev" | "$RUNNER_TEMP/scan" -quiet -name "PR title" || status=1
+          jq -r '.pull_request.body // ""' "$ev" | "$RUNNER_TEMP/scan" -quiet -name "PR body" || status=1
+          jq -r '.pull_request.head.ref // ""' "$ev" | "$RUNNER_TEMP/scan" -quiet -name "PR branch" || status=1
+          git log --format='%B%n' "$base..$head" | "$RUNNER_TEMP/scan" -trailers -quiet -name "commit messages" || status=1
           exit $status
       - name: the denylist over the pushed commit messages
         if: github.event_name == 'push'
@@ -90,4 +94,4 @@ jobs:
           else
             range="$BEFORE..$AFTER"
           fi
-          git log --format='%B' "$range" | go run ./internal/hygiene/cmd/scan -name "commit messages"
+          git log --format='%B%n' "$range" | go run ./internal/hygiene/cmd/scan -trailers -quiet -name "commit messages"
