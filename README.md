@@ -51,7 +51,7 @@ installed beside the old one; `U` restarts into it where you were.
 `gh dillodash update` does it now and `--rollback` undoes it;
 `[update] auto = false` (or `DILLODASH_AUTO_UPDATE=0`, for one host under
 an org's pulled config) only warns: the header turns the version gold,
-`v2.10.0 → v2.11.0`, and `A`, `M`, `D`, `W` and `P` say what this build lacks
+`v2.11.0 → v2.11.1`, and `A`, `M`, `D`, `W` and `P` say what this build lacks
 before they run. Once a newer release is installed, those keys offer the
 restart first. `config check` lists every dillodash on the machine with
 its version and says whether auto-update is on. Remove it with
