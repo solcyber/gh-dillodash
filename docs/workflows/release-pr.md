@@ -391,6 +391,10 @@ review that does not stand. dillodash shows why and what moves it on:
   gate 4 …`) with the next step: fix what it names, then `A` posts the
   command again. The card's outcome line has the whole reason. The hint
   no longer offers `x` and `X`: a refusal is not a run.
+- **Merged anyway.** A release merged after its refusal (by hand, so not
+  by the release job) reads `merged, not released` and is a failed turn:
+  nothing ran or verified it. Its card keeps the refusal's reason. It
+  read `release refused` before 2.11.1, which hid the merge.
 - **A body that already says so.** With `blocked_line` (a regular
   expression matched per line), a release whose body has a matching line,
   and no line matching `unblocked_line`, reads `blocked` on its row

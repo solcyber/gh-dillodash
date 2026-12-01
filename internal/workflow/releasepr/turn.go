@@ -59,6 +59,9 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			return depWaitTurn(dep, hasDep)
 		case PhaseReleased:
 			return workflow.Turn{Kind: workflow.TurnDone, What: "released"}
+		case PhaseBypassed:
+			return workflow.Turn{Kind: workflow.TurnFailed, What: "merged outside the release job after a refusal",
+				Verb: "nothing verified it: read the refusal and its deploy on the card"}
 		case PhaseRefused:
 			t := workflow.Turn{Kind: workflow.TurnFailed, What: "release refused"}
 			if p.Detail != "" {
