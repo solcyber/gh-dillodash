@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -444,6 +445,8 @@ func deploymentsReach(ctx context.Context, w io.Writer, dp *config.DeploymentsCo
 		for _, env := range f.Environments {
 			deps, err := gh.Deployments(ctx, f.Repo, env)
 			switch {
+			case isNotFound(err):
+				fmt.Fprintf(w, "    warning: %s %s: not found (%s) — check the repo's name, and that the token can see %s\n", f.Repo, env, verbose(err), f.Repo)
 			case err != nil:
 				fmt.Fprintf(w, "    warning: %s %s: not readable (%s) — the token needs Deployments: Read on %s\n", f.Repo, env, verbose(err), f.Repo)
 			case len(deps) == 0:
@@ -514,4 +517,11 @@ func waitingReach(ctx context.Context, w io.Writer, wr *config.WaitingRunsConfig
 		fmt.Fprintf(w, "    warning: %s %s an environment that needs a reviewer but %s not listed: %s waiting deploys never show (repos = \"auto\" reads every such repo)\n",
 			joinRepos(missing), verb, be, their)
 	}
+}
+
+// isNotFound is a 404: a repo that does not exist, or one the token
+// cannot see at all (GitHub answers 404 rather than 403 for those).
+func isNotFound(err error) bool {
+	e, ok := ghapi.AsError(err)
+	return ok && e.Status == http.StatusNotFound
 }

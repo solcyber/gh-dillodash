@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -87,10 +88,23 @@ func (it *Item) State() string {
 	return strings.ToLower(it.Status.State)
 }
 
-// Stale reports a deployment whose newest word is older than after.
+// Stale reports a deployment that has not finished and whose newest
+// word is older than after: one still queued, pending, in progress or
+// waiting (or with no status at all). A deployment that ended (success,
+// failure, error, inactive) is done, however long ago: a quiet
+// environment is not a stalled one.
 func (it *Item) Stale(now time.Time, after time.Duration) bool {
 	at := it.At()
-	return it.Deploy != nil && !at.IsZero() && now.Sub(at) > after
+	return it.Deploy != nil && !at.IsZero() && now.Sub(at) > after && !Final(it.State())
+}
+
+// Final is a deployment status state that ends a deployment.
+func Final(state string) bool {
+	switch state {
+	case "success", "failure", "error", "inactive":
+		return true
+	}
+	return false
 }
 
 // Description is the newest status's description, else the deployment's.
@@ -193,10 +207,13 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 	}
 	errs := make([]error, len(items))
 	var wg sync.WaitGroup
+	slots := make(chan struct{}, readsAtOnce)
 	for i, it := range items {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			defer workflow.Recover(&errs[i])
 			errs[i] = read(ctx, gh, it)
 		}()
@@ -226,8 +243,14 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 	return st, st.Warnings, nil
 }
 
+// readsAtOnce caps the environments read side by side, so a long follow
+// list does not send every request at once (GitHub's secondary limit).
+const readsAtOnce = 4
+
 // read fills it with the environment's newest deployment and its newest
-// status: one read each, the second only when there is a deployment.
+// status: one read each, the second only when there is a deployment. it
+// changes only when both reads succeed, so a failed status read keeps the
+// last deployment and status together.
 func read(ctx context.Context, gh ghapi.Client, it *Item) error {
 	deps, err := gh.Deployments(ctx, it.Repo, it.Env)
 	if err != nil {
@@ -237,11 +260,11 @@ func read(ctx context.Context, gh ghapi.Client, it *Item) error {
 		return nil
 	}
 	d := deps[0]
-	it.Deploy = &d
 	sts, err := gh.DeploymentStatuses(ctx, it.Repo, d.ID)
 	if err != nil {
 		return err
 	}
+	it.Deploy = &d
 	if len(sts) > 0 {
 		s := sts[0]
 		it.Status = &s
@@ -324,21 +347,34 @@ func (w *Workflow) Turn(now time.Time, it *Item) workflow.Turn {
 	return t
 }
 
-// URL is where o goes: the newest status's log, else its environment or
-// target link, else the environment's deployment history.
+// URL is where o goes: the newest status's log or target link when it is
+// on the GitHub host dillodash talks to (a run's log, say), else the
+// environment's deployment history there. A status's links are whatever
+// its creator wrote, so dillodash never opens one on another host by
+// itself: Enter shows them instead.
 func URL(app workflow.App, it *Item) string {
-	if s := it.Status; s != nil {
-		for _, u := range []string{s.LogURL, s.EnvironmentURL, s.TargetURL} {
-			if strings.HasPrefix(u, "https://") {
-				return u
-			}
-		}
-	}
 	host := ""
 	if cfg := app.Config(); cfg != nil {
 		host = cfg.GitHub.Host
 	}
+	if s := it.Status; s != nil {
+		for _, u := range []string{s.LogURL, s.TargetURL} {
+			if onHost(u, host) {
+				return u
+			}
+		}
+	}
 	return ghapi.DeploymentsURL(host, it.Repo, it.Env)
+}
+
+// onHost reports an https URL whose host is the GitHub web host (no user
+// part, no other port).
+func onHost(raw, host string) bool {
+	if host == "" {
+		host = "github.com"
+	}
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.User == nil && strings.EqualFold(u.Host, host)
 }
 
 // RowKinds renders the environment rows.
@@ -367,7 +403,16 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 				if it == nil {
 					return false
 				}
-				app.Notice(it.where() + " is a deployment, not a PR — " + URL(app, it) + " — o opens it")
+				msg := it.where() + " is a deployment, not a PR — o opens " + URL(app, it)
+				if s := it.Status; s != nil {
+					for _, u := range []string{s.EnvironmentURL, s.TargetURL, s.LogURL} {
+						if u != "" && u != URL(app, it) {
+							msg += " — its link: " + u
+							break
+						}
+					}
+				}
+				app.Notice(msg)
 				return true
 			},
 			NumText: func(r workflow.Row) string {

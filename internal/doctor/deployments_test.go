@@ -36,8 +36,8 @@ func TestDeploymentsReachWarnsAndNeverFails(t *testing.T) {
 	}
 	for _, want := range []string{
 		"deployments          on  3 environments in acme/app, acme/hidden; read every 900s; stale after 48h",
-		"warning: acme/hidden prod: not readable",
-		"the token needs Deployments: Read on acme/hidden",
+		"warning: acme/hidden prod: not found",
+		"check the repo's name, and that the token can see acme/hidden",
 		"note: acme/app release: no deployment yet",
 	} {
 		if !strings.Contains(out, want) {

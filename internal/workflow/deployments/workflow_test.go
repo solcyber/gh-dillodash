@@ -41,7 +41,7 @@ func setup(t *testing.T) (*Workflow, *wftest.App, *time.Time) {
 	}
 	a.Fake.DeployStatuses = map[int64][]model.DeploymentStatus{
 		11: {{State: "success", Description: "deployed to beta", CreatedAt: now.Add(-time.Hour)}},
-		12: {{State: "waiting", Description: "waiting for store review", LogURL: "https://ci.example.com/acme/app/12", CreatedAt: now.Add(-72 * time.Hour)}},
+		12: {{State: "waiting", Description: "waiting for store review", LogURL: "https://github.com/acme/app/actions/runs/12", CreatedAt: now.Add(-72 * time.Hour)}},
 	}
 	return New(dp), a, &now
 }
@@ -91,7 +91,7 @@ func TestAStaleDeploymentIsFlaggedAndYours(t *testing.T) {
 	if turn.Kind != workflow.TurnYou || turn.Key != "o" || turn.Noun != "deployment" {
 		t.Errorf("stale turn = %+v", turn)
 	}
-	if u := rk.URL(a, r); u != "https://ci.example.com/acme/app/12" {
+	if u := rk.URL(a, r); u != "https://github.com/acme/app/actions/runs/12" {
 		t.Errorf("URL = %q, want the status's log", u)
 	}
 
@@ -111,14 +111,18 @@ func TestAStaleDeploymentIsFlaggedAndYours(t *testing.T) {
 }
 
 // TestNoTimeoutButAFreshStatusClearsTheFlag: the row stays for days with
-// no timeout, and a new status clears the flag at the next read.
+// no timeout; a deployment that finished is never stale, however quiet
+// its environment; a new status clears the flag at the next read.
 func TestNoTimeoutButAFreshStatusClearsTheFlag(t *testing.T) {
 	w, a, now := setup(t)
 	refresh(t, w, a)
 	*now = now.Add(30 * 24 * time.Hour)
 	refresh(t, w, a)
-	if _, line := row(t, w, a, "beta"); !strings.Contains(line, "stale · 30d") {
-		t.Errorf("after 30 days the beta row is still listed, stale: %q", line)
+	if r, line := row(t, w, a, "beta"); strings.Contains(line, "stale") || !strings.Contains(line, "success") || w.RowKinds()[RowDeploy].Turn(a, r).Kind != workflow.TurnNone {
+		t.Errorf("a successful deployment 30 days old is listed, not stale and nobody's turn: %q", line)
+	}
+	if _, line := row(t, w, a, "release"); !strings.Contains(line, "stale · 33d") {
+		t.Errorf("the waiting release is still stale after 30 days: %q", line)
 	}
 	a.Fake.Mutate(func() {
 		a.Fake.DeployStatuses[12] = []model.DeploymentStatus{{State: "success", Description: "released", CreatedAt: *now}}

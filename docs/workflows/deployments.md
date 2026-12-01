@@ -35,7 +35,7 @@ API.
 |---|---|---|
 | `enabled` | `false` | Turn the workflow on. With no `follow` entry it stays off, with a warning. |
 | `every_secs` | `900` | How often the deployments are read. The floor is 60; a lower value warns and uses 60. |
-| `stale_after_hours` | `48` | A deployment whose newest status (or the deployment itself, when it has no status) is older than this is flagged. At least 1. |
+| `stale_after_hours` | `48` | A deployment that has not finished, whose newest status (or the deployment itself, when it has no status) is older than this, is flagged. At least 1. |
 | `follow.repo` | | The repo, `"owner/name"`. Any readable repo, not only a review repo. |
 | `follow.environments` | | One or more environment names in that repo. An environment listed twice warns and is followed once. |
 
@@ -54,14 +54,21 @@ API.
   for one still on its way. A deployment with no status reads `no status`;
   an environment with no deployment yet reads `none`, with "no deployment
   to … yet" in place of the description.
-- **Stale.** Once the newest status is older than `stale_after_hours`, the
-  chip reads `stale · 3d` (gold), the row joins `your turn` with `o  open
-  the stale deployment`, and the header counts `1 stale deployment`. A
-  fresh row is nobody's turn: it is there to look at, not to act on. A
-  new status clears the flag at the next read.
-- **`o`** opens the newest status's log, else its environment or target
-  link, else the environment's deployment history on GitHub. `Enter` says
-  where `o` goes; a deployment has no detail view in the dashboard.
+- **Stale.** A deployment that has not finished (its newest status is
+  `queued`, `pending`, `in_progress` or `waiting`, or it has no status)
+  and whose newest status is older than `stale_after_hours` reads
+  `stale · 3d` (gold), joins `your turn` with `o  open the stale
+  deployment`, and the header counts `1 stale deployment`. A deployment
+  that finished (`success`, `failure`, `error`, `inactive`) is never
+  stale, however long its environment stays quiet. A row that is not
+  stale is nobody's turn: it is there to look at, not to act on. A new
+  status clears the flag at the next read.
+- **`o`** opens the newest status's log or target link when it is on the
+  GitHub host dillodash talks to (a run's log), else the environment's
+  deployment history there. A status's links are whatever its creator
+  wrote, so a link on another host is never opened by a key: `Enter`
+  shows it, with where `o` goes. A deployment has no detail view in the
+  dashboard.
 - **A read that fails** keeps the environment's last deployment on its row
   and says why ("couldn't read: …"), and the refresh warns with the
   permission the token lacks (Deployments: Read).
