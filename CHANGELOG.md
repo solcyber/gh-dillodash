@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.11.0] — 2026-12-01
+
+**A refused release says why, and a release its own body says will be
+refused is flagged before you post.**
+
+### Added
+
+- **`blocked_line` and `unblocked_line`** (`[workflows.release_pr]`,
+  regular expressions matched per line, off by default). A release whose
+  body has a line matching `blocked_line` (a gate the release tooling
+  wrote as BLOCKED) and none matching `unblocked_line` (a waiver) reads
+  `blocked` on its row before anything is posted. Its turn shows the
+  line and that a fix or an unblocking line clears it, `A`'s NOW confirm
+  warns that the release job will refuse it, and the whole-set NOW
+  leaves it out with the line as the reason. dillodash never edits the
+  body.
+
+### Changed
+
+- **A refusal says why.** A refused release's turn and hint carry the
+  first sentence of the release job's reason (`release refused: … is
+  BLOCKED by gate 4 …`) and the next step: fix what it names, then `A`
+  posts the command again. The hint no longer offers `x` and `X`, which
+  do not apply to a refusal; the card's outcome line keeps the whole
+  reason.
+- The release read fetches each release PR's body (no extra GraphQL
+  points).
+
 ## [2.10.0] — 2026-12-01
 
 **A polish pass, two new views and a public repository that keeps its
@@ -1553,6 +1581,7 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.11.0]: https://github.com/solcyber/gh-dillodash/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/solcyber/gh-dillodash/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/solcyber/gh-dillodash/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/solcyber/gh-dillodash/compare/v2.7.0...v2.8.0
