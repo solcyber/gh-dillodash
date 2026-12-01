@@ -297,7 +297,8 @@ steps.
 - **The countdown.** A release in flight counts down on its row
   (`deploying · 23m left`, then `over by 4m`) from its manifest item's
   estimate (`T_s`), or from `apply_budget_mins` when it has none. A
-  release queued in the lane has not started, so it has no countdown.
+  release queued in the lane has not started, so it has no countdown;
+  its countdown and its timeout count from when the lane takes it.
 
 ![Watching: the portal released, the lane ran the migration, which waits on prod, the one environment people approve: D](../shots/night-5-prod.png)
 

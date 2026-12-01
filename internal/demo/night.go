@@ -119,6 +119,11 @@ type Night struct {
 	// slotCanceled: the /window-cancel of the migration's item was
 	// posted, so the manifest's status says so
 	slotCanceled bool
+	// loaded is the stage the fake's answers are at; read and written
+	// only under the fake's lock (inside Mutate), so a reload that comes
+	// late never steps the fixture back
+	loaded         int
+	loadedCanceled bool
 }
 
 // NightClient is the fake at stage (NightStart for the demo); posts move
@@ -130,7 +135,8 @@ func NightClient(stage int) *Night {
 	n.GH.Teams = map[string][]string{"acme/release-approvers": {"alice", "carol"}}
 	n.GH.Users = map[model.Repo][]model.Actor{nightInfra: {{Login: "alice"}, {Login: "bob"}, {Login: "carol"}}}
 	n.GH.Open = map[model.Repo]ghapi.ListResult{nightInfra: {}}
-	n.GH.Mutate(func() { n.load(stage) })
+	n.stage = stage
+	n.reload(stage, false)
 	n.GH.AfterCall = n.posted
 	n.GH.BeforeOp = n.read
 	return n
@@ -176,9 +182,10 @@ func (n *Night) posted(c fake.Call) {
 	if next != n.stage {
 		n.stage, n.reads, reload = next, 0, true
 	}
+	canceled := n.slotCanceled
 	n.mu.Unlock()
 	if reload {
-		n.GH.Mutate(func() { n.load(next) })
+		n.reload(next, canceled)
 	}
 }
 
@@ -205,14 +212,29 @@ func (n *Night) read(op string) {
 	if changed {
 		n.stage, n.reads = next, 0
 	}
+	canceled := n.slotCanceled
 	n.mu.Unlock()
 	if changed {
-		n.GH.Mutate(func() { n.load(next) })
+		n.reload(next, canceled)
 	}
 }
 
+// reload writes stage's answers into the fake, never an older stage than
+// the one already there, and never undoing the slot's cancel: posts and
+// reads race, and the later of two reloads may carry the older view.
+func (n *Night) reload(stage int, canceled bool) {
+	n.GH.Mutate(func() {
+		if stage < n.loaded {
+			stage = n.loaded
+		}
+		canceled = canceled || n.loadedCanceled
+		n.loaded, n.loadedCanceled = stage, canceled
+		n.load(stage, canceled)
+	})
+}
+
 // load writes the stage's answers into the fake (its lock held).
-func (n *Night) load(stage int) {
+func (n *Night) load(stage int, canceled bool) {
 	gh := n.GH
 	slot := n.start.Add(nightSlot)
 	appSHA, dbSHA := hexID(nightAppPR)[:40], hexID(nightDBPR)[:40]
@@ -250,7 +272,7 @@ func (n *Night) load(stage int) {
 	runs := map[string][]model.WorkflowRun{}
 	waits := map[int64][]model.PendingDeployment{}
 	dbStatus := ""
-	if n.slotCanceled {
+	if canceled {
 		// the conductor's answer to the /window-cancel of the item
 		dbStatus = "cancelled by @" + Me
 	}
@@ -321,5 +343,4 @@ func (n *Night) load(stage int) {
 		d.MergeStateStatus = "CLEAN"
 		gh.PRs[p.Ident()] = &d
 	}
-	n.stage = stage
 }
