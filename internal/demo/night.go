@@ -14,13 +14,16 @@ import (
 )
 
 // The night demo (`--demo-night`) replays a manual release night in
-// dillodash alone: after the freeze, an approved release the window
-// bumped goes out with release NOW, then, once it is released, the next
-// one in the lane (a database migration with a slot on the manifest):
-// release NOW, the slot canceled in the same flow, and the migration's
-// two environments approved with D. The fixture moves on as the keys
-// post: each post (and the refresh after the first release) is the
-// conductor's and the release job's answer.
+// dillodash alone, with one approval for the set (set_approve) and the
+// manifest repo keeping the lane (server_lane): after the freeze, A on
+// the approved release the window bumped offers the whole set NOW. One
+// reason and one confirm post the command on both releases in lane
+// order, and one more answer takes the migration off the manifest slot
+// it held. Then there is only watching: the portal releases while the
+// migration reads "queued in lane", the lane runs the migration, and its
+// one human environment (prod) is approved with D. The fixture moves on
+// as the keys post: each post, and each pair of refreshes while the lane
+// runs, is the conductor's and the release job's answer.
 
 // The night's repos: the manifest repo, and the two release repos in
 // lane order.
@@ -31,12 +34,12 @@ var (
 )
 
 // NightEpoch is when the night demo is: five minutes before the start
-// of the example window (config.DefaultMaintenanceWindow, 16:00 UTC),
-// after its freeze, on a made-up night, with the migration's slot nine
-// minutes into the window. The shots are drawn at this instant; the
-// interactive replay starts at it and runs forward (NightClock), so the
-// night reads the same whenever the demo runs.
-var NightEpoch = time.Date(2031, 4, 16, 15, 55, 0, 0, time.UTC)
+// of the night demo's window (22:00 UTC, NightConfig), after its freeze,
+// on a made-up night, with the migration's slot nine minutes into the
+// window. The shots are drawn at this instant; the interactive replay
+// starts at it and runs forward (NightClock), so the night reads the same
+// whenever the demo runs.
+var NightEpoch = time.Date(2031, 4, 16, 21, 55, 0, 0, time.UTC)
 
 // The night's release numbers and the slot of the migration.
 const (
@@ -63,10 +66,10 @@ func NightClock() func() time.Time {
 
 // Night stages.
 const (
-	NightStart       = iota // web-portal#212 bumped (approved), db-migrations#64 scheduled
-	NightAppPosted          // release NOW posted on #212: dispatched
-	NightAppReleased        // #212 released and deployed; #64 is next in the lane
-	NightDBWaitsProd        // release NOW on #64: merged, its migration waits on prod, the one environment people approve
+	NightStart       = iota // web-portal#212 bumped (approved), db-migrations#64 scheduled (approved)
+	NightSetPosted          // the set NOW posted: #212 dispatched, #64 queued in the release lane
+	NightAppReleased        // #212 released and deployed; #64 still waits its turn in the lane
+	NightDBWaitsProd        // the lane ran #64: merged, its migration waits on prod, the one environment people approve
 	NightDBReleased         // prod approved: both released
 	nightStages
 )
@@ -80,6 +83,7 @@ func NightConfig() *config.Config {
 	mw := config.DefaultMaintenanceWindow()
 	mw.ManifestRepo = nightInfra
 	mw.ManifestTitle = "Window {night} {hhmm} UTC"
+	eveningWindow(mw)
 	cfg.MaintenanceWindow = mw
 	rp := config.DefaultReleasePR()
 	rp.Auto = false
@@ -88,8 +92,19 @@ func NightConfig() *config.Config {
 	rp.ApprovalQueuesForWindow = true
 	rp.LaneOrder = []string{nightApp.Name, nightDB.Name}
 	rp.ApplyBudgetMins = nightBudget
+	rp.SetApprove = true // A offers the whole set
+	rp.ServerLane = true // the manifest repo runs the set one at a time
 	cfg.ReleasePR = rp
 	return cfg
+}
+
+// eveningWindow puts the demos' window in the evening, 22:00-23:00 UTC
+// with /release from 21:55, so "tonight" reads true; the freeze stays at
+// the example's 12:00 UTC.
+func eveningWindow(mw *config.MaintenanceWindowConfig) {
+	mw.ReleaseFrom = clock.HM{H: 21, M: 55}
+	mw.Start = clock.HM{H: 22, M: 0}
+	mw.End = clock.HM{H: 23, M: 0}
 }
 
 // Night is the night demo's fake GitHub and where the night is.
@@ -101,6 +116,9 @@ type Night struct {
 	reads int // release reads since the stage began
 	night string
 	start time.Time
+	// slotCanceled: the /window-cancel of the migration's item was
+	// posted, so the manifest's status says so
+	slotCanceled bool
 }
 
 // NightClient is the fake at stage (NightStart for the demo); posts move
@@ -140,43 +158,56 @@ func (n *Night) Stage() int {
 	return n.stage
 }
 
-// posted moves the night on: release NOW on the app, then on the
-// migration; each deployment approval.
+// posted moves the night on: the set's first release NOW (the portal's,
+// first in the lane; the migration's command a moment later changes
+// nothing more), the cancel of the migration's slot, and the deployment
+// approval.
 func (n *Night) posted(c fake.Call) {
 	n.mu.Lock()
-	next := n.stage
+	next, reload := n.stage, false
 	switch {
 	case c.Op == "comment" && strings.HasPrefix(c.Body, "/release-now") && c.Repo == nightApp && n.stage == NightStart:
-		next = NightAppPosted
-	case c.Op == "comment" && strings.HasPrefix(c.Body, "/release-now") && c.Repo == nightDB && n.stage == NightAppReleased:
-		next = NightDBWaitsProd
+		next = NightSetPosted
+	case c.Op == "comment" && strings.HasPrefix(c.Body, "/window-cancel") && c.Repo == nightInfra && !n.slotCanceled:
+		n.slotCanceled, reload = true, true
 	case c.Op == "approve_deployments" && n.stage == NightDBWaitsProd:
 		next = NightDBReleased
 	}
-	changed := next != n.stage
-	n.stage, n.reads = next, 0
+	if next != n.stage {
+		n.stage, n.reads, reload = next, 0, true
+	}
 	n.mu.Unlock()
-	if changed {
+	if reload {
 		n.GH.Mutate(func() { n.load(next) })
 	}
 }
 
-// read lets the release job finish: the second release read after
-// release NOW on the app (the refresh after the post shows it on its
-// way, the next one shows it released).
+// read lets the lane run: the second release read after the set was
+// posted shows the portal released, the second after that the migration
+// merged and waiting on prod (the refresh after a step shows it on its
+// way, the next one shows it done).
 func (n *Night) read(op string) {
 	if op != "releases" {
 		return
 	}
 	n.mu.Lock()
 	n.reads++
-	advance := n.stage == NightAppPosted && n.reads >= 2
-	if advance {
-		n.stage, n.reads = NightAppReleased, 0
+	next := n.stage
+	if n.reads >= 2 {
+		switch n.stage {
+		case NightSetPosted:
+			next = NightAppReleased
+		case NightAppReleased:
+			next = NightDBWaitsProd
+		}
+	}
+	changed := next != n.stage
+	if changed {
+		n.stage, n.reads = next, 0
 	}
 	n.mu.Unlock()
-	if advance {
-		n.GH.Mutate(func() { n.load(NightAppReleased) })
+	if changed {
+		n.GH.Mutate(func() { n.load(next) })
 	}
 }
 
@@ -219,8 +250,18 @@ func (n *Night) load(stage int) {
 	runs := map[string][]model.WorkflowRun{}
 	waits := map[int64][]model.PendingDeployment{}
 	dbStatus := ""
-	if stage >= NightAppPosted {
-		comments[app.Ident()] = []model.Comment{nowCmd("bumped from the window for time; the fix is waiting", 0)}
+	if n.slotCanceled {
+		// the conductor's answer to the /window-cancel of the item
+		dbStatus = "cancelled by @" + Me
+	}
+	const reason = "bumped from the window for time; both are ready"
+	if stage >= NightSetPosted {
+		// the set: one reason, the command on each in lane order; the
+		// manifest repo's lane takes the portal first and queues the
+		// migration behind it
+		comments[app.Ident()] = []model.Comment{nowCmd(reason, 0)}
+		comments[db.Ident()] = []model.Comment{nowCmd(reason, 0)}
+		db.Labels.Nodes = []model.Label{{Name: NightConfig().ReleasePR.LaneQueuedLabel}}
 	}
 	if stage >= NightAppReleased {
 		merged(app, appSHA, 14*time.Minute)
@@ -232,9 +273,8 @@ func (n *Night) load(stage int) {
 	if stage >= NightDBWaitsProd {
 		merged(db, dbSHA, 3*time.Minute)
 		db.Labels.Nodes = []model.Label{{Name: "window:pending"}}
-		comments[db.Ident()] = []model.Comment{nowCmd("next in the lane after the portal release", 0),
-			outcome("Release merged; the deploy is WAITING on an environment approval", dbSHA, 0)}
-		dbStatus = "cancelled by @" + Me
+		comments[db.Ident()] = append(comments[db.Ident()],
+			outcome("Release merged; the deploy is WAITING on an environment approval", dbSHA, 0))
 		// nothing below production waits for anyone; production's
 		// migration is reviewed by people only, so it is the viewer's
 		runs[dbSHA] = []model.WorkflowRun{run(801, "migrate", "waiting", "", dbSHA)}

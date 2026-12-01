@@ -229,6 +229,9 @@ func (w *Workflow) approvedNow(app workflow.App, pr *model.PR, wh, me, nowLabel 
 		stands += " and queues it"
 	}
 	title := fmt.Sprintf("%s is already approved by you — %s; NOW posts %s without a second review", wh, stands, w.cfg.ReleaseNowCommand)
+	if len(setLabels) > 0 {
+		title = fmt.Sprintf("%s is already approved by you, and the whole release can go together, in lane order — or %s alone", wh, wh)
+	}
 	pick := app.Pick(title, append(append([]string{}, setLabels...), nowLabel, dismissLabel, changesLabel))
 	if pick >= 0 && pick < len(setPaths) {
 		runSet(setPaths[pick])
