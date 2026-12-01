@@ -144,6 +144,7 @@ func (m *Model) refresh(again bool) {
 		}()
 		if flushCI {
 			ci.Reset() // re-check settled CI, and re-try repos whose token was fixed
+			wf.Flush() // and the workflows' settled runs (a re-run reopens one)
 		}
 		// the workflows that read their own repos start now, beside the
 		// list reads; the rest wait for the list (Finish)

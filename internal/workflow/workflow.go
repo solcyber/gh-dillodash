@@ -391,6 +391,13 @@ type Poller interface {
 	ApplyPoll(app App, patch any)
 }
 
+// Flusher is a workflow whose worker caches settled facts that a manual
+// refresh (r) should read again: a run that a re-run reopened, say. Flush
+// runs on the refresh goroutine, before that refresh's reads.
+type Flusher interface {
+	Flush()
+}
+
 // ManifestItem is what a window workflow's state tells another workflow
 // about one manifest item (a release queued for the night), without
 // importing it: the item's id, its status text as the conductor writes
