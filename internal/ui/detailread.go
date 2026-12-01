@@ -63,11 +63,17 @@ func (c *detailCache) clear() {
 // settle is clear at an action's end: the action may have written
 // without saying so, but the re-read it set off after its last write
 // already sees every write, so it stays kept (or is kept when it lands).
+// So does any read that set off after that re-read: the refresh the
+// action started next reads the same detail, and whichever of the two
+// lands last is the one kept.
 func (c *detailCache) settle() {
 	var keep map[model.Ident]*detailEntry
 	for id, e := range c.m {
-		if c.reread != 0 && e.started == c.reread {
-			keep = map[model.Ident]*detailEntry{id: e}
+		if c.reread != 0 && e.started >= c.reread {
+			if keep == nil {
+				keep = map[model.Ident]*detailEntry{}
+			}
+			keep[id] = e
 		}
 	}
 	c.m = keep
@@ -87,7 +93,7 @@ func (c *detailCache) get(id model.Ident) (*detailEntry, bool) {
 }
 
 func (c *detailCache) put(id model.Ident, d any, started float64) {
-	if started < c.epoch && (c.reread == 0 || started != c.reread) {
+	if started < c.epoch && (c.reread == 0 || started < c.reread) {
 		return // it set off before a write: it may not show it
 	}
 	if c.m == nil {
