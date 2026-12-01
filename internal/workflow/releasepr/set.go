@@ -173,10 +173,28 @@ func (w *Workflow) approveSet(app workflow.App, members []setMember, left []setL
 		return
 	}
 	list := setList(members, left)
+	toApprove := 0
+	for _, m := range members {
+		if !m.approved {
+			toApprove++
+		}
+	}
 	body := ""
 	if now {
 		var ok bool
 		q := fmt.Sprintf("approve %d releases as %s and post that on each, in lane order?\n%s", n, me, list)
+		switch toApprove {
+		case 0:
+			q = fmt.Sprintf("post that on %d releases as %s, in lane order? (your approvals stand: no new review)\n%s", n, me, list)
+		case 1:
+			if n > 1 {
+				q = fmt.Sprintf("approve the one release not yet approved, and post that on %d releases as %s, in lane order?\n%s", n, me, list)
+			}
+		default:
+			if toApprove < n {
+				q = fmt.Sprintf("approve %d of the %d releases (the rest stand) and post that on each as %s, in lane order?\n%s", toApprove, n, me, list)
+			}
+		}
 		if body, ok = w.nowBody(app, q); !ok {
 			return
 		}
@@ -215,12 +233,6 @@ func (w *Workflow) approveSet(app workflow.App, members []setMember, left []setL
 		}
 		app.MarkApproved(m.pr)
 		approved++
-	}
-	toApprove := 0
-	for _, m := range members {
-		if !m.approved {
-			toApprove++
-		}
 	}
 	if len(failed) > 0 {
 		lead := fmt.Sprintf("approved %d of %d", approved, toApprove)
@@ -357,8 +369,13 @@ func (w *Workflow) offerSetSlotCancel(app workflow.App, members []setMember) {
 		return
 	}
 	workflow.WarmMembership(app)
-	if !app.Confirm(fmt.Sprintf("%s also hold a place on tonight's manifest: post %s for each there, so the window does not pick up a release already sent?",
-		strings.Join(names, ", "), w.win.CancelCommand)) {
+	q := fmt.Sprintf("%s also hold places on tonight's manifest: post %s for each there, so the window does not pick up a release already sent?",
+		strings.Join(names, ", "), w.win.CancelCommand)
+	if len(slots) == 1 {
+		q = fmt.Sprintf("%s also holds a place on tonight's manifest: post %s there, so the window does not pick up a release already sent?",
+			names[0], slots[0].text)
+	}
+	if !app.Confirm(q) {
 		app.Notice("the window still lists " + strings.Join(names, ", "))
 		return
 	}

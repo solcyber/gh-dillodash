@@ -3,6 +3,7 @@ package releasepr
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -229,6 +230,11 @@ func (w *Workflow) approvedNow(app workflow.App, pr *model.PR, wh, me, nowLabel 
 		stands += " and queues it"
 	}
 	title := fmt.Sprintf("%s is already approved by you — %s; NOW posts %s without a second review", wh, stands, w.cfg.ReleaseNowCommand)
+	if slices.Contains(setPaths, "setnow") {
+		title = fmt.Sprintf("%s is already approved by you, and the whole release can go together, in lane order — or %s alone", wh, wh)
+	} else if len(setPaths) > 0 {
+		title = fmt.Sprintf("%s is already approved by you — %s; the other releases that are ready can be approved with it in one go", wh, stands)
+	}
 	pick := app.Pick(title, append(append([]string{}, setLabels...), nowLabel, dismissLabel, changesLabel))
 	if pick >= 0 && pick < len(setPaths) {
 		runSet(setPaths[pick])

@@ -391,7 +391,7 @@ func (w *Workflow) budgetLeft(p Progress, now time.Time, measure bool) string {
 		return ""
 	}
 	switch p.Phase {
-	case "", PhaseScheduled, PhaseWaitingSlot:
+	case "", PhaseScheduled, PhaseWaitingSlot, PhaseLaneQueued: // not started: the lane runs it later
 		return ""
 	}
 	if measure {

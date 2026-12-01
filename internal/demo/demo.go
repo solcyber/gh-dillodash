@@ -54,7 +54,7 @@ func rollup(checks ...string) *model.Rollup {
 
 func pr(repo model.Repo, n int, title, author, head string, age time.Duration, adds, dels int, checks ...string) *model.PR {
 	p := &model.PR{Repo: repo, Number: n, Title: title, State: "OPEN", HeadRefName: head, BaseRefName: "main",
-		HeadRefOid: fmt.Sprintf("%040x", n*7919), CreatedAt: at(age), UpdatedAt: at(age / 3),
+		HeadRefOid: headID(n), CreatedAt: at(age), UpdatedAt: at(age / 3),
 		Additions: adds, Deletions: dels, ChangedFiles: 2, Author: actor(author)} // two files: what every demo PR lists under f
 	p.Commits = model.NewCommits(model.Commit{CommittedDate: at(age / 2), Rollup: rollup(checks...)})
 	return p
@@ -121,6 +121,7 @@ func Config() *config.Config {
 	mw := config.DefaultMaintenanceWindow()
 	mw.ManifestRepo = Repos[0]
 	mw.ManifestTitle = "Window {night} {hhmm} UTC"
+	eveningWindow(mw)
 	cfg.MaintenanceWindow = mw
 	rp := config.DefaultReleasePR()
 	rp.Auto = false
@@ -236,6 +237,13 @@ func night(mw *config.MaintenanceWindowConfig) (string, time.Time) {
 		day = day.AddDate(0, 0, 1)
 	}
 	return day.Format("2006-01-02"), local.WallToUTC(day, mw.Start)
+}
+
+// headID is a PR's head commit: a made-up sha, so short shas read like
+// real ones (not 0000000) wherever a head is named.
+func headID(n int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("dillodash-demo-head-%d", n)))
+	return hex.EncodeToString(sum[:20])
 }
 
 func hexID(seed int) string {
