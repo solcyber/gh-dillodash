@@ -461,6 +461,34 @@ type PendingDeployment struct {
 	Reviewers []DeploymentReviewer `json:"reviewers"`
 }
 
+// Deployment is one GitHub deployment (REST: repos/{o}/{r}/deployments):
+// what was deployed (ref, sha) to which environment, and when.
+type Deployment struct {
+	ID          int64     `json:"id"`
+	Ref         string    `json:"ref"`
+	SHA         string    `json:"sha"`
+	Environment string    `json:"environment"`
+	Task        string    `json:"task"`
+	Description string    `json:"description"`
+	Creator     Actor     `json:"creator"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// DeploymentStatus is one status of a deployment (newest first from
+// GitHub): its state (error, failure, inactive, in_progress, queued,
+// pending, success, waiting), the description, and the links it gave.
+type DeploymentStatus struct {
+	ID             int64     `json:"id"`
+	State          string    `json:"state"`
+	Description    string    `json:"description"`
+	EnvironmentURL string    `json:"environment_url"`
+	LogURL         string    `json:"log_url"`
+	TargetURL      string    `json:"target_url"`
+	Creator        Actor     `json:"creator"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // DeploymentReviewer is one required reviewer of an environment: a user
 // (Type "User", Login) or a team (Type "Team", Slug).
 type DeploymentReviewer struct {

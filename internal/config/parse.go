@@ -448,6 +448,7 @@ func (p *parser) parse(data []byte, ov Overrides) *Config {
 	p.parseReleasePR(wt, cfg)
 	p.parseWaitingRuns(wt, cfg)
 	p.parsePromote(wt, cfg)
+	p.parseDeployments(wt, cfg)
 	p.parseDispatch(wt, cfg)
 	wt.done()
 	p.checkAllowedRepos(cfg)
@@ -1193,3 +1194,70 @@ func weekday(s string) (time.Weekday, bool) {
 
 // orgNameRE is a GitHub organization login.
 var orgNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+
+func (p *parser) parseDeployments(wt *table, cfg *Config) {
+	t, enabled := p.workflowEnabled(wt, "deployments")
+	w := DefaultDeployments()
+	w.EverySecs = t.int("every_secs", w.EverySecs)
+	if w.EverySecs < MinDeploymentsEverySecs {
+		t.warnf("every_secs", "%d is below the floor of %d, using %d", w.EverySecs, MinDeploymentsEverySecs, MinDeploymentsEverySecs)
+		w.EverySecs = MinDeploymentsEverySecs
+	}
+	w.StaleAfterHours = t.int("stale_after_hours", w.StaleAfterHours)
+	if w.StaleAfterHours == 0 {
+		t.errf("stale_after_hours", "must be at least 1")
+		w.StaleAfterHours = DefaultStaleAfterHours
+	}
+	seen := map[string]bool{}
+	if raw, ok := t.get("follow"); ok {
+		arr, isArr := raw.([]any)
+		if !isArr {
+			t.errf("follow", "expected [[workflows.deployments.follow]] entries, got %s", typeName(raw))
+		}
+		for i, e := range arr {
+			m, ok := e.(map[string]any)
+			if !ok {
+				t.errf("follow", "entry %d: expected a table, got %s", i+1, typeName(e))
+				continue
+			}
+			ft := p.newTable(fmt.Sprintf("[[workflows.deployments.follow]] #%d", i+1), m)
+			f := DeploymentFollow{}
+			repo, ok := model.ParseRepo(strings.TrimSpace(ft.str("repo", "")))
+			if !ok {
+				ft.errf("repo", "must be \"owner/name\"")
+			}
+			f.Repo = repo
+			envs, _ := ft.strs("environments", nil)
+			for _, env := range envs {
+				env = strings.TrimSpace(env)
+				if env == "" {
+					ft.errf("environments", "an environment name is empty")
+					continue
+				}
+				k := strings.ToLower(repo.String()) + "@" + strings.ToLower(env)
+				if seen[k] {
+					ft.warnf("environments", "%s in %s is followed twice", env, repo)
+					continue
+				}
+				seen[k] = true
+				f.Environments = append(f.Environments, env)
+			}
+			if len(envs) == 0 {
+				ft.errf("environments", "list at least one environment of %s", repo)
+			}
+			ft.done()
+			if ok && len(f.Environments) > 0 {
+				w.Follow = append(w.Follow, f)
+			}
+		}
+	}
+	t.done()
+	if !enabled {
+		return
+	}
+	if len(w.Follow) == 0 {
+		t.warnf("follow", "no [[workflows.deployments.follow]] entries: the workflow stays off")
+		return
+	}
+	cfg.Deployments = w
+}
