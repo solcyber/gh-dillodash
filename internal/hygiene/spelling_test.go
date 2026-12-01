@@ -31,7 +31,7 @@ var britishSpelling = regexp.MustCompile(`\b(?i:` +
 // words: values GitHub, a bot or the config file defines, which the code
 // must match as they are.
 var usSpellingExempt = map[string]string{
-	"cancelled":      "GitHub's workflow-run conclusion, and the release phase it maps to",
+	"cancelled":      "GitHub's workflow-run conclusion, and the deploy state's phase that mirrors it (shown as \"deploy canceled\")",
 	"run cancelled":  "the prefix of the release bot's outcome line",
 	"cancelled by @": "the window manifest's item status, as the conductor writes it",
 	"labelled":       "the fake client's failure key for IssuesWithLabel",
