@@ -2,9 +2,11 @@
 
 dillodash is a Go program with no runtime dependencies beyond the GitHub
 CLI. `go build ./...` and `go test ./...` are the whole workflow; CI also
-runs the tests with `-race`, `gofmt -l`, `go mod tidy -diff`,
-`staticcheck` (`go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...`)
-and `govulncheck`, so run those before a pull request.
+runs `go vet`, the tests with `-race` on Linux, macOS and Windows,
+`gofmt -l`, `go mod tidy -diff` and `go mod verify`, `staticcheck`
+(`go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...`),
+`govulncheck`, gitleaks over the whole history and the keyed denylist
+(below), so run what you can before a pull request.
 
 ## Layout
 
@@ -28,6 +30,8 @@ internal/workflow           the workflow interface and the aggregator
 internal/workflow/<name>    the optional workflows
 internal/fonts              the embedded Nerd Font, its licenses and the installer
 internal/doctor             `config check`
+internal/keymap             every key's name, so the bar, the help and the docs agree
+internal/selfupdate         the background update: check, verified install, restart
 internal/demo               the offline fixture behind --demo and the screenshot
 internal/hygiene            the keyed denylist, its test over the tree, cmd/scan and cmd/gen-denylist
 cmd/gen-amos                regenerates the Amos sprite from assets/amos.png (rendered from assets/amos-rough.pdf)
@@ -88,7 +92,7 @@ public for good.
 ## Running it against a fake
 
 `go run . --demo` opens the dashboard on the fixture without touching
-GitHub. All four workflows are on: a release is in flight (the rail and
+GitHub. Every workflow is on: a release is in flight (the rail and
 the mission-control card), a PR is queued for tonight's window, and three
 Actions runs wait on an environment, two of them (one workflow, told
 apart by run number and trigger) on you. `go run ./cmd/screenshot` renders the same fixture

@@ -18,7 +18,7 @@ import (
 )
 
 // Updater is the build check behind the stale banner and the release
-// actions' gate, and the background install behind R.
+// actions' gate, and the background install behind U.
 type Updater interface {
 	Check(ctx context.Context, force bool) selfupdate.Status
 	Install(ctx context.Context, st selfupdate.Status) selfupdate.Result
@@ -76,7 +76,7 @@ func (m *Model) applyBuildCheck(st selfupdate.Status) {
 }
 
 // applyBuildInstall reports a background install (lock held): installed
-// waits for R; a refusal is an error that stays up, with the notes
+// waits for U; a refusal is an error that stays up, with the notes
 // behind e.
 func (m *Model) applyBuildInstall(res selfupdate.Result) {
 	m.installing = false
@@ -93,7 +93,7 @@ func (m *Model) applyBuildInstall(res selfupdate.Result) {
 			m.lastMsg += " — " + notes
 		}
 	case len(res.Updated) > 0 && res.NotSelf:
-		// R would exec the same old binary: say where it landed instead
+		// U would exec the same old binary: say where it landed instead
 		m.notice(fmt.Sprintf("installed dillodash %s at %s — this dashboard runs another copy, which was not replaced; quit and start the new one", res.Version, strings.Join(res.Updated, ", ")))
 		if notes != "" {
 			m.lastMsg += " — " + notes
@@ -149,7 +149,7 @@ func DecodeRestore(s string) *Restore {
 	return &r
 }
 
-// RestartError is what Run returns for R: the dashboard has quit and
+// RestartError is what Run returns for U: the dashboard has quit and
 // restored the terminal; the caller runs the new binary with Restore.
 type RestartError struct{ Restore Restore }
 
@@ -229,7 +229,7 @@ func (m *Model) applyRestore() {
 	}
 }
 
-// doRestart is R: restart into the release installed in the background,
+// doRestart is U: restart into the release installed in the background,
 // keeping the place. A confirm or a post in flight is never cut short:
 // the restart waits for it.
 func doRestart(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
@@ -264,7 +264,7 @@ func (m *Model) persistentLine() (string, bool) {
 	return joinNonEmpty("; ", lead, m.configBanner(), m.warn), m.installErr != "" && !m.upd.Pending()
 }
 
-// pendingRestart reports whether R waits in the bar.
+// pendingRestart reports whether U waits in the bar.
 func (m *Model) pendingRestart() bool { return m.upd.Pending() }
 
 // joinNonEmpty joins the non-empty parts with sep.

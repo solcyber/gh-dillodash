@@ -10,6 +10,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/keymap"
 	"github.com/solcyber/gh-dillodash/internal/text"
 	"github.com/solcyber/gh-dillodash/internal/widgets"
+	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
 
 // binding is one key the dashboard itself handles: where it works, how
@@ -80,7 +81,7 @@ var bindings = []binding{
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.ShowApproved)}, Bar: keymap.S(keymap.ShowApproved), Label: "approved", Group: "list", Prio: 65,
 		Help: "s  show PRs approved by others", Doc: "show / hide PRs others approved (issues are always all shown)", Do: doShowAll},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.Deploys)}, Bar: keymap.S(keymap.Deploys), Label: "approve deploys", Group: "list", Prio: 30, Acts: true, when: (*Model).providesDeploys, offer: (*Model).offerDeploysList,
-		Help: "D  approve a merged row's or a waiting run's deployments", Doc: "approve the deployments waiting on the selected merged PR, or on the selected waiting run (the bar shows it while `release_pr` or `waiting_runs` is on)", Do: doDeploys},
+		Help: "D  approve a merged row's or a waiting run's deployments", Doc: "approve the deployments waiting on the selected merged PR, or on the selected waiting run (the bar shows it while `release_pr`, `waiting_runs` or `promote` is on)", Do: doDeploys},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.Runs)}, Bar: keymap.S(keymap.Runs), Label: "runs", Group: "list", Prio: 85, offer: (*Model).offerRunsList,
 		Help: "x  a run's log", Doc: "the Actions runs of the selected row (a release's run, a waiting run, the runs on a PR's commit): read a job's log in `$PAGER` (`X` re-runs, cancels or rejects)", Do: doRunsLook},
 	{Views: []string{ViewList, ViewDetail}, Keys: []widgets.Key{R(keymap.ActOnRuns)}, Bar: keymap.S(keymap.ActOnRuns), Label: "act on runs", Group: "any", Prio: 50, Acts: true, offer: (*Model).offerRunsAct,
@@ -264,7 +265,15 @@ func (m *Model) barFor(view string) []barItem {
 	}
 	wf := m.wf.Keys(view)
 	if view == "issue" {
-		wf = nil
+		// an issue offers only the keys a workflow binds to issues (W on a
+		// night's manifest), not the "any" ones, which act on PRs and runs
+		var own []workflow.Key
+		for _, k := range wf {
+			if k.View == "issue" {
+				own = append(own, k)
+			}
+		}
+		wf = own
 	}
 	for _, k := range wf {
 		label := k.Label

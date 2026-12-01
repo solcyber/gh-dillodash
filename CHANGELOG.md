@@ -123,7 +123,7 @@ GitHub's budget only on a screen someone is reading.
   config: 917 points an hour, down from 6,880.
 - **Waiting runs** poll at `poll_secs` only while one waits on you, or for
   15 min after a run starts waiting or you act; every 2 min otherwise.
-  They also honour automation's grace (`waits: prod · automatic`), as
+  They also honor automation's grace (`waits: prod · automatic`), as
   release rows do.
 - **`D`** is offered exactly when a deploy waits on you, under what it
   approves. It is no longer offered on a run waiting on somebody else, or

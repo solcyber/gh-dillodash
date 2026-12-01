@@ -618,11 +618,13 @@ func (w *Workflow) SummarySegs(app workflow.App) []text.Seg {
 
 // ---- the w key ----
 
-// Keys binds w in the list and the detail view.
+// Keys binds W in the list, a PR's detail and an issue's detail (the
+// manifest's own: an issue opens in the "issue" view).
 func (w *Workflow) Keys() []workflow.Key {
 	return []workflow.Key{
 		{View: "list", Ch: "W", Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
 		{View: "detail", Ch: "W", Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
+		{View: "issue", Ch: "W", Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
 	}
 }
 
@@ -850,6 +852,14 @@ func (w *Workflow) offerWindow(f workflow.Focus) (string, bool) {
 	}
 	if pr, ok := f.Item().(*model.PR); ok && pr != nil && IsQueued(pr, w.cfg) {
 		return label, true
+	}
+	// a night's manifest itself, open in its detail
+	if is, ok := f.Item().(*model.Issue); ok && is != nil && f.View != "list" {
+		for _, info := range st.Nights {
+			if info != nil && info.Issue == is.Number && is.Repo == w.cfg.ManifestRepo {
+				return label, true
+			}
+		}
 	}
 	return "", false
 }

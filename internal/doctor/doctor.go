@@ -325,6 +325,14 @@ func releaseReach(cfg *config.Config) string {
 	} else {
 		s += "; live progress off"
 	}
+	switch {
+	case r.SetApprove && r.ServerLane:
+		s += fmt.Sprintf("; one A approves or releases the whole set (set_approve), and %s keeps the lane (server_lane)", m.ManifestRepo)
+	case r.SetApprove:
+		s += "; one A approves the whole set (set_approve; its NOW needs server_lane)"
+	case r.ServerLane:
+		s += fmt.Sprintf("; %s keeps the lane (server_lane)", m.ManifestRepo)
+	}
 	return s
 }
 

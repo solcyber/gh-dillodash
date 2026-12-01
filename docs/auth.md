@@ -29,7 +29,7 @@ with one), create it with:
 | Setting | Value |
 |---|---|
 | Resource owner | your organization (not your personal account, or the repos 404) |
-| Repository access | every repo in `[reviews] repos` and, for `release_pr`, every release repo; for `waiting_runs`, every repo in its `repos`, or every repo of the organization with `repos = "auto"` |
+| Repository access | every repo in `[reviews] repos` and, for `release_pr`, every release repo; for `waiting_runs`, every repo in its `repos`, or every repo of the organization with `repos = "auto"`; for `promote`, every repo in its `repos` |
 | Pull requests | **Read and write**: the dashboard, reviews, approval comments |
 | Issues | **Read and write**: the issues section, issue comments, tagging, labels (`L`), assignees (`S`), close and reopen (`Z`), the hand-off to an agent (`H`), and the window and release commands, which are comments. Without it the dashboard shows PRs only and says so on the warn line |
 | Actions | **Read**: the CI column, see below; the deploy state of merged releases; the waiting runs |
@@ -39,7 +39,7 @@ with one), create it with:
 | Commit statuses | Read, only if some CI posts classic statuses; harmless to include |
 
 Merging, approving deployments and acting on runs need more, on the repos
-where you use `M`, `D`, `X` and `X`:
+where you use `M`, `D`, `X` and `P`:
 
 | Setting | Value |
 |---|---|
@@ -48,10 +48,11 @@ where you use `M`, `D`, `X` and `X`:
 | Actions | **Read and write**: `X` re-runs and cancels a run (reading its log is Actions read); `X` runs a listed workflow with `workflow_dispatch` |
 | Contents | **Read and write** on a repo `X` fires a `repository_dispatch` event on |
 | Pull requests | **Read and write** (as above): request changes and dismissing your own approval are review writes too |
+| Contents and Pull requests | **Read and write** on a `promote` repo, for `P`: it opens the promotion PR (a branch and a commit), merges it, and creates or moves the `go/<N>` and `hold/<N>` tags |
 | Members (organization) | **Read**, only with `[github] approvers_team`: dillodash checks the posting login is in the team before it posts a release, window or plan command; without it dillodash warns and posts unchecked, and with `approvers_team_strict = true` it refuses to post |
 
 Without them GitHub answers `403 Resource not accessible by personal access
-token`, and `M`, `D`, `X` and `X` name the permission to add.
+token`, and `M`, `D`, `X` and `P` name the permission to add.
 
 Updates read `solcyber/gh-dillodash`'s releases on github.com with the
 `gh` login for github.com (any token, or none: the repository is public)
@@ -108,8 +109,21 @@ minute, as GitHub asks.
   or ends in `[bot]`: it would post every review, comment and merge as the
   bot. The message names the token source to fix (`unset GH_TOKEN`, or
   `gh auth switch`).
-- dillodash does only what the keys say: it posts reviews and comments,
-  merges when you press `M`, approves deployments when you press `D`, and
-  nothing else. It never tags, pushes, cancels runs or touches branches.
+- dillodash does only what the keys say, and every write asks first:
+  - **reviews and comments:** `A` (an approving review, or a dismissal of
+    your own, or a request for changes), `C`, `T`, and the commands
+    posted as comments (`/release-now`, `/attend`, `/release`,
+    `/window-cancel`, `/approve`), with a `repository_dispatch` to the
+    manifest repo for `/release-now`;
+  - **merges:** `M`;
+  - **deployments:** `D` approves them; `X` rejects one;
+  - **runs:** `X` re-runs or cancels one, or starts a listed workflow;
+  - **issues:** `L` labels, `S` assignees, `Z` close or reopen, `H` the
+    hand-off to an agent;
+  - **promotion** (`P`, only in a `promote` repo): a branch, a commit
+    and the promotion PR, its merge, and the `go/<N>` or `hold/<N>` tag.
+
+  It never pushes to a branch you work on, never deletes a branch, and
+  writes nothing on its own: a refresh only reads.
 - The config is not a secret. Keep it readable by you anyway; it names
   your repos.

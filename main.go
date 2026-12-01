@@ -777,7 +777,7 @@ func configCmd(args []string) error {
 	case "pull":
 		var path, host string
 		var force bool
-		// OWNER/REPO[/PATH] before or after the flags: "--force acme/x"
+		// OWNER/REPO[:PATH] before or after the flags: "--force acme/x"
 		// switches repos as "acme/x --force" does
 		words, err := subFlagsArgs("config pull", args[1:], 1, func(fs *flag.FlagSet) {
 			fs.StringVar(&path, "config", "", "config path")

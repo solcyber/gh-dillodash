@@ -16,7 +16,7 @@
 | list | `/` | filter, live as you type: words match the number, title, author, labels and a workflow's own text (a stack, a repo); the cursor keeps its row while it matches, else goes to the first match, and Esc in the prompt puts it back where it was |
 | list | esc | clear the filter (Esc never quits: a stray escape from an Alt chord must not close the dashboard) |
 | list | `s` | show / hide PRs others approved (issues are always all shown) |
-| list | `D` | approve the deployments waiting on the selected merged PR, or on the selected waiting run (the bar shows it while `release_pr` or `waiting_runs` is on) |
+| list | `D` | approve the deployments waiting on the selected merged PR, or on the selected waiting run (the bar shows it while `release_pr`, `waiting_runs` or `promote` is on) |
 | list | `x` | the Actions runs of the selected row (a release's run, a waiting run, the runs on a PR's commit): read a job's log in `$PAGER` (`X` re-runs, cancels or rejects) |
 | list, detail | `X` | act on Actions runs: re-run the failed jobs or every job of the selected row's run, cancel it, or reject the deployment it waits on; or run a workflow the config lists under `[[workflows.dispatch]]` (pick it, fill its inputs, confirm the exact payload; the status line follows the new run) |
 | list, detail | `U` | update: restart into the dillodash release installed in the background, and pull the newer config when the header says it is outdated (`config pull`), keeping the view, the selected row and the open PR; it waits for an action in flight (the bar shows it while either is waiting) |
