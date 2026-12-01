@@ -427,6 +427,14 @@ type WorkflowJob struct {
 	StartedAt   time.Time      `json:"started_at"`
 	CompletedAt time.Time      `json:"completed_at"` // zero while the job runs
 	Steps       []WorkflowStep `json:"steps"`
+	// CreatedAt is when the job was queued.
+	CreatedAt time.Time `json:"created_at"`
+	// Labels are the runner labels the job asks for (runs-on).
+	Labels []string `json:"labels"`
+	// RunnerName is the runner that picked the job up: "" while none has.
+	RunnerName string `json:"runner_name"`
+	// RunnerGroupName is the runner group, when GitHub reports one.
+	RunnerGroupName string `json:"runner_group_name"`
 }
 
 // WorkflowStep is one step of a job: its name as the workflow file

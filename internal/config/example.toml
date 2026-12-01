@@ -170,6 +170,7 @@ enabled = false
 # merge_method = "merge"                    # merge | squash | rebase
 # merged_keep_secs = 43200                  # keep a merged release listed this long
 # deploy_stuck_secs = 2700                  # flag a deploy still running after this long
+# no_runner_after_secs = 600                # a deploy job queued this long with no runner names the runner it asks for (0 = off; floor 60)
 # deploy_auto_grace_secs = 300              # an environment a [bots] login reviews is left to it this long (0 = never)
 # lease_label = ""                          # an issue label: an open issue with it says who is running which release (docs/workflows/release-pr.md)
 # deploy_refresh_secs = 30                  # poll a running deploy this often
@@ -209,6 +210,7 @@ enabled = false
 # tiers = ["dev", "stage", "main"]          # first, staging, production
 # first_tier_reviews = "requested"          # "open": every open PR into the first tier joins the list (a requested repo's), not only the ones that ask for your review
 # lookback_days = 14                        # read the PRs merged this many days back
+# no_runner_after_secs = 600                # a tier deploy job queued this long with no runner says so (default: release_pr's; 0 = off; floor 60)
 # go_tag_prefix = "go/"                     # default: release_pr's
 # hold_tag_prefix = "hold/"                 # default: release_pr's
 # tag_by_hand = false                       # true: P also tags an untagged staging unit (when no automation tags units once their deploy succeeds)

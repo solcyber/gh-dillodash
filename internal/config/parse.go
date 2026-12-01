@@ -909,6 +909,11 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.MergeMethod = t.choice("merge_method", w.MergeMethod, MergeChoices)
 	w.MergedKeepSecs = t.int("merged_keep_secs", w.MergedKeepSecs)
 	w.DeployStuckSecs = t.int("deploy_stuck_secs", w.DeployStuckSecs)
+	w.NoRunnerAfterSecs = t.int("no_runner_after_secs", w.NoRunnerAfterSecs)
+	if w.NoRunnerAfterSecs > 0 && w.NoRunnerAfterSecs < MinNoRunnerAfterSecs {
+		t.warnf("no_runner_after_secs", "%d is below the floor of %d, using %d", w.NoRunnerAfterSecs, MinNoRunnerAfterSecs, MinNoRunnerAfterSecs)
+		w.NoRunnerAfterSecs = MinNoRunnerAfterSecs
+	}
 	w.DeployAutoGraceSecs = t.int("deploy_auto_grace_secs", w.DeployAutoGraceSecs)
 	w.LeaseLabel = strings.TrimSpace(t.str("lease_label", w.LeaseLabel))
 	w.DeployRefreshSecs = t.int("deploy_refresh_secs", w.DeployRefreshSecs)
