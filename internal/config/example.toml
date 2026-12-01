@@ -170,6 +170,7 @@ enabled = false
 # merge_method = "merge"                    # merge | squash | rebase
 # merged_keep_secs = 43200                  # keep a merged release listed this long
 # deploy_stuck_secs = 2700                  # flag a deploy still running after this long
+# no_runner_after_secs = 600                # a deploy job queued this long with no runner names the runner it asks for (0 = off; floor 60)
 # deploy_auto_grace_secs = 300              # an environment a [bots] login reviews is left to it this long (0 = never)
 # lease_label = ""                          # an issue label: an open issue with it says who is running which release (docs/workflows/release-pr.md)
 # deploy_refresh_secs = 30                  # poll a running deploy this often

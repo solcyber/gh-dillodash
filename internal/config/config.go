@@ -204,6 +204,10 @@ const MinRefreshSecs = 5
 // pause to read a diff is not leaving.
 const MinIdleAfterSecs = 60
 
+// MinNoRunnerAfterSecs is the floor of release_pr.no_runner_after_secs:
+// a job waits a little for a runner even when runners are healthy.
+const MinNoRunnerAfterSecs = 60
+
 // MinProgressPollSecs is the floor of release_pr.progress_poll_secs
 // when it is on: each poll lists Actions runs and reads a run's jobs.
 const MinProgressPollSecs = 10
@@ -434,6 +438,9 @@ type ReleasePRConfig struct {
 	MergeMethod             string // merge | squash | rebase
 	MergedKeepSecs          int
 	DeployStuckSecs         int
+	// NoRunnerAfterSecs is how long a deploy's job may sit queued with no
+	// runner before its row names the runner it waits for (0 = off).
+	NoRunnerAfterSecs int
 	// DeployAutoGraceSecs is how long an environment that a [bots] login
 	// reviews may wait before it is put to the viewer to approve.
 	DeployAutoGraceSecs   int
@@ -592,6 +599,7 @@ func DefaultReleasePR() *ReleasePRConfig {
 		MergeMethod:             "merge",
 		MergedKeepSecs:          43200,
 		DeployStuckSecs:         2700,
+		NoRunnerAfterSecs:       600,
 		DeployAutoGraceSecs:     300,
 		LaneQueuedLabel:         "release:now-queued",
 		LaneHeldLabel:           "release:held",

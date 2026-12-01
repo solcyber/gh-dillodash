@@ -345,7 +345,7 @@ func New(ctx context.Context, o Options) *Model {
 		statusKind:      "info",
 		ci:              &ghapi.CIFallback{Recheck: time.Duration(o.Config.Reviews.CIRecheckSecs) * time.Second},
 		backoff:         ghapi.Backoff{Refresh: time.Duration(o.Config.Display.RefreshSecs) * time.Second},
-		deployCache:     deploys.Cache{StuckAfter: deployStuck(o.Config), IsBot: botCheck(o.Config), AutoGrace: deployAutoGrace(o.Config)},
+		deployCache:     deploys.Cache{StuckAfter: deployStuck(o.Config), IsBot: botCheck(o.Config), AutoGrace: deployAutoGrace(o.Config), NoRunnerAfter: deployNoRunner(o.Config)},
 		ciClusters:      map[model.Ident]model.CICluster{},
 		approvedByMe:    map[model.Ident]string{},
 		ahead:           &aheadCache{},
@@ -543,6 +543,15 @@ func deployStuck(cfg *config.Config) time.Duration {
 		return time.Duration(cfg.ReleasePR.DeployStuckSecs) * time.Second
 	}
 	return 0
+}
+
+// deployNoRunner is the release config's no_runner_after_secs (zero
+// there is off); without a release config, the deploys package's default.
+func deployNoRunner(cfg *config.Config) time.Duration {
+	if cfg == nil || cfg.ReleasePR == nil {
+		return deploys.NoRunnerAfter
+	}
+	return time.Duration(cfg.ReleasePR.NoRunnerAfterSecs) * time.Second
 }
 
 // botCheck is the [bots] test the deploy reads use to tell an
