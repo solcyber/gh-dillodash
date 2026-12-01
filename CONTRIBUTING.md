@@ -10,7 +10,7 @@ and `govulncheck`, so run those before a pull request.
 
 ```
 main.go                     the gh extension entry point and subcommands
-internal/config             the TOML config: schema, validation, migration
+internal/config             the TOML config: schema, validation, config pull
 internal/ghapi              the GitHub client (REST + GraphQL through go-gh), rate limits, CI fallback
 internal/model              PRs, issues, comments, checks, decision labels
 internal/ui                 the Bubble Tea app: list, detail, files, diff, actions; keys.go is the key table
@@ -64,7 +64,9 @@ checks only and logs that it skipped the rest; CI holds the key and also
 runs the same check over a pull request's title, body, branch name and
 commit messages (`internal/hygiene/cmd/scan`; on commit messages it skips
 the `Co-authored-by` trailers GitHub writes with a `noreply` address,
-since the account is on the commit anyway). Maintainers regenerate the
+since the account is on the commit anyway). CI logs are public, so CI
+reports hit counts only (`-quiet`) and reads the text from the event
+file, never through a step's `env:`, whose values the log prints. Maintainers regenerate the
 list with `internal/hygiene/cmd/gen-denylist`; it is never edited by hand.
 
 Issues, comments and edited pull request text are public for good too.
@@ -72,9 +74,11 @@ The same rule holds there: describe a problem with the fictional
 vocabulary, and keep real repository names, people, run ids and incident
 numbers out. A report that cannot be told without them belongs in the
 maintainers' private tracker, with a fictional twin here if the fix is
-public. The `text-hygiene` workflow scans what members and collaborators
-write in issues, comments and edited pull requests, fails on a hit and
-labels it `needs-scrub`.
+public. The `text-hygiene` workflow scans what the maintainers (the
+logins in the `TEXT_HYGIENE_LOGINS` repository variable) write in
+issues, comments, reviews and edited pull requests, fails on a hit and
+labels it `needs-scrub`. Edit the text, then delete the old revision
+from the edit history: an edit alone leaves it readable there.
 
 Name branches by what they change (`fix/detail-merge-commit`,
 `docs/window-rules`), not by who or what wrote them, and commit with a

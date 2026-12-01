@@ -290,20 +290,39 @@ var AccountID = regexp.MustCompile(`\b[0-9]{12}\b`)
 
 // identityTrailer is a trailer that names a GitHub account by its noreply
 // address, as GitHub writes on a squash merge (Co-authored-by) or a
-// sign-off does. The account is public on the commit itself, so a scan of
+// sign-off does: a name of at most 64 characters, then the address and
+// nothing else. The account is public on the commit itself, so a scan of
 // commit messages blanks these lines rather than report the login in them.
-// Any other text on such a line, or the same login elsewhere, still counts.
-var identityTrailer = regexp.MustCompile(`(?i)^\s*(co-authored-by|signed-off-by):[ \t]+[^<>\n]*<[0-9]+\+[a-z0-9-]+(\[bot\])?@users\.noreply\.github\.com>\s*$`)
+var identityTrailer = regexp.MustCompile(`(?i)^(co-authored-by|signed-off-by): [^<>\n]{1,64}<[0-9]+\+[a-z0-9-]+(\[bot\])?@users\.noreply\.github\.com>$`)
 
-// StripIdentityTrailers blanks every identity trailer line in text and
-// keeps the line count, so a hit's line number still points at the
-// original line.
+// trailerLine is any git trailer ("Token: value", no leading space).
+var trailerLine = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*: \S`)
+
+// StripIdentityTrailers blanks the identity trailers in text and keeps the
+// line count, so a hit's line number still points at the original line.
+// Only a trailer block counts: a paragraph whose every line is a trailer,
+// as git defines one. A trailer-shaped line inside prose, or a paragraph
+// that mixes prose and trailers, is scanned whole, so the same login, or
+// any other word, anywhere else still counts.
 func StripIdentityTrailers(text string) string {
 	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if identityTrailer.MatchString(strings.TrimSuffix(l, "\r")) {
-			lines[i] = ""
+	for start := 0; start < len(lines); {
+		end := start
+		for end < len(lines) && strings.TrimSpace(lines[end]) != "" {
+			end++
 		}
+		block := end > start
+		for i := start; i < end && block; i++ {
+			block = trailerLine.MatchString(strings.TrimSuffix(lines[i], "\r"))
+		}
+		if block {
+			for i := start; i < end; i++ {
+				if identityTrailer.MatchString(strings.TrimSuffix(lines[i], "\r")) {
+					lines[i] = ""
+				}
+			}
+		}
+		start = end + 1
 	}
 	return strings.Join(lines, "\n")
 }

@@ -3,12 +3,18 @@
 // the files named) and exits 1 on a hit, printing only where it is and a
 // hash prefix, never the text:
 //
-//	git log --format=%B base..head | go run ./internal/hygiene/cmd/scan -trailers -name "commit messages"
+//	git log --format=%B%n base..head | go run ./internal/hygiene/cmd/scan -trailers -name "commit messages"
 //
 // -trailers blanks the identity trailers GitHub writes on a merge
-// (Co-authored-by with a noreply address) before the scan: the account is
-// already public on the commit, and the same login anywhere else still
-// counts.
+// (Co-authored-by with a noreply address, in a trailer block: %B%n keeps
+// one commit's trailers apart from the next commit's subject) before the
+// denylist scan: the account is already public on the commit, and the
+// same login anywhere else still counts. The structural checks see the
+// text as it is.
+//
+// -quiet reports only how many hits each source has: for a public log,
+// where a line number and a hash prefix would tie a public word to an
+// entry of the (public) hashed list. Reproduce a hit locally with the key.
 //
 // Without $DILLODASH_HYGIENE_KEY only the structural shapes are checked,
 // unless $DILLODASH_HYGIENE_REQUIRED=1, which makes it fail.
@@ -27,6 +33,7 @@ import (
 func main() {
 	name := flag.String("name", "stdin", "what the text is, for the report")
 	trailers := flag.Bool("trailers", false, "skip Co-authored-by/Signed-off-by trailers with a GitHub noreply address (commit messages)")
+	quiet := flag.Bool("quiet", false, "report hit counts only: no line numbers or hash prefixes (public logs)")
 	flag.Parse()
 	var m *hygiene.Matcher
 	if key := strings.TrimSpace(os.Getenv(hygiene.KeyEnv)); key != "" {
@@ -59,23 +66,33 @@ func main() {
 			fmt.Fprintf(os.Stderr, "scan: %s: %v\n", src, err)
 			os.Exit(2)
 		}
-		if *trailers {
-			data = []byte(hygiene.StripIdentityTrailers(string(data)))
-		}
+		hits := 0
 		for n, line := range strings.Split(string(data), "\n") {
 			for _, re := range hygiene.Structural {
 				if re.MatchString(line) {
-					fmt.Printf("%s:%d: matches %s\n", src, n+1, re)
-					bad++
+					if !*quiet {
+						fmt.Printf("%s:%d: matches %s\n", src, n+1, re)
+					}
+					hits++
 				}
 			}
 		}
 		if m != nil {
-			for _, h := range m.Text(data) {
-				fmt.Printf("%s:%d: private term (hash %s…)\n", src, h.Line, h.Hash[:12])
-				bad++
+			text := data
+			if *trailers {
+				text = []byte(hygiene.StripIdentityTrailers(string(data)))
+			}
+			for _, h := range m.Text(text) {
+				if !*quiet {
+					fmt.Printf("%s:%d: private term (hash %s…)\n", src, h.Line, h.Hash[:12])
+				}
+				hits++
 			}
 		}
+		if *quiet && hits > 0 {
+			fmt.Printf("%s: %d hit(s)\n", src, hits)
+		}
+		bad += hits
 	}
 	if bad > 0 {
 		fmt.Printf("%d hit(s); write it in the fictional vocabulary (see CONTRIBUTING)\n", bad)
