@@ -47,6 +47,11 @@ type Change struct {
 	// the change is on (the first tier's merge commit, or the staging
 	// unit's); nil while it is being promoted (the PR's checks say it).
 	Runs []model.WorkflowRun
+	// NoRunner is how long a job of those runs has sat queued with no
+	// runner picking it up (zero: none past no_runner_after_secs), and
+	// NoRunnerText says which runner it asks for.
+	NoRunner     time.Duration
+	NoRunnerText string
 }
 
 // Number is the change's PR number: the first-tier PR's, else the

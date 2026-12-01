@@ -19,6 +19,7 @@ import (
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/config"
+	"github.com/solcyber/gh-dillodash/internal/deploys"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
 	"github.com/solcyber/gh-dillodash/internal/keymap"
@@ -80,9 +81,10 @@ func (s *State) Changes() []*Change {
 
 type runsCached struct {
 	runs    []model.WorkflowRun
-	settled bool      // every run completed
-	failed  bool      // one of them did not pass: read again each refresh
-	at      time.Time // when it was read
+	starved starvedJob // a job no runner has picked up, past noRunnerAfter
+	settled bool       // every run completed
+	failed  bool       // one of them did not pass: read again each refresh
+	at      time.Time  // when it was read
 }
 
 // runsRecheck is how long a settled, passing commit's runs are trusted
@@ -103,6 +105,11 @@ type Workflow struct {
 	// every run on it completed and passed, for runsRecheck
 	ancestry map[string]bool
 	runs     map[string]runsCached
+	// noRunnerAfter: a tier run quiet this long gets one jobs read, to
+	// say when no runner has picked a job up (promote's
+	// no_runner_after_secs, release_pr's by default; zero off)
+	noRunnerAfter time.Duration
+	jobs          deploys.JobsMemo // the quiet runs' last jobs reads
 	// commits: a PR's own commits by repo, number and head; a merged PR's
 	// never change, and an open one's change only with its head
 	commits map[string][]ghapi.CompareCommit
@@ -119,13 +126,16 @@ func init() {
 		if ctx == nil || ctx.Config == nil || ctx.Config.Promote == nil {
 			return nil, nil
 		}
-		return New(ctx.Config.Promote), nil
+		w := New(ctx.Config.Promote)
+		w.noRunnerAfter = time.Duration(ctx.Config.Promote.NoRunnerAfterSecs) * time.Second
+		return w, nil
 	})
 }
 
 // New builds the workflow from its config.
 func New(cfg *config.PromoteConfig) *Workflow {
-	return &Workflow{cfg: cfg, last: map[model.Repo]RepoState{}, ancestry: map[string]bool{}, runs: map[string]runsCached{}, commits: map[string][]ghapi.CompareCommit{}}
+	return &Workflow{cfg: cfg, last: map[model.Repo]RepoState{}, ancestry: map[string]bool{}, runs: map[string]runsCached{}, commits: map[string][]ghapi.CompareCommit{},
+		noRunnerAfter: deploys.NoRunnerAfter}
 }
 
 // Name is "promote".
@@ -300,11 +310,12 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 	}
 	// each change's tier runs side by side
 	runs := make([][]model.WorkflowRun, len(changes))
+	starved := make([]starvedJob, len(changes))
 	runErrs := make([]error, len(changes))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, c := range changes {
 		g.Go(func() error {
-			runs[i], runErrs[i] = w.tierRuns(gctx, gh, repo, c.SHA())
+			runs[i], starved[i], runErrs[i] = w.tierRuns(gctx, gh, repo, c.SHA())
 			if ghapi.IsRateLimit(runErrs[i]) {
 				return runErrs[i]
 			}
@@ -322,6 +333,10 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 			continue
 		}
 		c.Runs = runs[i]
+		if st := starved[i]; st.waited > 0 {
+			c.NoRunner = st.waited
+			c.NoRunnerText = deploys.NoRunnerText(st.job, false, st.waited)
+		}
 	}
 	w.pruneRuns(repo, keep)
 	rs.Changes, rs.Released = changes, released
@@ -471,22 +486,38 @@ func firstErr(errs ...error) error {
 
 // tierRuns is the newest run of each of sha's own workflows (tierRunsOf),
 // cached while every run on it completed and passed, for runsRecheck.
-func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Repo, sha string) ([]model.WorkflowRun, error) {
+func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Repo, sha string) ([]model.WorkflowRun, starvedJob, error) {
 	if sha == "" {
-		return nil, nil
+		return nil, starvedJob{}, nil
 	}
 	key := runsKey(repo, sha)
 	w.mu.Lock()
 	c, ok := w.runs[key]
 	w.mu.Unlock()
 	if ok && c.settled && !c.failed && clock.Now().Sub(c.at) < runsRecheck {
-		return c.runs, nil
+		return c.runs, c.starved, nil
 	}
 	all, err := gh.WorkflowRuns(ctx, repo, sha)
 	if err != nil {
-		return nil, err
+		return nil, starvedJob{}, err
 	}
 	runs := tierRunsOf(all)
+	// a run quiet past noRunnerAfter: one jobs read, to tell a job no
+	// runner has picked up (a failed read keeps the plain "deploying")
+	var st starvedJob
+	now := clock.Now()
+	for _, r := range runs {
+		if !deploys.Quiet(r, now, w.noRunnerAfter) {
+			continue
+		}
+		jobs, err := w.jobs.Read(ctx, gh, repo, r, now)
+		if err != nil {
+			continue
+		}
+		if j, waited, ok := deploys.Starved(jobs, now, w.noRunnerAfter); ok && waited > st.waited {
+			st = starvedJob{job: j, waited: waited}
+		}
+	}
 	settled, failed := len(runs) > 0, false
 	for _, r := range runs {
 		if r.Status != "completed" {
@@ -496,9 +527,14 @@ func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Rep
 		}
 	}
 	w.mu.Lock()
-	w.runs[key] = runsCached{runs: runs, settled: settled, failed: failed, at: clock.Now()}
+	w.runs[key] = runsCached{runs: runs, starved: st, settled: settled, failed: failed, at: clock.Now()}
 	w.mu.Unlock()
-	return runs, nil
+	return runs, st, nil
+}
+
+type starvedJob struct {
+	job    model.WorkflowJob
+	waited time.Duration
 }
 
 func runsKey(repo model.Repo, sha string) string { return repo.String() + "@" + sha }
@@ -707,6 +743,9 @@ func (w *Workflow) deployChip(app workflow.App, c *Change) (string, string) {
 	case DeployOK:
 		return glyphs.Ico("pass") + tier, "chip.merged"
 	case DeployRunning:
+		if c.NoRunner > 0 {
+			return glyphs.Ico("wait") + tier + " no runner · " + deploys.FmtSecs(c.NoRunner), "chip.queued"
+		}
 		return glyphs.Ico("wait") + tier + " deploying", "chip.queued"
 	case DeployWaiting:
 		mine, known := waitOf(app, c)
