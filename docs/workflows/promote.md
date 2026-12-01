@@ -61,18 +61,23 @@ change, the changes furthest along first:
     GitHub's merge state: `ready`, `checks`, `behind`, `conflicts` or
     `draft`.
   - `stage · awaiting deploy` or `stage · awaiting tag` (neutral: the
-    automation tags it), `stage · deploy failed`, `stage · hold`, `stage
+    automation tags it), `stage · deploy failed`, `stage · deploy
+    canceled`, `stage · hold`, `stage
     · go` (green), or `stage · go · after #905`. The last means a unit
     ahead of it isn't go, so the release cut stops there. With
     `tag_by_hand = true` an untagged unit is `stage · untagged` (gold).
 - **The deploy chip.** The newest run of each workflow on the tier's
   commit, summed up: `dev ✓`, `stage deploying`, `stage waits · D`
-  (gold), `stage ✗ <workflow>`, `stage canceled <workflow>` (neutral:
-  nothing ran), or nothing when no run is on the commit (a repo deployed
+  (gold), `stage ✗ <workflow>`, `stage canceled <workflow>` (the deploy
+  was canceled and nothing redeploys it by itself: re-run it, or push a
+  new commit), or nothing when no run is on the commit (a repo deployed
   by something other than Actions). Only the branch's own runs count: a
   pull request's runs (a release PR from staging has the same head
-  commit) and GitHub's dynamic runs are left out. A canceled run gives
-  way to an older run of the same workflow that finished otherwise.
+  commit) and GitHub's dynamic runs are left out, except Pages, which is
+  a deploy. A canceled or skipped run gives way to an older run of the
+  same workflow that did something (a deploy on `workflow_run` skips
+  every job for a PR's CI, and that must not read as the tier's deploy
+  passing).
 - **The header** counts `N to promote`, gold with `, M deploy waits (D)`.
 - Enter opens the first-tier PR, or the promotion PR while it is open. `o`
   and `y` open or copy its URL. `/` matches the repo, the number, the
