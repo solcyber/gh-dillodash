@@ -113,7 +113,7 @@ func bodyOf(n int) string {
 	return body
 }
 
-// Config is the demo's config: the two repos and all four workflows on.
+// Config is the demo's config: the two repos and every workflow on.
 func Config() *config.Config {
 	cfg := config.Default()
 	cfg.Reviews.Repos = Repos
@@ -136,6 +136,9 @@ func Config() *config.Config {
 	pm := config.DefaultPromote()
 	pm.Repos = []model.Repo{Repos[1]}
 	cfg.Promote = pm
+	dp := config.DefaultDeployments()
+	dp.Follow = []config.DeploymentFollow{{Repo: Repos[1], Environments: []string{"beta", "release"}}}
+	cfg.Deployments = dp
 	return cfg
 }
 
@@ -184,6 +187,23 @@ func waitingRuns(gh *fake.Client) {
 		7101: {pending("prod", true, "alice", "team:sre")},
 		7103: {pending("stg", true, "alice", "team:sre")},
 		7102: {pending("prod-db", false, "team:dba")},
+	}
+}
+
+// deployments are the portal's two followed environments (the
+// deployments section): beta, deployed an hour ago, and release, whose
+// newest status has said "waiting for store review" for three days.
+func deployments(gh *fake.Client) {
+	portal := Repos[1]
+	gh.Deploys = map[string][]model.Deployment{
+		portal.String() + "@beta": {{ID: 8801, Ref: "main", SHA: "4c2e9d1b5a7f3", Environment: "beta", Creator: actor("infra-bot"),
+			CreatedAt: at(70 * time.Minute), UpdatedAt: at(62 * time.Minute)}},
+		portal.String() + "@release": {{ID: 8802, Ref: "v2026.10.27", SHA: "7e31c08a92d4f", Environment: "release", Creator: actor("carol"),
+			CreatedAt: at(75 * time.Hour), UpdatedAt: at(74 * time.Hour)}},
+	}
+	gh.DeployStatuses = map[int64][]model.DeploymentStatus{
+		8801: {{State: "success", Description: "deployed to beta", CreatedAt: at(62 * time.Minute)}},
+		8802: {{State: "waiting", Description: "waiting for store review", LogURL: "https://ci.example.com/acme/web-portal/8802", CreatedAt: at(74 * time.Hour)}},
 	}
 }
 
@@ -420,6 +440,7 @@ func Client() *fake.Client {
 	}
 	gh.Jobs = map[int64][]model.WorkflowJob{4062601: {job}}
 	waitingRuns(gh)
+	deployments(gh)
 	promotions(gh)
 	gh.Releases = map[model.Repo]ghapi.ReleaseRepo{portal: {Name: portal.Name, PRs: []*model.PR{&rel, flight}, ProdOid: "aaaa0001", StageOid: "cccc0003"}}
 	gh.Tags = map[model.Repo][]string{portal: {"go/905", "hold/907"}}

@@ -408,6 +408,27 @@ func (c *GitHub) PendingDeployments(ctx context.Context, repo model.Repo, runID 
 	return out, nil
 }
 
+// Deployments is the newest deployment to env: one page of one (GitHub
+// lists deployments newest first). A conditional read, like every GET.
+func (c *GitHub) Deployments(ctx context.Context, repo model.Repo, env string) ([]model.Deployment, error) {
+	var out []model.Deployment
+	path := repoPath(repo, "deployments?environment="+url.QueryEscape(env)+"&per_page=1")
+	if err := c.restJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeploymentStatuses is the deployment's newest status: one page of one.
+func (c *GitHub) DeploymentStatuses(ctx context.Context, repo model.Repo, id int64) ([]model.DeploymentStatus, error) {
+	var out []model.DeploymentStatus
+	path := repoPath(repo, fmt.Sprintf("deployments/%d/statuses?per_page=1", id))
+	if err := c.restJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ApproveDeployments approves the run's pending deployments to envIDs.
 func (c *GitHub) ApproveDeployments(ctx context.Context, repo model.Repo, runID int64, envIDs []int64, comment string) error {
 	if envIDs == nil {

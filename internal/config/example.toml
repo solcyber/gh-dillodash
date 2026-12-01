@@ -219,6 +219,24 @@ enabled = false
 # backmerge_title = ""                      # a regular expression (e.g. "^Back-merge"): a PR whose title matches is a back-merge, not listed; side-branch back-merges are found without it, set it for cherry-picked ones
 
 # ============================================================================
+# Workflow: deployments
+# Follows the newest deployment of chosen environments (a review or a
+# distribution environment that can sit in a waiting state long after its
+# run ended) for days, with no timeout: its state, its newest status, the
+# ref and its age. Nobody's turn while fresh; once an unfinished one's newest status is
+# stale_after_hours old it is flagged and is yours to look at. Two reads
+# per environment every every_secs. Repeat the follow table per repo.
+# ============================================================================
+[workflows.deployments]
+enabled = false
+# every_secs = 900                          # read the deployments this often (floor 60)
+# stale_after_hours = 48                    # flag an unfinished deployment whose newest status is older than this
+
+[[workflows.deployments.follow]]
+repo = "acme/infra"
+environments = ["staging", "production"]    # environment names as GitHub shows them
+
+# ============================================================================
 # Dispatch — the workflows X may run (nothing else is ever dispatched).
 # Each entry is a workflow file run with workflow_dispatch, or a
 # repository_dispatch event; X picks one, asks each input, shows the exact
