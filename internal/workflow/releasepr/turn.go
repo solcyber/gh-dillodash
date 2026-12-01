@@ -86,7 +86,8 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 		case "stuck", "failed":
 			return workflow.Turn{Kind: workflow.TurnFailed, What: dep.Text}
 		}
-		return workflow.Turn{Kind: workflow.TurnDone, What: dep.Text}
+		// a deploy canceled ended without deploying: the neutral mark
+		return workflow.Turn{Kind: workflow.TurnDone, What: dep.Text, Stopped: dep.Phase == "cancelled"}
 	}
 	if w.NotARelease(pr) {
 		return workflow.Turn{}
