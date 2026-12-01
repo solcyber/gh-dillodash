@@ -163,7 +163,7 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 			return true
 		}
 		var ok bool
-		if body, ok = w.nowBody(app, fmt.Sprintf("approve %s and post that as %s?", wh, me)); !ok {
+		if body, ok = w.nowBody(app, fmt.Sprintf("approve %s and post that as %s?", wh, me)+w.blockedWarning(pr)); !ok {
 			return true
 		}
 	} else {
@@ -258,7 +258,7 @@ func (w *Workflow) approvedNow(app workflow.App, pr *model.PR, wh, me, nowLabel 
 	if !w.laneWait(app, pr) {
 		return true
 	}
-	body, ok := w.nowBody(app, fmt.Sprintf("post that on %s as %s? (no second review: yours stands)", wh, me))
+	body, ok := w.nowBody(app, fmt.Sprintf("post that on %s as %s? (no second review: yours stands)", wh, me)+w.blockedWarning(pr))
 	if !ok {
 		return true
 	}
@@ -575,4 +575,13 @@ func deployOf(pr, listed *model.PR) (deploys.State, bool) {
 		}
 	}
 	return deploys.State{}, false
+}
+
+// blockedWarning is a NOW question's warning when the release's body says
+// the release job will refuse it (blocked_line), "" otherwise.
+func (w *Workflow) blockedWarning(pr *model.PR) string {
+	if line := w.blockedLine(pr); line != "" {
+		return "\nwarning: its body says \"" + line + "\": the release job will refuse it until a fix or an unblocking line"
+	}
+	return ""
 }

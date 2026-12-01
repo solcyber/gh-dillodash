@@ -380,6 +380,9 @@ func (w *Workflow) stageLayout(_ workflow.App, items []workflow.Row, _, numW, re
 // its window status instead (the night sub-header already says where),
 // a merged one its deploy.
 func (w *Workflow) kindChipText(pr *model.PR) string {
+	if pr.State != "MERGED" && w.blockedLine(pr) != "" {
+		return "blocked"
+	}
 	if w.queued(pr) {
 		return "queued"
 	}
@@ -408,6 +411,8 @@ func (w *Workflow) kindChipStyle(pr *model.PR, ktext string) string {
 		return "chip.label"
 	}
 	switch {
+	case ktext == "blocked":
+		return "chip.fail"
 	case strings.HasPrefix(ktext, "scheduled"):
 		return "chip.sched"
 	case w.Kind(pr) == KindHotfix, strings.HasPrefix(ktext, "rolled"), strings.HasPrefix(ktext, "awaiting"):
@@ -859,4 +864,39 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 	}
 	out = append(out, scenes.CardBottom(width))
 	return out
+}
+
+// blockedLine is the line of pr's body that says the release job will
+// refuse it ([workflows.release_pr] blocked_line, with no line matching
+// unblocked_line), trimmed for a row and a question; "" when none does or
+// blocked_line is unset.
+func (w *Workflow) blockedLine(pr *model.PR) string {
+	if pr == nil || w.cfg.BlockedLine == nil {
+		return ""
+	}
+	line := w.cfg.BlockedLine.FindString(pr.Body)
+	if line == "" || (w.cfg.UnblockedLine != nil && w.cfg.UnblockedLine.MatchString(pr.Body)) {
+		return ""
+	}
+	// the whole line the match sits on, markdown emphasis dropped
+	if i := strings.Index(pr.Body, line); i >= 0 {
+		start := strings.LastIndex(pr.Body[:i], "\n") + 1
+		end := strings.Index(pr.Body[i:], "\n")
+		if end < 0 {
+			end = len(pr.Body) - i
+		}
+		line = pr.Body[start : i+end]
+	}
+	line = strings.TrimSpace(strings.NewReplacer("**", "", "__", "", "`", "").Replace(line))
+	return text.Ellip(line, 120)
+}
+
+// refusalShort is the first sentence of a refusal's reason, for a turn
+// and a hint (the card's outcome line has the whole of it).
+func refusalShort(why string) string {
+	why = strings.TrimSpace(why)
+	if i := strings.Index(why, ". "); i > 0 {
+		why = why[:i]
+	}
+	return text.Ellip(strings.TrimSuffix(why, "."), 140)
 }
