@@ -61,7 +61,7 @@ func (w *Workflow) turn(app workflow.App, c *Change) workflow.Turn {
 		return workflow.Others("the reviewers of its " + tier + " deploy")
 	case DeployRunning:
 		if c.NoRunner > 0 {
-			return workflow.Running(tier+" waits for a runner: "+c.NoRunnerText, time.Time{})
+			return workflow.Running(tier+": "+c.NoRunnerText, time.Time{})
 		}
 		return workflow.Running(tier+" deploying", time.Time{})
 	case DeployFailed:

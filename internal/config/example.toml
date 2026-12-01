@@ -210,6 +210,7 @@ enabled = false
 # tiers = ["dev", "stage", "main"]          # first, staging, production
 # first_tier_reviews = "requested"          # "open": every open PR into the first tier joins the list (a requested repo's), not only the ones that ask for your review
 # lookback_days = 14                        # read the PRs merged this many days back
+# no_runner_after_secs = 600                # a tier deploy job queued this long with no runner says so (default: release_pr's; 0 = off; floor 60)
 # go_tag_prefix = "go/"                     # default: release_pr's
 # hold_tag_prefix = "hold/"                 # default: release_pr's
 # tag_by_hand = false                       # true: P also tags an untagged staging unit (when no automation tags units once their deploy succeeds)

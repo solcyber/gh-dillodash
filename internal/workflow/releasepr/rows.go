@@ -820,8 +820,8 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			}
 			if len(starved) > 0 {
 				out = append(out, scenes.CardLines([]text.Seg{text.S(glyphs.Ico("warn"), "toast.warn"),
-					text.S(fmt.Sprintf("run %s waits for a runner: is one with those labels online, and may this repository use its group?",
-						strings.Join(starved, ", ")), "toast.warn")}, width, inner)...)
+					text.S(fmt.Sprintf("%s for a runner: is one with those labels online and free to take it (a self-hosted one, or the organization's hosted-runner limit)?",
+						plural(len(starved), "run "+strings.Join(starved, ", ")+" waits", "runs "+strings.Join(starved, ", ")+" wait")), "toast.warn")}, width, inner)...)
 			}
 			if len(stuck) > 0 {
 				mins := int(w.deploy.Stuck().Minutes()) // the threshold detection used

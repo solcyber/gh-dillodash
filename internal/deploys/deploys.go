@@ -211,6 +211,7 @@ func ComputeWith(runs []model.WorkflowRun, pending map[int64][]model.PendingDepl
 	var st State
 	phases := map[string]bool{}
 	var stuckFor time.Duration
+	starvedStuck := false // a run past stuck that waits for a runner (stuckFor counts the others)
 	for _, r := range sorted {
 		if r.Event == "dynamic" {
 			// GitHub's own runs (code scanning default setup, Dependabot)
@@ -271,9 +272,7 @@ func ComputeWith(runs []model.WorkflowRun, pending map[int64][]model.PendingDepl
 				style := "chip.queued"
 				if idle > stuckAfter {
 					phases["stuck"] = true
-					if idle > stuckFor {
-						stuckFor = idle
-					}
+					starvedStuck = true
 					style = Chip["stuck"]
 				} else {
 					phases["running"] = true
@@ -322,8 +321,11 @@ func ComputeWith(runs []model.WorkflowRun, pending map[int64][]model.PendingDepl
 			st.Text = "waits: " + strings.Join(st.Envs(), ", ")
 		}
 	case phases["stuck"]:
+		// a run that is really stuck (it has a runner, or no jobs were
+		// read) outranks one that waits for a runner: its log is the
+		// thing to read
 		st.Phase, st.Text = "stuck", "stuck? "+FmtSecs(stuckFor)
-		if st.NoRunner > 0 {
+		if stuckFor == 0 && starvedStuck && st.NoRunner > 0 {
 			st.Text = "no runner · " + FmtSecs(st.NoRunner)
 		}
 		if phases["failed"] {
@@ -385,8 +387,17 @@ func starved(jobs []model.WorkflowJob, now time.Time, after time.Duration) (mode
 	if after <= 0 {
 		return best, 0, false
 	}
+	// a sibling with the same labels at work means a runner of that kind
+	// is there: the job is held back (max-parallel, a concurrency group),
+	// not starved
+	busy := map[string]bool{}
 	for _, j := range jobs {
-		if j.Status != "queued" || j.RunnerName != "" {
+		if j.Status == "in_progress" && j.RunnerName != "" {
+			busy[labelKey(j.Labels)] = true
+		}
+	}
+	for _, j := range jobs {
+		if j.Status != "queued" || j.RunnerName != "" || busy[labelKey(j.Labels)] {
 			continue
 		}
 		since := j.CreatedAt
@@ -401,6 +412,13 @@ func starved(jobs []model.WorkflowJob, now time.Time, after time.Duration) (mode
 		}
 	}
 	return best, longest, found
+}
+
+// labelKey is a job's runner labels as one key, in any order.
+func labelKey(labels []string) string {
+	l := append([]string(nil), labels...)
+	sort.Strings(l)
+	return strings.Join(l, "\x00")
 }
 
 // NoRunnerText is a starved job's row: how long no runner has picked it
@@ -453,6 +471,55 @@ type Cache struct {
 
 	mu    sync.Mutex
 	items map[string]cached
+	jobs  JobsMemo
+}
+
+// JobsMemo keeps the last jobs read of each quiet run, so a long deploy
+// that has its runner is not read again on every poll: a run whose
+// updated_at has not moved, and whose last read found no job waiting for
+// a runner, answers from the memo. A run with such a job is read each
+// time, so the moment a runner picks it up shows. The zero value is
+// ready to use.
+type JobsMemo struct {
+	mu sync.Mutex
+	m  map[int64]jobsRead
+}
+
+type jobsRead struct {
+	updated time.Time // the run's updated_at when read
+	at      time.Time
+	jobs    []model.WorkflowJob
+	waiting bool // a job was queued with no runner
+}
+
+// Read is run's jobs, from the memo or one RunJobs call.
+func (j *JobsMemo) Read(ctx context.Context, gh ghapi.Client, repo model.Repo, r model.WorkflowRun, now time.Time) ([]model.WorkflowJob, error) {
+	j.mu.Lock()
+	e, ok := j.m[r.ID]
+	j.mu.Unlock()
+	if ok && e.updated.Equal(r.UpdatedAt) && !e.waiting {
+		return e.jobs, nil
+	}
+	jobs, err := gh.RunJobs(ctx, repo, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	waiting := false
+	for _, job := range jobs {
+		waiting = waiting || (job.Status == "queued" && job.RunnerName == "")
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.m == nil {
+		j.m = map[int64]jobsRead{}
+	}
+	for id, old := range j.m { // runs long gone
+		if now.Sub(old.at) > 6*time.Hour {
+			delete(j.m, id)
+		}
+	}
+	j.m[r.ID] = jobsRead{updated: r.UpdatedAt, at: now, jobs: jobs, waiting: waiting}
+	return jobs, nil
 }
 
 // Stuck is the threshold in effect.
@@ -508,7 +575,13 @@ func (c *Cache) Fetch(ctx context.Context, gh ghapi.Client, repo model.Repo, sha
 			if !Quiet(r, now, o.NoRunnerAfter) {
 				continue
 			}
-			js, err := gh.RunJobs(ctx, repo, r.ID)
+			var memo *JobsMemo
+			if c != nil {
+				memo = &c.jobs
+			} else {
+				memo = &JobsMemo{}
+			}
+			js, err := memo.Read(ctx, gh, repo, r, now)
 			if err != nil {
 				continue
 			}

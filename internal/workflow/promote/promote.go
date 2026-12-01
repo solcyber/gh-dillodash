@@ -106,9 +106,10 @@ type Workflow struct {
 	ancestry map[string]bool
 	runs     map[string]runsCached
 	// noRunnerAfter: a tier run quiet this long gets one jobs read, to
-	// say when no runner has picked a job up (release_pr's
-	// no_runner_after_secs; deploys.NoRunnerAfter without one; zero off)
+	// say when no runner has picked a job up (promote's
+	// no_runner_after_secs, release_pr's by default; zero off)
 	noRunnerAfter time.Duration
+	jobs          deploys.JobsMemo // the quiet runs' last jobs reads
 	// commits: a PR's own commits by repo, number and head; a merged PR's
 	// never change, and an open one's change only with its head
 	commits map[string][]ghapi.CompareCommit
@@ -126,9 +127,7 @@ func init() {
 			return nil, nil
 		}
 		w := New(ctx.Config.Promote)
-		if rp := ctx.Config.ReleasePR; rp != nil {
-			w.noRunnerAfter = time.Duration(rp.NoRunnerAfterSecs) * time.Second
-		}
+		w.noRunnerAfter = time.Duration(ctx.Config.Promote.NoRunnerAfterSecs) * time.Second
 		return w, nil
 	})
 }
@@ -511,12 +510,12 @@ func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Rep
 		if !deploys.Quiet(r, now, w.noRunnerAfter) {
 			continue
 		}
-		jobs, err := gh.RunJobs(ctx, repo, r.ID)
+		jobs, err := w.jobs.Read(ctx, gh, repo, r, now)
 		if err != nil {
 			continue
 		}
 		if j, waited, ok := deploys.Starved(jobs, now, w.noRunnerAfter); ok && waited > st.waited {
-			st = starvedJob{job: j, waited: waited, run: r.Name}
+			st = starvedJob{job: j, waited: waited}
 		}
 	}
 	settled, failed := len(runs) > 0, false
@@ -533,12 +532,9 @@ func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Rep
 	return runs, st, nil
 }
 
-// starvedJob is the job of a tier's runs that no runner has picked up for
-// the longest, and the run it is in (zero: none, or not checked).
 type starvedJob struct {
 	job    model.WorkflowJob
 	waited time.Duration
-	run    string
 }
 
 func runsKey(repo model.Repo, sha string) string { return repo.String() + "@" + sha }
