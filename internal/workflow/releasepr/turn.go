@@ -63,8 +63,8 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			return workflow.You(keymap.S(keymap.Approve), "release it again (a release ahead did not verify)", "release", workflow.PrioRelease)
 		case PhaseLaneQueued:
 			return workflow.Others("the release lane")
-		case PhaseCancelled, PhaseNotRun, PhaseLost:
-			return workflow.Turn{Kind: workflow.TurnDone, What: p.Phase}
+		case PhaseCanceled, PhaseNotRun, PhaseLost:
+			return workflow.Turn{Kind: workflow.TurnDone, What: p.Phase, Stopped: true}
 		case "":
 		default:
 			var eta time.Time
@@ -136,7 +136,7 @@ func (w *Workflow) nextSegs(app workflow.App, pr *model.PR) []text.Seg {
 		return []text.Seg{text.S(glyphs.G("err")+" "+t.What+dot+"x reads the log, X re-runs or cancels", "sum.fail")}
 	case workflow.TurnDone:
 		if t.What != "" {
-			return []text.Seg{text.S(glyphs.G("pass")+" "+t.What, "muted")}
+			return []text.Seg{text.S(glyphs.G(t.DoneGlyph())+" "+t.What, "muted")}
 		}
 	}
 	return nil
