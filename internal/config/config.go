@@ -1,7 +1,7 @@
 // Package config reads dillodash's TOML config: which repos to review,
-// how to draw the dashboard, which logins are bots, and the four optional
+// how to draw the dashboard, which logins are bots, and the optional
 // workflows (terraform approve, maintenance window, release PRs, waiting
-// runs). Auth is
+// runs, promote). Auth is
 // the gh CLI's business, so there is no token or user section.
 //
 // Load finds and parses a file; Parse is the pure core the tests drive.
@@ -173,7 +173,8 @@ type DisplayConfig struct {
 	Profile string
 	// IdleAfterSecs is how long without a key before nobody is watching:
 	// the refresh and the polls slow down, and catch up the moment a key
-	// is pressed or the terminal is focused again. 0 never slows down.
+	// is pressed or the terminal is focused again. 0 turns the idle timer
+	// off (a terminal that reports losing focus still slows it down).
 	IdleAfterSecs int
 	// Title sets the terminal's window title to what waits on you, so a
 	// tab or a tmux window shows it while the dashboard is out of sight.

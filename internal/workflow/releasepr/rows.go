@@ -661,11 +661,28 @@ func (w *Workflow) SummarySegs(app workflow.App) []text.Seg {
 // HelpRows are the workflow's help lines.
 func (w *Workflow) HelpRows() [][2]string {
 	return [][2]string{
-		{"releases", fmt.Sprintf("A  on a release's row or in its detail: approve (queues it for the window) or approve + %s; on one already approved (or bumped by the window) %s alone, no second review", w.cfg.ReleaseNowCommand, w.cfg.ReleaseNowCommand)},
+		{"releases", w.approveHelp()},
 		{"", "D  approve its deployments (row or detail)   X  its runs: re-run, cancel, reject a deploy   x  read a log   M  last resort: merge by hand when the release-now dispatch can't run (the release job merges at the slot)"},
 		{"", "a release in flight shows its rail on the row and its steps, clocks and run in the detail; it says when it lands, and which release is next in the lane"},
 		{"", "A  also: request changes (takes it out of the window), dismiss your approval (A again re-queues), or fire the dispatch for a posted command nobody picked up"},
 	}
+}
+
+// approveHelp is the help's A line, as this config makes A behave.
+func (w *Workflow) approveHelp() string {
+	cmd := w.cfg.ReleaseNowCommand
+	review := "approve (M merges it)"
+	if w.cfg.ApprovalQueuesForWindow && w.win != nil {
+		review = "approve (queues it for the window)"
+	}
+	out := fmt.Sprintf("A  on a release's row or in its detail: %s or approve + %s; on one already approved (or bumped by the window) %s alone, no second review", review, cmd, cmd)
+	if w.cfg.SetApprove {
+		out += "; with two or more ready, the whole set first: one approval"
+		if w.cfg.ServerLane {
+			out += ", or one " + cmd + " for all, in lane order"
+		}
+	}
+	return out
 }
 
 // LegendRows adds the release chips to the help legend.
@@ -696,7 +713,16 @@ func (w *Workflow) LegendRows() [][]text.Seg {
 	auto := []text.Seg{text.S(text.Pad("", 10), "section")}
 	auto = append(auto, scenes.Chip("waits: prod · automatic", "chip.await")...)
 	auto = append(auto, text.S(" automation reviews that environment: nothing to press", "muted"))
-	return [][]text.Seg{row, auto, rail, ends}
+	rows := [][]text.Seg{row, auto, rail, ends}
+	if w.cfg.ServerLane {
+		lane := []text.Seg{text.S(text.Pad("", 10), "section")}
+		lane = append(lane, scenes.Chip(PhaseLaneQueued+" 2m", "chip.sched")...)
+		lane = append(lane, text.S(" the release lane runs it after the ones ahead", "muted"), sp)
+		lane = append(lane, scenes.Chip("held · "+keymap.S(keymap.Approve), "chip.act")...)
+		lane = append(lane, text.S(" one ahead did not verify: A releases it again", "muted"))
+		rows = append(rows, lane)
+	}
+	return rows
 }
 
 // FortressLaneLabel names a release repo's lane.
