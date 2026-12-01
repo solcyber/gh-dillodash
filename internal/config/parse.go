@@ -942,6 +942,18 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.ServerLane = t.boolean("server_lane", w.ServerLane)
 	w.LaneQueuedLabel = t.nonEmpty("lane_queued_label", w.LaneQueuedLabel)
 	w.LaneHeldLabel = t.nonEmpty("lane_held_label", w.LaneHeldLabel)
+	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine} {
+		if s := strings.TrimSpace(t.str(key, "")); s != "" {
+			if re, err := regexp.Compile("(?m)" + s); err != nil {
+				t.errf(key, "not a regular expression: %s", err)
+			} else {
+				*dst = re
+			}
+		}
+	}
+	if w.UnblockedLine != nil && w.BlockedLine == nil {
+		t.warnf("unblocked_line", "has no effect without blocked_line")
+	}
 	for _, ph := range placeholderRE.FindAllString(w.DeployApprovalComment, -1) {
 		switch ph {
 		case "{repo}", "{number}", "{sha}":

@@ -223,7 +223,7 @@ query($owner: String!, $name: String!, $prod: String!,
   }
 }
 fragment RelPR on PullRequest {
-  number title isDraft reviewDecision updatedAt createdAt
+  number title body isDraft reviewDecision updatedAt createdAt
   headRefName headRefOid
   state mergeStateStatus mergedAt mergeCommit { oid }
   baseRefName additions deletions

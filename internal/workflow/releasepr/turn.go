@@ -37,6 +37,17 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			return t
 		}
 	}
+	// a body that says the release job will refuse it (blocked_line):
+	// nothing moves until a fix or an unblocking line, unless it is on its
+	// way already or a refusal (with its reason) says more
+	if pr.State != "MERGED" {
+		if line := w.blockedLine(pr); line != "" {
+			if p, ok := w.progressOf(pr); !ok || (!w.inFlight(pr) && p.Phase != PhaseRefused) {
+				return workflow.Turn{Kind: workflow.TurnFailed, What: "blocked: " + line,
+					Verb: "a fix, or an unblocking line in its body, clears it"}
+			}
+		}
+	}
 	if p, ok := w.progressOf(pr); ok {
 		switch p.Phase {
 		case PhaseNotTold:
@@ -48,7 +59,14 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			return depWaitTurn(dep, hasDep)
 		case PhaseReleased:
 			return workflow.Turn{Kind: workflow.TurnDone, What: "released"}
-		case PhaseFailed, PhaseRefused, PhaseUnverifiable:
+		case PhaseRefused:
+			t := workflow.Turn{Kind: workflow.TurnFailed, What: "release refused"}
+			if p.Detail != "" {
+				t.What += ": " + refusalShort(p.Detail)
+			}
+			t.Verb = "fix what it names, then " + keymap.S(keymap.Approve) + " posts the command again"
+			return t
+		case PhaseFailed, PhaseUnverifiable:
 			return workflow.Turn{Kind: workflow.TurnFailed, What: w.progressChipText(p, "")}
 		case PhaseScheduled, PhaseWaitingSlot:
 			t := workflow.Others("the window")
@@ -134,7 +152,11 @@ func (w *Workflow) nextSegs(app workflow.App, pr *model.PR) []text.Seg {
 	case workflow.TurnOthers:
 		return []text.Seg{text.S(glyphs.G("clock")+" next: it waits on "+t.What+dot+"not yours", "muted")}
 	case workflow.TurnFailed:
-		return []text.Seg{text.S(glyphs.G("err")+" "+t.What+dot+"x reads the log, X re-runs or cancels", "sum.fail")}
+		next := "x reads the log, X re-runs or cancels"
+		if t.Verb != "" {
+			next = t.Verb
+		}
+		return []text.Seg{text.S(glyphs.G("err")+" "+t.What+dot+next, "sum.fail")}
 	case workflow.TurnDone:
 		if t.What != "" {
 			return []text.Seg{text.S(glyphs.G(t.DoneGlyph())+" "+t.What, "muted")}

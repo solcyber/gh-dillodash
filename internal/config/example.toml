@@ -182,6 +182,8 @@ enabled = false
 # server_lane = false                       # the manifest repo releases posted commands one at a time in lane order; A never waits for the release ahead
 # lane_queued_label = "release:now-queued"  # the release lane's label on a release waiting its turn
 # lane_held_label = "release:held"          # the release lane's label on a release held because one ahead of it did not verify
+# blocked_line = ""                         # a regular expression: a release whose body has a matching line (a gate written as BLOCKED) is flagged before NOW and left out of a set
+# unblocked_line = ""                       # a regular expression: a body line that clears blocked_line (a waiver)
 
 # ============================================================================
 # Workflow: waiting runs

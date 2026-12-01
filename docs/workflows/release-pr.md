@@ -380,6 +380,34 @@ Leave `server_lane` off unless the manifest repo runs such a lane:
 without it the set's NOW is not offered, and a NOW on one release asks
 first while another in the lane is on its way.
 
+## Blocked and refused
+
+A release job can refuse a command: a gate the release does not pass, a
+review that does not stand. dillodash shows why and what moves it on:
+
+- **A refusal** (the release job's `**/release-now refused:** <reason>`
+  comment) reads `release refused` on the row, and its turn and hint
+  carry the reason's first sentence (`release refused: … is BLOCKED by
+  gate 4 …`) with the next step: fix what it names, then `A` posts the
+  command again. The card's outcome line has the whole reason. The hint
+  no longer offers `x` and `X`: a refusal is not a run.
+- **A body that already says so.** With `blocked_line` (a regular
+  expression matched per line), a release whose body has a matching line,
+  and no line matching `unblocked_line`, reads `blocked` on its row
+  before anything is posted. Its turn shows the line and that a fix or
+  an unblocking line clears it; `A`'s NOW confirm warns that the release
+  job will refuse it; the whole-set NOW leaves it out, with the line as
+  the reason. For example:
+
+  ```toml
+  [workflows.release_pr]
+  blocked_line = '^\*\*Gate [0-9.]+: BLOCKED\*\*'   # the gate line the release tooling writes
+  unblocked_line = '^Waiver: '                        # a waiver line that lets it through
+  ```
+
+  Both are off by default. dillodash never edits a release's body: the
+  line that unblocks it is the author's or the tooling's to add.
+
 ## Live progress
 
 ![A release in flight on the list: its rail is a pip per phase, filled as it goes, with the phase and its clock](../shots/release-rail.png)

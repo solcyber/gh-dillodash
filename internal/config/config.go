@@ -470,6 +470,11 @@ type ReleasePRConfig struct {
 	// of it did not verify.
 	LaneQueuedLabel string
 	LaneHeldLabel   string
+	// BlockedLine marks a release that the release job will refuse: a
+	// line of its body that matches (a gate the release tooling wrote as
+	// BLOCKED) and no line matching UnblockedLine (a waiver). nil = off.
+	BlockedLine   *regexp.Regexp
+	UnblockedLine *regexp.Regexp
 }
 
 // DeployComment renders deploy_approval_comment for a merged release.
