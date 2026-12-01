@@ -64,12 +64,13 @@ var shots = []shot{
 	{Name: "amos", Steps: []string{"/", "nothing-here"}, Opts: ui.SnapshotOptions{Motion: true, Clock: 100, Advance: 2.0}},
 	// a manual release night (--demo-night), each shot one step further:
 	// the first refresh after the splash brings the manifest in (r), the
-	// bumped release is the last row (G)
-	{Name: "night-1-bumped", Night: true, Steps: nightSteps(1), Expect: []string{"#212", "bumped — A: release NOW", "scheduled 16:09"}},
-	{Name: "night-2-now", Night: true, Steps: nightSteps(2), Expect: []string{"already approved by you", "release NOW (/release-now)"}},
-	{Name: "night-3-released", Night: true, Steps: nightSteps(3), Expect: []string{"web-portal#212 released", "next in lane: db-migrations#64"}},
-	{Name: "night-4-cancel", Night: true, Steps: nightSteps(4), Expect: []string{"16:09 slot on manifest #20", "/window-cancel rel:db-migrations#64"}},
-	{Name: "night-5-prod", Night: true, Steps: nightSteps(5), Expect: []string{"deploy waiting · D", "prod (migrate, run 801)"}},
+	// bumped release is the last row (G); one A releases the set, then
+	// the lane runs it while you watch
+	{Name: "night-1-bumped", Night: true, Steps: nightSteps(1), Expect: []string{"#212", "bumped — A: release NOW", "scheduled 22:09"}},
+	{Name: "night-2-set", Night: true, Steps: nightSteps(2), Expect: []string{"the whole release can go together", "release the whole set NOW (2)"}},
+	{Name: "night-3-confirm", Night: true, Steps: nightSteps(3), Expect: []string{"post that on 2 releases as alice, in lane order", "2. db-migrations#64"}},
+	{Name: "night-4-lane", Night: true, Steps: nightSteps(4), Expect: []string{"queued in lane", "posted 1 cancel(s) on the manifest"}},
+	{Name: "night-5-prod", Night: true, Steps: nightSteps(5), Expect: []string{"deploy waiting · D", "released", "approve prod"}},
 	{Name: "night-6-done", Night: true, Steps: nightSteps(6), Expect: []string{"approved 1 deployment of db-migrations#64 (prod)"}},
 	// the room: the window is open, so the dashboard is the view out of
 	// it; w steps out of the room to the plain dashboard
@@ -87,7 +88,7 @@ var shots = []shot{
 	{Name: "icons-unicode", Icons: "unicode"},
 	{Name: "icons-ascii", Icons: "ascii"},
 	// the color depths below truecolor
-	{Name: "tier-16-night", Night: true, Steps: nightSteps(3), Tier: "16"},
+	{Name: "tier-16-night", Night: true, Steps: nightSteps(4), Tier: "16"},
 	{Name: "tier-mono-list", Tier: "mono"},
 }
 
@@ -121,15 +122,15 @@ func (s shot) glyphSet() string {
 }
 
 // nightSteps are the keys of the release night up to step n of six: no
-// key outside dillodash, nothing typed but the two reasons.
+// key outside dillodash, nothing typed but the one reason.
 func nightSteps(n int) []string {
 	steps := [][]string{
 		{"G"}, // the bumped release, approved: tonight's slots show from the first refresh
-		{"A"}, // release NOW only: the approval stands
-		{"enter", "bumped from the window for time; the fix is waiting", "enter", "y", "r"}, // posted; released, next in lane
-		{"G", "A", "enter", "next in the lane after the portal release", "enter", "y"},      // NOW on the migration; its slot
-		{"y", "D"}, // the slot canceled; the migration waits on prod, the one environment people approve
-		{"y"},      // prod approved: released
+		{"A"}, // the whole set leads: both releases are ready and approved
+		{"enter", "bumped from the window for time; both are ready", "enter"}, // one reason; the confirm lists the set
+		{"y", "y"},      // posted on both in lane order; the migration's slot canceled in the same flow
+		{"r", "r", "r"}, // watch: the portal releases, the lane runs the migration, which waits on prod
+		{"n", "D", "y"}, // prod approved: both released
 	}
 	var out []string
 	for _, s := range steps[:n] {
