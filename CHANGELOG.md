@@ -1,5 +1,94 @@
 # Changelog
 
+## [2.10.0] — 2026-12-01
+
+**A polish pass, two new views and a public repository that keeps its
+private names out of every text it publishes.**
+
+### Added
+
+- **A job no runner picks up says which runner it waits for.** A run
+  quiet past `no_runner_after_secs` (`[workflows.release_pr]`, default
+  600, 0 off; promote has its own, release_pr's by default) gets a jobs
+  read. A job still queued with no runner reads `no runner has picked it
+  up in 30m · wants self-hosted, acme-gpu (group …)` on the run row, and
+  `no runner · 30m` on the deploy chip, the turn and promote's tier chip,
+  instead of `deploying` and then `stuck?`. A run that has its runner is
+  read once while it does not change, not on every poll; a job held back
+  behind a busy sibling of the same kind is not called starved; a run
+  that is really stuck still reads `stuck?` first.
+- **`[workflows.deployments]` follows chosen environments' newest
+  deployment for days.** One row per repo and environment: its newest
+  status, ref, author, age and description, with no timeout. An
+  unfinished deployment (queued, pending, in progress, waiting) whose
+  newest status is older than `stale_after_hours` (default 48) reads
+  `stale · 3d` and is your turn; a finished one never is. `o` opens its
+  log on the GitHub host, else the environment's history (a status's
+  other links are shown, never opened by a key). Two calls per
+  environment, only every `every_secs` (default 900), at most four
+  environments at once. `config check` warns on a repo it cannot read.
+- **`W` on a night's manifest, opened.** An issue opens in its own view,
+  where `W` did nothing; it now opens the window menu there, and the key
+  bar offers it.
+
+### Changed
+
+- **The demo night is one `A`.** `--demo-night` replays a night with
+  `set_approve` and `server_lane`: one `A` and one reason release the set
+  in lane order, the migration's manifest slot is canceled in the same
+  flow, the migration reads `queued in lane` while the portal releases,
+  then `D` approves its prod. The demos' window is 22:00 UTC, and demo
+  heads read like real shas. The gallery's night shots are new.
+- **The set's words.** `A`'s title says when the whole release can go
+  together; the confirm no longer says "approve" when every approval
+  stands; one slot is one place, named with its exact `/window-cancel`.
+  A release queued in the lane has no countdown, and its countdown and
+  timeout count from when the lane takes it: the last release of a set
+  no longer reads "over by", or "lost track" while it deploys.
+- **The help says what `A` does here:** "queues it for the window" only
+  where approvals queue, the set only with `set_approve`, and the lane's
+  chips (`queued in lane`, `held · A`) with `server_lane`. `config check`
+  says whether `set_approve` and `server_lane` are on.
+- **dependencies:** bubbletea 2.1.2, lipgloss 2.1.1, x/ansi 0.11.10,
+  x/term 0.48.0, x/image 0.48.0.
+
+### Fixed
+
+- **Promote: a re-run that passes clears `stage ✗`.** A commit's runs
+  were cached for good once they had all completed, so "re-run failed
+  jobs" (same run id, attempt 2) was never seen. A passing commit is now
+  cached 15 minutes, a failing one read every refresh (free when
+  unchanged), and `r` reads them all again.
+- **Promote: a pull request's run no longer stands in for the tier's.**
+  A release PR from `stage` has the same head commit, so its CI (canceled
+  by a re-cut) read as stage's failure. The tier chip counts the branch's
+  own runs (GitHub's dynamic runs too, except Pages, which is a deploy);
+  a canceled or skipped run gives way to an older one that did
+  something; alone, a canceled deploy reads `stage · deploy canceled`
+  and is surfaced, since nothing redeploys it by itself.
+- **A canceled release reads "canceled"** (it read "cancelled"), and a
+  canceled release or deploy ends with a neutral mark, not the pass mark.
+- **The detail cache keeps the refresh's read after an action.** An
+  approval's own re-read and the refresh it starts both see the write;
+  when the refresh's landed first it was dropped (and a test was flaky).
+- **Docs that disagreed with the code:** what dillodash writes
+  (`auth.md`, `SECURITY.md`), `set_approve`'s conditions,
+  `idle_after_secs`, waiting runs' `poll_secs`, promote's permissions,
+  stale key names, the files dillodash writes.
+
+### Removed
+
+- **`config migrate`** and the legacy INI discovery: the predecessor tool
+  is retired.
+
+### Repository
+
+- CI reads PR text from the event file, never through a step's `env:`
+  (the log prints those), and reports hit counts only. The new
+  `text-hygiene` workflow scans the maintainers' issue, comment and
+  review text and labels a hit `needs-scrub`. main's push scan no longer
+  fails on GitHub's own `Co-authored-by` trailers.
+
 ## [2.9.0] — 2026-11-25
 
 **One approval releases the whole set.** With `set_approve`, `A` on a
@@ -1464,6 +1553,9 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.10.0]: https://github.com/solcyber/gh-dillodash/compare/v2.9.0...v2.10.0
+[2.9.0]: https://github.com/solcyber/gh-dillodash/compare/v2.8.0...v2.9.0
+[2.8.0]: https://github.com/solcyber/gh-dillodash/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/solcyber/gh-dillodash/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/solcyber/gh-dillodash/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/solcyber/gh-dillodash/compare/v2.4.0...v2.5.0
