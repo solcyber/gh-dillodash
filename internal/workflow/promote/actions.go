@@ -373,7 +373,8 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	}
 	d, run := deployOf(c.Runs)
 	deploy := map[Deploy]string{DeployOK: "its deploy passed", DeployRunning: "its deploy is running",
-		DeployWaiting: "its deploy waits on an environment", DeployFailed: "its deploy failed (" + run + ")", DeployNone: "no deploy run on it"}[d]
+		DeployWaiting: "its deploy waits on an environment", DeployFailed: "its deploy failed (" + run + ")",
+		DeployCanceled: "its deploy was canceled (" + run + ")", DeployNone: "no deploy run on it"}[d]
 	if c.Tag == "" && !w.cfg.TagByHand {
 		// nothing to flip: the automation tags it
 		why := "it is tagged once its deploy succeeds"
