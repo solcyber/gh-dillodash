@@ -129,12 +129,12 @@ func TestSubcommandExitCodes(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"config"}, 2, "check, pull, init or migrate"},
+		{[]string{"config"}, 2, "check, pull or init"},
 		{[]string{"config", "bogus"}, 2, `unknown subcommand "bogus"`},
 		{[]string{"font"}, 2, "install, check or license"},
 		{[]string{"font", "bogus"}, 2, `unknown subcommand "bogus"`},
 		{[]string{"config", "check"}, 2, "no config found"},
-		{[]string{"config", "migrate"}, 2, "no legacy config.ini found"},
+		{[]string{"config", "migrate"}, 2, `unknown subcommand "migrate"`},
 		{[]string{"--repo", "x"}, 2, "no config found"},
 	} {
 		err := run(tc.args)
@@ -236,7 +236,7 @@ func TestEveryHelpIsSafe(t *testing.T) {
 	newClient = func(ghapi.Options) (client, error) { t.Fatal("--help must not build a client"); return nil, nil }
 	t.Cleanup(func() { newClient = was })
 	for _, args := range [][]string{
-		{"config", "--help"}, {"config", "init", "--help"}, {"config", "migrate", "--help"}, {"config", "pull", "--help"},
+		{"config", "--help"}, {"config", "init", "--help"}, {"config", "pull", "--help"},
 		{"config", "pull", "acme/x", "--help"}, {"config", "check", "--help"}, {"font", "--help"}, {"font", "install", "--help"},
 		{"font", "check", "-h"}, {"glyph-test", "--help"}, {"help"},
 	} {
@@ -257,7 +257,7 @@ func TestEveryHelpIsSafe(t *testing.T) {
 
 func TestUnknownFlagIsExit2(t *testing.T) {
 	for _, args := range [][]string{
-		{"config", "init", "--bogus"}, {"config", "migrate", "--bogus"}, {"config", "pull", "acme/x", "--bogus"},
+		{"config", "init", "--bogus"}, {"config", "pull", "acme/x", "--bogus"},
 		{"font", "install", "--bogus"}, {"glyph-test", "--bogus"},
 	} {
 		err := run(args)

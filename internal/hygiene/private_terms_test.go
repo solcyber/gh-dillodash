@@ -23,13 +23,8 @@ import (
 
 // exempt are hits allowed in one file, each with the reason: the hash of
 // the term (as in denylist.txt) and why it must stay.
-var exempt = map[string]map[string]string{
-	// the predecessor tool's config directory: `config migrate` must find
-	// the file there, so the name stays, in this one constant
-	"internal/config/find.go": {
-		"84b3798835d54b9e215f4d1244f8b67912816a226901927a5f58c2ea01867569": "the legacy config directory config migrate reads",
-	},
-}
+// None today: the tree carries no private term at all.
+var exempt = map[string]map[string]string{}
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
