@@ -67,8 +67,12 @@ change, the changes furthest along first:
     `tag_by_hand = true` an untagged unit is `stage · untagged` (gold).
 - **The deploy chip.** The newest run of each workflow on the tier's
   commit, summed up: `dev ✓`, `stage deploying`, `stage waits · D`
-  (gold), `stage ✗ <workflow>`, or nothing when no run is on the commit
-  (a repo deployed by something other than Actions).
+  (gold), `stage ✗ <workflow>`, `stage canceled <workflow>` (neutral:
+  nothing ran), or nothing when no run is on the commit (a repo deployed
+  by something other than Actions). Only the branch's own runs count: a
+  pull request's runs (a release PR from staging has the same head
+  commit) and GitHub's dynamic runs are left out. A canceled run gives
+  way to an older run of the same workflow that finished otherwise.
 - **The header** counts `N to promote`, gold with `, M deploy waits (D)`.
 - Enter opens the first-tier PR, or the promotion PR while it is open. `o`
   and `y` open or copy its URL. `/` matches the repo, the number, the
@@ -159,7 +163,10 @@ Each refresh, for each repo, costs:
   releases workflow within one refresh, and sent with the last ETag: an
   unchanged answer costs no rate limit.
 - **The runs on each listed change's tier commit.** A commit whose runs
-  have all finished is read once, then cached.
+  have all finished and passed is cached for 15 minutes; one with a
+  failure is read every refresh (an unchanged answer is free), so a
+  "re-run failed jobs" that passes clears the ✗ on the next refresh. `r`
+  reads every commit's runs again.
 - **An ancestry compare** for each first-tier PR that only a whole-tier
   promotion can carry, once per pair (the answer never changes), all of a
   refresh's new pairs at once.
