@@ -57,7 +57,8 @@ const (
 	PhaseBumped       = "bumped"   // the freeze left it out of tonight (the manifest flag); its approval stands
 	PhaseCanceled     = "canceled" // the run, or the manifest item, was canceled: nothing merged
 	PhaseLost         = "lost track"
-	PhaseHeld         = "held" // server_lane: a release ahead of it in the lane did not verify; its approval stands, A releases it again
+	PhaseBypassed     = "merged, not released" // merged after the release job refused it: no release job ran or verified it
+	PhaseHeld         = "held"                 // server_lane: a release ahead of it in the lane did not verify; its approval stands, A releases it again
 )
 
 // runPhases is the order of the phases a run walks through: the rail's
@@ -68,7 +69,7 @@ var runPhases = []string{PhaseSetup, PhaseValidating, PhaseMerging, PhaseApprovi
 var terminalPhases = map[string]bool{
 	PhaseReleased: true, PhasePending: true, PhaseFailed: true, PhaseRefused: true, PhaseUnverifiable: true,
 	PhaseNotRun: true, PhaseRolled: true, PhaseBumped: true, PhaseCanceled: true, PhaseLost: true,
-	PhaseHeld: true,
+	PhaseHeld: true, PhaseBypassed: true,
 }
 
 // Terminal reports a phase that ends the tracking.
@@ -811,6 +812,8 @@ func (w *Workflow) announce(app workflow.App, pr *model.PR) {
 			msg += "; run: " + p.RunURL
 		}
 		app.Fail(msg)
+	case PhaseBypassed:
+		app.Fail(fmt.Sprintf("%s was merged outside the release job — %s", wh, p.Detail))
 	case PhaseRefused:
 		msg := fmt.Sprintf("%s release refused", wh)
 		if p.Detail != "" {
@@ -1120,6 +1123,17 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 	}
 	// no run to speak of
 	if !refusedAt.IsZero() && refusedAt.After(cmdAt) {
+		if pr.State == "MERGED" && pr.MergedAt != nil && pr.MergedAt.After(refusedAt) {
+			// merged after the refusal, so not by the release job: the
+			// row must not read refused (it is merged), nor released
+			// (nothing verified it)
+			p.Phase, p.Terminal, p.Source, p.Since = PhaseBypassed, true, "merge", *pr.MergedAt
+			p.Detail = "merged after the release job refused it, outside the release job: nothing verified it"
+			if refusedWhy != "" {
+				p.Detail += " (refused: " + refusalShort(refusedWhy) + ")"
+			}
+			return p
+		}
 		p.Phase, p.Terminal, p.Source, p.Detail, p.Since = PhaseRefused, true, "comment", refusedWhy, refusedAt
 		p.Outcome = "refused"
 		return p
@@ -1489,6 +1503,8 @@ func (w *Workflow) progressChipText(p Progress, el string) string {
 		return "deploy waiting · D"
 	case PhaseFailed:
 		return markErr() + "release FAILED"
+	case PhaseBypassed:
+		return markErr() + "merged, not released"
 	case PhaseRefused:
 		return markErr() + "release refused"
 	case PhaseCanceled:
@@ -1534,7 +1550,7 @@ func progressStyle(p Progress) string {
 		return "chip.act"
 	case PhaseLaneQueued:
 		return "chip.sched"
-	case PhaseFailed, PhaseRefused, PhaseUnverifiable:
+	case PhaseFailed, PhaseRefused, PhaseUnverifiable, PhaseBypassed:
 		return "chip.fail"
 	case PhaseRolled:
 		return "chip.rolled"

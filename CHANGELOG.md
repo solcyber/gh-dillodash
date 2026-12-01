@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.11.1] — 2026-12-01
+
+### Fixed
+
+- **A release merged after its refusal no longer reads `release
+  refused`.** When the release job refused a command and the PR was
+  merged anyway (by hand, so outside the release job), the row kept the
+  refusal, which hid the merge. It now reads `merged, not released`, a
+  failed turn: nothing ran or verified it. The card keeps the refusal's
+  reason.
+
 ## [2.11.0] — 2026-12-01
 
 **A refused release says why, and a release its own body says will be
@@ -1581,6 +1592,7 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.11.1]: https://github.com/solcyber/gh-dillodash/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/solcyber/gh-dillodash/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/solcyber/gh-dillodash/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/solcyber/gh-dillodash/compare/v2.8.0...v2.9.0
