@@ -806,7 +806,7 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			if g := glyphs.G("live"); g != "" {
 				dot = "  " + g + " "
 			}
-			var stuck []string
+			var stuck, starved []string
 			for _, r := range dep.Runs {
 				rl := []text.Seg{text.S(dot, "faint"), text.S(r.Name+"  ", "text")}
 				rl = append(rl, scenes.Chip(r.What, r.Style)...)
@@ -814,6 +814,14 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 				if strings.HasSuffix(r.What, "stuck?") {
 					stuck = append(stuck, fmt.Sprint(r.RunID))
 				}
+				if strings.Contains(r.What, "no runner has picked it up") {
+					starved = append(starved, fmt.Sprint(r.RunID))
+				}
+			}
+			if len(starved) > 0 {
+				out = append(out, scenes.CardLines([]text.Seg{text.S(glyphs.Ico("warn"), "toast.warn"),
+					text.S(fmt.Sprintf("%s for a runner: is one with those labels online and free to take it (a self-hosted one, or the organization's hosted-runner limit)?",
+						plural(len(starved), "run "+strings.Join(starved, ", ")+" waits", "runs "+strings.Join(starved, ", ")+" wait")), "toast.warn")}, width, inner)...)
 			}
 			if len(stuck) > 0 {
 				mins := int(w.deploy.Stuck().Minutes()) // the threshold detection used

@@ -288,12 +288,12 @@ func TestDeriveWindowPath(t *testing.T) {
 		"waiting for terraform item(s) #4080 to be final": PhaseWaitingSlot,
 		"waiting for /release until 2026-10-29T03:10:00Z": PhaseWaitingSlot,
 		"dispatched":                         PhaseDispatched,
-		"cancelled":                          PhaseCancelled,
+		"cancelled":                          PhaseCanceled,
 		"rolled: after the cutoff":           PhaseRolled,
 		"verified — run https://x/1":         PhaseReleased,
 		"FAILED — run https://x/1":           PhaseFailed,
 		"refused (rolled) — run https://x/1": PhaseRefused,
-		"run cancelled — nothing merged":     PhaseCancelled,
+		"run cancelled — nothing merged":     PhaseCanceled,
 		"PENDING an environment approval (merged; deploy held) — run https://x/1": PhasePending,
 	} {
 		p = deriveWith(w, pr, func(tr *track) { tr.item = item(status) }, slot.Add(2*time.Minute))
@@ -622,7 +622,7 @@ func TestProgressChipAndStyle(t *testing.T) {
 		{Progress{Phase: PhaseFailed, Terminal: true}, markErr() + "release FAILED", "chip.fail"},
 		{Progress{Phase: PhaseRefused, Terminal: true}, markErr() + "release refused", "chip.fail"},
 		{Progress{Phase: PhaseRolled, Terminal: true}, "rolled", "chip.rolled"},
-		{Progress{Phase: PhaseCancelled, Terminal: true}, "release canceled", "chip.state"},
+		{Progress{Phase: PhaseCanceled, Terminal: true}, "release canceled", "chip.state"},
 		{Progress{Phase: PhaseLost, Terminal: true}, "lost track", "chip.state"},
 	}
 	for _, c := range cases {

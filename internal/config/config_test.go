@@ -243,7 +243,7 @@ poll_secs = 0
 		ReleaseNowCommand: "/now", ReleaseNowMinReason: 3, ReleaseNowDispatch: false, ReleaseNowDispatchEvent: "go-now",
 		ApplyWorkflow: "ship.yml", ApplyRunMatch: "ship {repo}#{number}", ProgressPollSecs: 17, ProgressTimeoutSecs: 99,
 		ApprovalQueuesForWindow: true, MergeMethod: "squash",
-		MergedKeepSecs: 1, DeployStuckSecs: 2, DeployAutoGraceSecs: 4, LeaseLabel: "cutting", DeployRefreshSecs: 3, DeployApprovalComment: "merged {repo}#{number} {sha}",
+		MergedKeepSecs: 1, DeployStuckSecs: 2, NoRunnerAfterSecs: 600, DeployAutoGraceSecs: 4, LeaseLabel: "cutting", DeployRefreshSecs: 3, DeployApprovalComment: "merged {repo}#{number} {sha}",
 		SetApprove: true, ServerLane: true, LaneQueuedLabel: "lane:waiting", LaneHeldLabel: "lane:held",
 	}
 	if !reflect.DeepEqual(rp, wantRP) {

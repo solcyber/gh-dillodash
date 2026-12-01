@@ -106,8 +106,14 @@ the day after it is enrolled, or at once after the cache file is deleted.
   when nothing is following it, shows its deploy in the second chip: `approve: prod` (an environment you
   review waits), `waits: prod` (someone else's), `deploying`, `deployed`,
   `deploy failed`, `deploy canceled`, `stuck? 1h05m` (a run queued or
-  running longer than `deploy_stuck_secs`, 45 minutes by default), or `no
-  Actions runs`. The card lists every run.
+  running longer than `deploy_stuck_secs`, 45 minutes by default),
+  `no runner · 30m` (a job queued longer than `no_runner_after_secs`,
+  10 minutes by default, that no runner has picked up), or `no
+  Actions runs`. The card lists every run; a job no runner has picked up
+  says the runner it asks for (`no runner has picked it up in 30m · wants
+  self-hosted, acme-gpu (group gpu-pool)`). To tell, dillodash reads the
+  jobs of a run that has not changed for `no_runner_after_secs`: one
+  request per such run per read, free when nothing changed.
 - **The summary row** counts `N releases need approval`, `N deploys wait
   on you (D)` and `N deploys stuck or failed`.
 

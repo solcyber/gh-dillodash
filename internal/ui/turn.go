@@ -50,7 +50,11 @@ func (m *Model) prTurn(pr *model.PR) workflow.Turn {
 				return workflow.You(keymap.S(keymap.Deploys), "approve "+strings.Join(due, ", "), "deploy", workflow.PrioDeploy)
 			}
 			if st.Phase == "running" {
-				return workflow.Running("deploying", time.Time{})
+				what := "deploying"
+				if st.NoRunner > 0 {
+					what = st.Text // "no runner · 30m": the run waits on a runner, not on anyone here
+				}
+				return workflow.Running(what, time.Time{})
 			}
 		} else if !deploysDone(pr) {
 			return workflow.Turn{Kind: workflow.TurnOthers, What: "its deploys (D reads them)", Key: keymap.S(keymap.Deploys), Verb: "read its deploys"}
