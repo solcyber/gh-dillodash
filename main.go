@@ -110,8 +110,6 @@ usage:
                                   (the old file is kept as config.toml.bak)
   gh dillodash config init [--config PATH]
                                   write a starter config
-  gh dillodash config migrate [--from PATH] [--config PATH] [--force]
-                                  convert a legacy config.ini to config.toml
   gh dillodash font install|check [--force]
                                   install the bundled Nerd Font (icons = "nerd")
   gh dillodash font license       print the font's licenses (also written beside the installed files)
@@ -365,14 +363,11 @@ func (f flags) overrides() config.Overrides {
 
 // loadConfig finds and loads the config, printing its warnings.
 func loadConfig(f flags) (*config.Config, error) {
-	path, legacy, err := config.FindPath(f.config, os.Getenv)
+	path, err := config.FindPath(f.config, os.Getenv)
 	if err != nil {
 		return nil, exitError{2, err}
 	}
 	if path == "" {
-		if legacy != "" {
-			return nil, exitError{2, fmt.Errorf("no config.toml found; %s is the legacy INI format; run: gh dillodash config migrate", legacy)}
-		}
 		return nil, exitError{2, fmt.Errorf("no config found (looked for %s); run: gh dillodash config init", config.DefaultPath(os.Getenv))}
 	}
 	cfg, err := config.Load(path, f.overrides())
@@ -763,7 +758,7 @@ func configCmd(args []string) error {
 			fmt.Print(usage())
 			return errHelp
 		}
-		return exitError{2, errors.New("config: check, pull, init or migrate? (see gh dillodash help)")}
+		return exitError{2, errors.New("config: check, pull or init? (see gh dillodash help)")}
 	}
 	switch args[0] {
 	case "check":
@@ -821,48 +816,6 @@ func configCmd(args []string) error {
 			return err
 		}
 		fmt.Printf("wrote %s — set [reviews] repos, then: gh dillodash config check\n", path)
-		return nil
-	case "migrate":
-		var src, dst string
-		var force bool
-		if err := subFlags("config migrate", args[1:], func(fs *flag.FlagSet) {
-			fs.StringVar(&src, "from", "", "the legacy config.ini")
-			fs.StringVar(&dst, "config", "", "config path")
-			fs.BoolVar(&force, "force", false, "overwrite an existing config")
-		}); err != nil {
-			return err
-		}
-		if src == "" {
-			_, legacy, _ := config.FindPath("", os.Getenv)
-			src = legacy
-		}
-		if src == "" {
-			return exitError{2, errors.New("config migrate: no legacy config.ini found; pass --from PATH")}
-		}
-		ini, err := os.ReadFile(src)
-		if err != nil {
-			return err
-		}
-		out, notes, err := config.MigrateINI(ini)
-		if err != nil {
-			return err
-		}
-		if dst == "" {
-			dst = config.InstallPath(os.Getenv)
-		}
-		if _, err := os.Stat(dst); err == nil && !force {
-			return exitError{2, fmt.Errorf("%s already exists; pass --force to overwrite", dst)}
-		}
-		if err := backup(dst, os.Stdout); err != nil {
-			return err
-		}
-		if err := config.WriteFileAtomic(dst, []byte(out), 0o600); err != nil {
-			return err
-		}
-		fmt.Printf("wrote %s from %s\n", dst, src)
-		for _, n := range notes {
-			fmt.Println("  -", n)
-		}
 		return nil
 	}
 	return exitError{2, fmt.Errorf("config: unknown subcommand %q (see gh dillodash help)", args[0])}
