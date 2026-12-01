@@ -359,6 +359,23 @@ func active(status string) bool {
 	return status == "queued" || status == "in_progress" || status == "requested" || status == "pending"
 }
 
+// Quiet is a run worth one jobs read to see whether a runner picked it
+// up: not finished, waiting on no environment, not one of GitHub's
+// dynamic runs, and unchanged for after (zero or less: never).
+func Quiet(r model.WorkflowRun, now time.Time, after time.Duration) bool {
+	if after <= 0 || r.Event == "dynamic" || !active(r.Status) {
+		return false
+	}
+	start := latest(r.CreatedAt, r.RunStartedAt)
+	return !start.IsZero() && now.Sub(latest(start, r.UpdatedAt)) >= after
+}
+
+// Starved is starved, for the other readers of runs (promote's tier
+// deploys): the job no runner has picked up for the longest, past after.
+func Starved(jobs []model.WorkflowJob, now time.Time, after time.Duration) (model.WorkflowJob, time.Duration, bool) {
+	return starved(jobs, now, after)
+}
+
 // starved is the job of jobs that has waited longest, queued with no
 // runner picking it up, once that wait reaches after (zero or less: off).
 func starved(jobs []model.WorkflowJob, now time.Time, after time.Duration) (model.WorkflowJob, time.Duration, bool) {
@@ -488,10 +505,7 @@ func (c *Cache) Fetch(ctx context.Context, gh ghapi.Client, repo model.Repo, sha
 	o := c.options()
 	if o.NoRunnerAfter > 0 {
 		for _, r := range runs {
-			if r.Event == "dynamic" || !active(r.Status) {
-				continue
-			}
-			if start := latest(r.CreatedAt, r.RunStartedAt); start.IsZero() || now.Sub(latest(start, r.UpdatedAt)) < o.NoRunnerAfter {
+			if !Quiet(r, now, o.NoRunnerAfter) {
 				continue
 			}
 			js, err := gh.RunJobs(ctx, repo, r.ID)

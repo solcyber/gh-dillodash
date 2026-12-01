@@ -68,9 +68,11 @@ change, the changes furthest along first:
     `tag_by_hand = true` an untagged unit is `stage · untagged` (gold).
 - **The deploy chip.** The newest run of each workflow on the tier's
   commit, summed up: `dev ✓`, `stage deploying`, `stage waits · D`
-  (gold), `stage ✗ <workflow>`, `stage canceled <workflow>` (the deploy
-  was canceled and nothing redeploys it by itself: re-run it, or push a
-  new commit), or nothing when no run is on the commit (a repo deployed
+  (gold), `stage no runner · 30m` (a job queued past
+  `no_runner_after_secs` that no runner has picked up; the turn names the
+  runner labels it asks for), `stage ✗ <workflow>`, `stage canceled
+  <workflow>` (the deploy was canceled and nothing redeploys it by
+  itself: re-run it, or push a new commit), or nothing when no run is on the commit (a repo deployed
   by something other than Actions). Only the branch's own runs count: a
   pull request's runs (a release PR from staging has the same head
   commit) and GitHub's dynamic runs are left out, except Pages, which is
