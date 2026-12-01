@@ -198,7 +198,7 @@ func deployments(gh *fake.Client) {
 	gh.Deploys = map[string][]model.Deployment{
 		portal.String() + "@beta": {{ID: 8801, Ref: "main", SHA: "4c2e9d1b5a7f3", Environment: "beta", Creator: actor("infra-bot"),
 			CreatedAt: at(70 * time.Minute), UpdatedAt: at(62 * time.Minute)}},
-		portal.String() + "@release": {{ID: 8802, Ref: "v2026.10.27", SHA: "aaaa0001", Environment: "release", Creator: actor("carol"),
+		portal.String() + "@release": {{ID: 8802, Ref: "v2026.10.27", SHA: "7e31c08a92d4f", Environment: "release", Creator: actor("carol"),
 			CreatedAt: at(75 * time.Hour), UpdatedAt: at(74 * time.Hour)}},
 	}
 	gh.DeployStatuses = map[int64][]model.DeploymentStatus{
