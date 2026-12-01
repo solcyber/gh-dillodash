@@ -40,6 +40,7 @@ type Config struct {
 	ReleasePR         *ReleasePRConfig
 	WaitingRuns       *WaitingRunsConfig
 	Promote           *PromoteConfig
+	Deployments       *DeploymentsConfig
 	// Dispatches are the [[workflows.dispatch]] entries X may run; none
 	// means X is off.
 	Dispatches []DispatchConfig
@@ -500,6 +501,41 @@ type WaitingRunsConfig struct {
 func (w *WaitingRunsConfig) Comment(repo model.Repo, workflow string, run int64) string {
 	rep := strings.NewReplacer("{repo}", repo.String(), "{workflow}", workflow, "{run}", strconv.FormatInt(run, 10))
 	return rep.Replace(w.ApprovalComment)
+}
+
+// DeploymentsConfig is [workflows.deployments]: environments whose newest
+// deployment the dashboard follows for as long as it is the newest, days
+// if need be, and flags once its newest status is StaleAfterHours old.
+type DeploymentsConfig struct {
+	// EverySecs is how often the deployments are read (>=
+	// MinDeploymentsEverySecs): two calls per followed environment.
+	EverySecs int
+	// StaleAfterHours flags a deployment whose newest status (or the
+	// deployment itself, with no status) is older than this.
+	StaleAfterHours int
+	// Follow is the [[workflows.deployments.follow]] entries, in order.
+	Follow []DeploymentFollow
+}
+
+// DeploymentFollow is one [[workflows.deployments.follow]] entry: a repo
+// and the environments in it to follow.
+type DeploymentFollow struct {
+	Repo         model.Repo
+	Environments []string
+}
+
+// DefaultDeploymentsEverySecs, MinDeploymentsEverySecs and
+// DefaultStaleAfterHours are [workflows.deployments]' defaults and floor.
+const (
+	DefaultDeploymentsEverySecs = 900
+	MinDeploymentsEverySecs     = 60
+	DefaultStaleAfterHours      = 48
+)
+
+// DefaultDeployments is [workflows.deployments] with every default and
+// nothing to follow.
+func DefaultDeployments() *DeploymentsConfig {
+	return &DeploymentsConfig{EverySecs: DefaultDeploymentsEverySecs, StaleAfterHours: DefaultStaleAfterHours}
 }
 
 // DefaultWaitingRuns is [workflows.waiting_runs] with every default but

@@ -272,6 +272,19 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 	} else {
 		on("promote", false, "")
 	}
+	if dp := cfg.Deployments; dp != nil {
+		n := 0
+		var repos []model.Repo
+		for _, f := range dp.Follow {
+			n += len(f.Environments)
+			repos = append(repos, f.Repo)
+		}
+		on("deployments", true, fmt.Sprintf("  %s in %s; read every %ds; stale after %dh",
+			plural(n, "environment"), joinRepos(repos), dp.EverySecs, dp.StaleAfterHours))
+		deploymentsReach(ctx, w, dp, gh)
+	} else {
+		on("deployments", false, "")
+	}
 	if listed > 0 && readOnly == listed {
 		failed = true
 		fmt.Fprintln(w, "write: FAILED: every review repo is read-only to this token, so the dashboard could only watch — gh auth switch to an account with push, or ask for it")
@@ -419,6 +432,25 @@ func joinRepos(repos []model.Repo) string {
 		parts[i] = r.String()
 	}
 	return strings.Join(parts, ", ")
+}
+
+// deploymentsReach reads each followed environment's newest deployment
+// once and warns about one it cannot read (a repo the token cannot see,
+// or without Deployments: Read), and about an environment with no
+// deployment yet. It does not fail the check: the dashboard shows the
+// row with the reason. Reporting only.
+func deploymentsReach(ctx context.Context, w io.Writer, dp *config.DeploymentsConfig, gh ghapi.Client) {
+	for _, f := range dp.Follow {
+		for _, env := range f.Environments {
+			deps, err := gh.Deployments(ctx, f.Repo, env)
+			switch {
+			case err != nil:
+				fmt.Fprintf(w, "    warning: %s %s: not readable (%s) — the token needs Deployments: Read on %s\n", f.Repo, env, verbose(err), f.Repo)
+			case len(deps) == 0:
+				fmt.Fprintf(w, "    note: %s %s: no deployment yet (check the environment's name)\n", f.Repo, env)
+			}
+		}
+	}
 }
 
 // verbose is the long form of a GitHub error (method and URL) for the
