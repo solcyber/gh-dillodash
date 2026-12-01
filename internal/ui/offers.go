@@ -449,7 +449,10 @@ func (m *Model) turnHintSegs(row workflow.Row) []text.Seg {
 	case workflow.TurnFailed:
 		lead(glyphs.G("err"), "hint")
 		segs = append(segs, text.S(" — "+t.What, "hint"))
-		if _, ok := m.offerRunsList(); ok {
+		if t.Verb != "" {
+			// the workflow says what moves it on (a refusal is not a run)
+			segs = append(segs, text.S(dot+t.Verb, "hint"))
+		} else if _, ok := m.offerRunsList(); ok {
 			segs = append(segs, text.S(dot, "hint"))
 			key("x", "reads the log")
 			segs = append(segs, text.S(dot, "hint"))
