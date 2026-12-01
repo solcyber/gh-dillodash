@@ -171,6 +171,7 @@ enabled = false
 # merge_method = "merge"                    # merge | squash | rebase
 # merged_keep_secs = 43200                  # keep a merged release listed this long
 # deploy_stuck_secs = 2700                  # flag a deploy still running after this long
+# no_runner_after_secs = 600                # a deploy job queued this long with no runner names the runner it asks for (0 = off; floor 60)
 # deploy_auto_grace_secs = 300              # an environment a [bots] login reviews is left to it this long (0 = never)
 # lease_label = ""                          # an issue label: an open issue with it says who is running which release (docs/workflows/release-pr.md)
 # deploy_refresh_secs = 30                  # poll a running deploy this often
@@ -210,12 +211,31 @@ enabled = false
 # tiers = ["dev", "stage", "main"]          # first, staging, production
 # first_tier_reviews = "requested"          # "open": every open PR into the first tier joins the list (a requested repo's), not only the ones that ask for your review
 # lookback_days = 14                        # read the PRs merged this many days back
+# no_runner_after_secs = 600                # a tier deploy job queued this long with no runner says so (default: release_pr's; 0 = off; floor 60)
 # go_tag_prefix = "go/"                     # default: release_pr's
 # hold_tag_prefix = "hold/"                 # default: release_pr's
 # tag_by_hand = false                       # true: P also tags an untagged staging unit (when no automation tags units once their deploy succeeds)
 # branch_prefix = "promote/"                # a promotion branch is <prefix><number>-<staging tier>
 # approval_comment = "dillodash: approved {workflow} run {run} in {repo}"   # placeholders: {repo} {workflow} {run}
 # backmerge_title = ""                      # a regular expression (e.g. "^Back-merge"): a PR whose title matches is a back-merge, not listed; side-branch back-merges are found without it, set it for cherry-picked ones
+
+# ============================================================================
+# Workflow: deployments
+# Follows the newest deployment of chosen environments (a review or a
+# distribution environment that can sit in a waiting state long after its
+# run ended) for days, with no timeout: its state, its newest status, the
+# ref and its age. Nobody's turn while fresh; once an unfinished one's newest status is
+# stale_after_hours old it is flagged and is yours to look at. Two reads
+# per environment every every_secs. Repeat the follow table per repo.
+# ============================================================================
+[workflows.deployments]
+enabled = false
+# every_secs = 900                          # read the deployments this often (floor 60)
+# stale_after_hours = 48                    # flag an unfinished deployment whose newest status is older than this
+
+[[workflows.deployments.follow]]
+repo = "acme/infra"
+environments = ["staging", "production"]    # environment names as GitHub shows them
 
 # ============================================================================
 # Dispatch — the workflows X may run (nothing else is ever dispatched).

@@ -202,6 +202,11 @@ type Client interface {
 	// run that hangs off no PR is found.
 	RepoWaitingRuns(ctx context.Context, repo model.Repo) ([]model.WorkflowRun, error)
 	PendingDeployments(ctx context.Context, repo model.Repo, runID int64) ([]model.PendingDeployment, error)
+	// Deployments is the newest deployment to env (at most one: GitHub
+	// lists the newest first); none is an empty slice.
+	Deployments(ctx context.Context, repo model.Repo, env string) ([]model.Deployment, error)
+	// DeploymentStatuses is a deployment's newest status (at most one).
+	DeploymentStatuses(ctx context.Context, repo model.Repo, id int64) ([]model.DeploymentStatus, error)
 	ApproveDeployments(ctx context.Context, repo model.Repo, runID int64, envIDs []int64, comment string) error
 	// RejectDeployments rejects the run's pending deployments to envIDs:
 	// the run fails at that environment.

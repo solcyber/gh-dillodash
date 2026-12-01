@@ -40,6 +40,7 @@ type Config struct {
 	ReleasePR         *ReleasePRConfig
 	WaitingRuns       *WaitingRunsConfig
 	Promote           *PromoteConfig
+	Deployments       *DeploymentsConfig
 	// Dispatches are the [[workflows.dispatch]] entries X may run; none
 	// means X is off.
 	Dispatches []DispatchConfig
@@ -204,6 +205,10 @@ const MinRefreshSecs = 5
 // MinIdleAfterSecs is the floor for idle_after_secs (other than 0): a
 // pause to read a diff is not leaving.
 const MinIdleAfterSecs = 60
+
+// MinNoRunnerAfterSecs is the floor of release_pr.no_runner_after_secs:
+// a job waits a little for a runner even when runners are healthy.
+const MinNoRunnerAfterSecs = 60
 
 // MinProgressPollSecs is the floor of release_pr.progress_poll_secs
 // when it is on: each poll lists Actions runs and reads a run's jobs.
@@ -435,6 +440,9 @@ type ReleasePRConfig struct {
 	MergeMethod             string // merge | squash | rebase
 	MergedKeepSecs          int
 	DeployStuckSecs         int
+	// NoRunnerAfterSecs is how long a deploy's job may sit queued with no
+	// runner before its row names the runner it waits for (0 = off).
+	NoRunnerAfterSecs int
 	// DeployAutoGraceSecs is how long an environment that a [bots] login
 	// reviews may wait before it is put to the viewer to approve.
 	DeployAutoGraceSecs   int
@@ -494,6 +502,41 @@ type WaitingRunsConfig struct {
 func (w *WaitingRunsConfig) Comment(repo model.Repo, workflow string, run int64) string {
 	rep := strings.NewReplacer("{repo}", repo.String(), "{workflow}", workflow, "{run}", strconv.FormatInt(run, 10))
 	return rep.Replace(w.ApprovalComment)
+}
+
+// DeploymentsConfig is [workflows.deployments]: environments whose newest
+// deployment the dashboard follows for as long as it is the newest, days
+// if need be, and flags once its newest status is StaleAfterHours old.
+type DeploymentsConfig struct {
+	// EverySecs is how often the deployments are read (>=
+	// MinDeploymentsEverySecs): two calls per followed environment.
+	EverySecs int
+	// StaleAfterHours flags a deployment whose newest status (or the
+	// deployment itself, with no status) is older than this.
+	StaleAfterHours int
+	// Follow is the [[workflows.deployments.follow]] entries, in order.
+	Follow []DeploymentFollow
+}
+
+// DeploymentFollow is one [[workflows.deployments.follow]] entry: a repo
+// and the environments in it to follow.
+type DeploymentFollow struct {
+	Repo         model.Repo
+	Environments []string
+}
+
+// DefaultDeploymentsEverySecs, MinDeploymentsEverySecs and
+// DefaultStaleAfterHours are [workflows.deployments]' defaults and floor.
+const (
+	DefaultDeploymentsEverySecs = 900
+	MinDeploymentsEverySecs     = 60
+	DefaultStaleAfterHours      = 48
+)
+
+// DefaultDeployments is [workflows.deployments] with every default and
+// nothing to follow.
+func DefaultDeployments() *DeploymentsConfig {
+	return &DeploymentsConfig{EverySecs: DefaultDeploymentsEverySecs, StaleAfterHours: DefaultStaleAfterHours}
 }
 
 // DefaultWaitingRuns is [workflows.waiting_runs] with every default but
@@ -593,6 +636,7 @@ func DefaultReleasePR() *ReleasePRConfig {
 		MergeMethod:             "merge",
 		MergedKeepSecs:          43200,
 		DeployStuckSecs:         2700,
+		NoRunnerAfterSecs:       600,
 		DeployAutoGraceSecs:     300,
 		LaneQueuedLabel:         "release:now-queued",
 		LaneHeldLabel:           "release:held",

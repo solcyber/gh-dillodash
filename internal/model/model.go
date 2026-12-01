@@ -427,6 +427,14 @@ type WorkflowJob struct {
 	StartedAt   time.Time      `json:"started_at"`
 	CompletedAt time.Time      `json:"completed_at"` // zero while the job runs
 	Steps       []WorkflowStep `json:"steps"`
+	// CreatedAt is when the job was queued.
+	CreatedAt time.Time `json:"created_at"`
+	// Labels are the runner labels the job asks for (runs-on).
+	Labels []string `json:"labels"`
+	// RunnerName is the runner that picked the job up: "" while none has.
+	RunnerName string `json:"runner_name"`
+	// RunnerGroupName is the runner group, when GitHub reports one.
+	RunnerGroupName string `json:"runner_group_name"`
 }
 
 // WorkflowStep is one step of a job: its name as the workflow file
@@ -451,6 +459,34 @@ type PendingDeployment struct {
 	CurrentUserCanApprove bool   `json:"current_user_can_approve"`
 	// Reviewers are the environment's required reviewers: who can approve.
 	Reviewers []DeploymentReviewer `json:"reviewers"`
+}
+
+// Deployment is one GitHub deployment (REST: repos/{o}/{r}/deployments):
+// what was deployed (ref, sha) to which environment, and when.
+type Deployment struct {
+	ID          int64     `json:"id"`
+	Ref         string    `json:"ref"`
+	SHA         string    `json:"sha"`
+	Environment string    `json:"environment"`
+	Task        string    `json:"task"`
+	Description string    `json:"description"`
+	Creator     Actor     `json:"creator"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// DeploymentStatus is one status of a deployment (newest first from
+// GitHub): its state (error, failure, inactive, in_progress, queued,
+// pending, success, waiting), the description, and the links it gave.
+type DeploymentStatus struct {
+	ID             int64     `json:"id"`
+	State          string    `json:"state"`
+	Description    string    `json:"description"`
+	EnvironmentURL string    `json:"environment_url"`
+	LogURL         string    `json:"log_url"`
+	TargetURL      string    `json:"target_url"`
+	Creator        Actor     `json:"creator"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // DeploymentReviewer is one required reviewer of an environment: a user

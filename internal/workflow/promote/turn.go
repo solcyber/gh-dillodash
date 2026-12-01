@@ -60,9 +60,15 @@ func (w *Workflow) turn(app workflow.App, c *Change) workflow.Turn {
 		}
 		return workflow.Others("the reviewers of its " + tier + " deploy")
 	case DeployRunning:
+		if c.NoRunner > 0 {
+			return workflow.Running(tier+": "+c.NoRunnerText, time.Time{})
+		}
 		return workflow.Running(tier+" deploying", time.Time{})
 	case DeployFailed:
 		return workflow.Turn{Kind: workflow.TurnFailed, What: tier + " deploy failed (" + name + ")"}
+	case DeployCanceled:
+		// nothing is coming: someone re-runs it, or a new commit redeploys
+		return workflow.Turn{Kind: workflow.TurnFailed, What: tier + " deploy canceled (" + name + ")"}
 	}
 	switch c.Where {
 	case Promoting:

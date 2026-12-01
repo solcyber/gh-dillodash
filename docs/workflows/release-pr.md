@@ -106,8 +106,14 @@ the day after it is enrolled, or at once after the cache file is deleted.
   when nothing is following it, shows its deploy in the second chip: `approve: prod` (an environment you
   review waits), `waits: prod` (someone else's), `deploying`, `deployed`,
   `deploy failed`, `deploy canceled`, `stuck? 1h05m` (a run queued or
-  running longer than `deploy_stuck_secs`, 45 minutes by default), or `no
-  Actions runs`. The card lists every run.
+  running longer than `deploy_stuck_secs`, 45 minutes by default),
+  `no runner · 30m` (a job queued longer than `no_runner_after_secs`,
+  10 minutes by default, that no runner has picked up), or `no
+  Actions runs`. The card lists every run; a job no runner has picked up
+  says the runner it asks for (`no runner has picked it up in 30m · wants
+  self-hosted, acme-gpu (group gpu-pool)`). To tell, dillodash reads the
+  jobs of a run that has not changed for `no_runner_after_secs`: one
+  request per such run per read, free when nothing changed.
 - **The summary row** counts `N releases need approval`, `N deploys wait
   on you (D)` and `N deploys stuck or failed`.
 
@@ -245,16 +251,26 @@ Without the window workflow, an approving review is just an approval, and
 ## A manual release night
 
 Everything an approver does on a night of manual releases happens in
-dillodash, with no GitHub page and no CLI. `gh dillodash --demo-night`
-replays one offline; these shots are its steps.
+dillodash, with no GitHub page and no CLI. With `set_approve` and
+`server_lane` (below), it is one `A`, one reason and then watching.
+`gh dillodash --demo-night` replays one offline; these shots are its
+steps.
 
 ![A release night after the freeze: the approved release the window bumped says A: release NOW, the migration holds its slot nine minutes into the window](../shots/night-1-bumped.png)
 
 - **`A` on a release row** in the list is the detail's `A`: no need to
   open it first. A release the freeze bumped keeps its approval, so `A`
-  offers release NOW alone.
+  offers NOW, not a second review.
 
-![A on the bumped release: the approval stands, so release NOW is the one choice](../shots/night-2-now.png)
+![A on the bumped release: both releases are ready and approved, so the whole set leads, released NOW in lane order with one reason](../shots/night-2-set.png)
+
+- **The whole set leads.** When two or more releases are ready, `A` on
+  any of them offers `release the whole set NOW (N), in lane order`
+  first. One reason covers them all, and the confirm lists each release
+  with its head, the approvals that already stand and the releases left
+  out (and why).
+
+![One reason, one confirm: the command goes on each release in lane order, and the list says whose approval already stands](../shots/night-3-confirm.png)
 
 - **Identity before posting.** With `[github] approvers_team =
   "org/team"`, dillodash checks that the login it posts as is an active
@@ -267,38 +283,42 @@ replays one offline; these shots are its steps.
   post as the wrong account). When the token cannot read the team (a
   fine-grained token without the organization's Members read), dillodash
   warns and posts; `config check` says which.
-- **The lane.** `lane_order` lists the release repos in the order a
-  manual night releases them. When a release in the lane lands, its
-  message names the next approved release in the lane (`next in lane:
-  <repo>#<n> — A on its row: release NOW`), or says to wait while its own
-  deploys are still running. NOW on a release while another in the lane
-  is still on its way asks first. A release whose manifest item carries
-  its own `lane` and `lane_order` (its place among tonight's scheduled
-  items in that lane) follows the manifest instead of the config.
+- **A slot on the manifest.** When a release that was sent NOW still holds
+  a slot on tonight's manifest (the scheduler's `scheduled` flag, not yet
+  run), the same flow asks whether to post `/window-cancel rel:<repo>#<n>`
+  there, so the window does not reach a release that is merged already.
+  For a set it is one question for every slot. On an event-driven lane
+  the item holds a place in the lane, not a slot, and the question says
+  so with its estimate (`a place in the lane (est. 23:12)`).
 
-![The release lands; the status line names the next release in the lane](../shots/night-3-released.png)
+![Posted: the portal is on its way, the migration is queued in the release lane behind it, and its manifest slot is canceled in the same flow](../shots/night-4-lane.png)
 
-- **A slot on the manifest.** release NOW on a release that holds a slot
-  on a manifest (the scheduler's `scheduled` flag, not yet run) asks, in
-  the same flow, whether to post `/window-cancel rel:<repo>#<n>` there, so
-  the window does not reach a release that is merged already. On an
-  event-driven lane the item holds a place in the lane, not a slot, and
-  the question says so with its estimate (`a place in the lane (est.
-  23:12)`).
-
-![release NOW on the migration that holds a slot: the same flow offers the window-cancel of its item](../shots/night-4-cancel.png)
-
+- **The lane runs it.** The manifest repo releases the set one at a
+  time, in lane order: the next release reads `queued in lane` until its
+  turn, and nothing is yours until a deploy waits on you. A release ahead
+  that does not verify holds the rest (`held · A`, on your turn).
 - **Environments.** A release whose deploy waits on an environment ends
   as `deploy waiting · D`, and its message names the environment. `D` on
   its row approves it; a second one is offered the same way. One that
   automation approves reads `automatic` and asks nothing of you.
 - **The countdown.** A release in flight counts down on its row
   (`deploying · 23m left`, then `over by 4m`) from its manifest item's
-  estimate (`T_s`), or from `apply_budget_mins` when it has none.
+  estimate (`T_s`), or from `apply_budget_mins` when it has none. A
+  release queued in the lane has not started, so it has no countdown;
+  its countdown and its timeout count from when the lane takes it.
 
-![The migration merged and waits on prod, the one environment people approve: D on its row](../shots/night-5-prod.png)
+![Watching: the portal released, the lane ran the migration, which waits on prod, the one environment people approve: D](../shots/night-5-prod.png)
 
-![prod approved: both releases out, with no keystroke outside dillodash](../shots/night-6-done.png)
+![prod approved: both releases out, with one A, one reason and one D](../shots/night-6-done.png)
+
+- **Without `server_lane`** the set's NOW is not offered (the commands
+  would all start at once), and a night is one `A` per release.
+  `lane_order` then lists the release repos in the order they go out:
+  when a release lands, its message names the next approved release in
+  the lane (`next in lane: <repo>#<n> — A on its row: release NOW`), and
+  NOW on a release while another in the lane is still on its way asks
+  first. A release whose manifest item carries its own `lane` and
+  `lane_order` follows the manifest instead of the config.
 
 ## The whole release in one approval
 

@@ -54,8 +54,8 @@ const (
 	PhaseUnverifiable = "unverifiable"
 	PhaseNotRun       = "not run"
 	PhaseRolled       = "rolled"
-	PhaseBumped       = "bumped" // the freeze left it out of tonight (the manifest flag); its approval stands
-	PhaseCancelled    = "cancelled"
+	PhaseBumped       = "bumped"   // the freeze left it out of tonight (the manifest flag); its approval stands
+	PhaseCanceled     = "canceled" // the run, or the manifest item, was canceled: nothing merged
 	PhaseLost         = "lost track"
 	PhaseHeld         = "held" // server_lane: a release ahead of it in the lane did not verify; its approval stands, A releases it again
 )
@@ -67,7 +67,7 @@ var runPhases = []string{PhaseSetup, PhaseValidating, PhaseMerging, PhaseApprovi
 // terminalPhases end the tracking.
 var terminalPhases = map[string]bool{
 	PhaseReleased: true, PhasePending: true, PhaseFailed: true, PhaseRefused: true, PhaseUnverifiable: true,
-	PhaseNotRun: true, PhaseRolled: true, PhaseBumped: true, PhaseCancelled: true, PhaseLost: true,
+	PhaseNotRun: true, PhaseRolled: true, PhaseBumped: true, PhaseCanceled: true, PhaseLost: true,
 	PhaseHeld: true,
 }
 
@@ -208,12 +208,19 @@ type track struct {
 	cur        Progress
 	shownPhase string // the phase the row last drew: a change starts its effects
 	sawLive    bool   // in flight at some point this session: its outcome is news
+	// laneLeft is when a release that waited in the release lane (queued
+	// in lane) left it: its run started then, so its countdown and its
+	// timeout count from there, not from the command
+	laneLeft time.Time
 }
 
 // set swaps in a fresh derive. A release seen in flight this session
 // earns an announcement when it ends; one already finished when the
 // tracker first saw it does not.
 func (t *track) set(p Progress) {
+	if t.cur.Phase == PhaseLaneQueued && p.Phase != PhaseLaneQueued && !p.Started.IsZero() {
+		t.laneLeft = p.Started
+	}
 	t.cur = p
 	if p.Phase != "" && !p.Terminal {
 		t.sawLive = true
@@ -812,7 +819,7 @@ func (w *Workflow) announce(app workflow.App, pr *model.PR) {
 		app.Fail(msg)
 	case PhaseLost:
 		app.Notice(fmt.Sprintf("lost track of %s's release after %s — check the manifest repo's Actions", wh, deploys.FmtSecs(w.progressTimeout())))
-	default: // rolled, not run, cancelled
+	default: // rolled, not run, canceled
 		msg := fmt.Sprintf("%s release %s", wh, p.Phase)
 		if p.Detail != "" {
 			msg += " — " + p.Detail
@@ -1010,9 +1017,17 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 	if out != nil && cmdAt.After(out.at) {
 		out = nil
 	}
-	// when the release was sent on its way
+	// when the release was sent on its way: for one that waited in the
+	// release lane, when it left the lane (the derive that sees it leave
+	// starts it now)
 	if !cmdAt.IsZero() {
 		p.Started = cmdAt
+		switch {
+		case t.laneLeft.After(cmdAt):
+			p.Started = t.laneLeft
+		case t.cur.Phase == PhaseLaneQueued:
+			p.Started = now
+		}
 	}
 	if ignored != nil && (out == nil || ignored.CreatedAt.After(out.at)) && !cmdAt.After(ignored.CreatedAt) {
 		who := ignored.Author.Login
@@ -1239,7 +1254,7 @@ func (w *Workflow) fromRun(p *Progress, run *model.WorkflowRun, job *model.Workf
 		case "success":
 			p.Phase, p.Outcome = PhaseReleased, "verified"
 		case "cancelled":
-			p.Phase = PhaseCancelled
+			p.Phase = PhaseCanceled
 		default:
 			p.Phase = PhaseFailed
 			if s := failedStep(p.Steps); s != nil {
@@ -1313,7 +1328,7 @@ func (w *Workflow) fromItem(p *Progress, it *workflow.ManifestItem, now time.Tim
 	case strings.HasPrefix(ls, "refused"):
 		p.Phase, p.Terminal = PhaseRefused, true
 	case strings.HasPrefix(ls, "cancelled"):
-		p.Phase, p.Terminal = PhaseCancelled, true
+		p.Phase, p.Terminal = PhaseCanceled, true
 	case strings.HasPrefix(ls, "rolled"):
 		p.Phase, p.Terminal = PhaseRolled, true
 	case strings.HasPrefix(ls, "unfinished"):
@@ -1331,7 +1346,7 @@ func (w *Workflow) fromItem(p *Progress, it *workflow.ManifestItem, now time.Tim
 		}
 		p.Since = sent
 	case strings.HasPrefix(ls, "run cancelled"):
-		p.Phase, p.Terminal = PhaseCancelled, true
+		p.Phase, p.Terminal = PhaseCanceled, true
 	case strings.HasPrefix(ls, "run "):
 		p.Phase, p.Terminal = PhaseFailed, true // "run <conclusion> — …"
 	case strings.HasPrefix(ls, "waiting"):
@@ -1476,7 +1491,7 @@ func (w *Workflow) progressChipText(p Progress, el string) string {
 		return markErr() + "release FAILED"
 	case PhaseRefused:
 		return markErr() + "release refused"
-	case PhaseCancelled:
+	case PhaseCanceled:
 		return "release canceled"
 	case PhaseRolled:
 		if p.Detail == RecutDetail {
@@ -1523,7 +1538,7 @@ func progressStyle(p Progress) string {
 		return "chip.fail"
 	case PhaseRolled:
 		return "chip.rolled"
-	case PhaseNotRun, PhaseCancelled, PhaseLost:
+	case PhaseNotRun, PhaseCanceled, PhaseLost:
 		return "chip.state"
 	case PhaseScheduled, PhaseWaitingSlot:
 		return "chip.sched"

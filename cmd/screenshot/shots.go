@@ -23,11 +23,12 @@ type shot struct {
 
 // The fixture's list, top to bottom: "your turn" first (the cursor
 // starts on its head): infra 7101 and 7103 (deploys on you), the release
-// web-portal#91 and the review infra#41; then every row in its own section: infra#44 (draft),
+// web-portal#91, the review infra#41 and the stale release environment;
+// then every row in its own section: infra#44 (draft),
 // web-portal#92, infra#41 (plan digests), infra#42, the waiting runs
 // web-portal 7102 (waits on the dba team), infra 7101 and infra 7103, the
 // releases web-portal#91 and #90 (in flight), the stage line, the
-// promote changes, the window night with its manifest infra#20 and the
+// promote changes, the followed environments beta and release, the window night with its manifest infra#20 and the
 // queued infra#43, then the issues web-portal#19, infra#17,
 // infra#18. Expect pins each script to what it means to show, so a new
 // row in the fixture fails the test instead of the picture.
@@ -35,9 +36,9 @@ var shots = []shot{
 	{Name: "list", Expect: []string{"your turn", "approve prod"}},
 	{Name: "list-narrow", Cols: 80},
 	{Name: "narrow-50x12", Cols: 50, Rows: 12},
-	{Name: "pr-detail", Steps: []string{"j", "j", "j", "j", "j", "enter"}, Expect: []string{"web-portal#92", "description"}},
-	{Name: "pr-files", Steps: []string{"j", "j", "j", "j", "j", "enter", "f"}},
-	{Name: "pr-diff", Steps: []string{"j", "j", "j", "j", "j", "enter", "f", "enter"}},
+	{Name: "pr-detail", Steps: []string{"j", "j", "j", "j", "j", "j", "enter"}, Expect: []string{"web-portal#92", "description"}},
+	{Name: "pr-files", Steps: []string{"j", "j", "j", "j", "j", "j", "enter", "f"}},
+	{Name: "pr-diff", Steps: []string{"j", "j", "j", "j", "j", "j", "enter", "f", "enter"}},
 	{Name: "issue-detail", Steps: []string{"G", "enter"}, Expect: []string{"infra#18"}},
 	{Name: "help", Steps: []string{"?"}},
 	{Name: "filter", Steps: []string{"/", "infra"}},
@@ -46,15 +47,16 @@ var shots = []shot{
 	{Name: "terraform-approve-menu", Steps: []string{"j", "j", "j", "enter", "A"}, Expect: []string{"for which plan"}},
 	{Name: "approve-menu", Steps: []string{"j", "j", "enter", "A"}, Expect: []string{"web-portal#91", "release NOW"}},
 	{Name: "release-now-prompt", Steps: []string{"j", "j", "enter", "A", "2", "the referral fix is holding up signups"}, Expect: []string{"web-portal#91", "/release-now"}},
-	{Name: "release-rail", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"}, Expect: []string{"deploying 2/3"}},
-	{Name: "release-card", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "enter"}, Expect: []string{"web-portal#90", "T+"}},
-	{Name: "release-launch", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"},
+	{Name: "release-rail", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"}, Expect: []string{"deploying 2/3"}},
+	{Name: "release-card", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "enter"}, Expect: []string{"web-portal#90", "T+"}},
+	{Name: "release-launch", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"},
 		Opts: ui.SnapshotOptions{Motion: true, Clock: 100, Fx: []ui.FxStart{{Name: "launch", Secs: fx.LaunchSecs, Elapsed: 3.1}}}},
-	{Name: "release-launch-burst", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"},
+	{Name: "release-launch-burst", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"},
 		Opts: ui.SnapshotOptions{Motion: true, Clock: 100, Fx: []ui.FxStart{{Name: "launch", Secs: fx.LaunchSecs, Elapsed: 2.05}}}},
-	{Name: "waiting-runs", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j"}, Expect: []string{"deploys waiting", "approve: prod"}},
-	{Name: "promote", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"}, Expect: []string{"promote", "stage · go", "→ stage #912 · ready"}},
-	{Name: "promote-tag", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "P"}, Expect: []string{"#907 on stage", "go/907", "P only flips it"}},
+	{Name: "waiting-runs", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j"}, Expect: []string{"deploys waiting", "approve: prod"}},
+	{Name: "promote", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j"}, Expect: []string{"promote", "stage · go", "→ stage #912 · ready"}},
+	{Name: "promote-tag", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "P"}, Expect: []string{"#907 on stage", "go/907", "P only flips it"}},
+	{Name: "deployments", Steps: []string{"G", "k", "k", "k", "k", "k"}, Expect: []string{"deployments", "stale · 3d", "waiting for store review"}},
 	{Name: "waiting-runs-approve", Steps: []string{"D"}, Expect: []string{"approve 1 deployment of infra deploy #412"}},
 	{Name: "window-card", Steps: []string{"G", "k", "k", "k", "enter"}, Expect: []string{"infra#43", "staging/15-canary"}},
 	{Name: "fortress", Steps: []string{"d"}, Expect: []string{"Manhattan"}},
@@ -64,12 +66,13 @@ var shots = []shot{
 	{Name: "amos", Steps: []string{"/", "nothing-here"}, Opts: ui.SnapshotOptions{Motion: true, Clock: 100, Advance: 2.0}},
 	// a manual release night (--demo-night), each shot one step further:
 	// the first refresh after the splash brings the manifest in (r), the
-	// bumped release is the last row (G)
-	{Name: "night-1-bumped", Night: true, Steps: nightSteps(1), Expect: []string{"#212", "bumped — A: release NOW", "scheduled 16:09"}},
-	{Name: "night-2-now", Night: true, Steps: nightSteps(2), Expect: []string{"already approved by you", "release NOW (/release-now)"}},
-	{Name: "night-3-released", Night: true, Steps: nightSteps(3), Expect: []string{"web-portal#212 released", "next in lane: db-migrations#64"}},
-	{Name: "night-4-cancel", Night: true, Steps: nightSteps(4), Expect: []string{"16:09 slot on manifest #20", "/window-cancel rel:db-migrations#64"}},
-	{Name: "night-5-prod", Night: true, Steps: nightSteps(5), Expect: []string{"deploy waiting · D", "prod (migrate, run 801)"}},
+	// bumped release is the last row (G); one A releases the set, then
+	// the lane runs it while you watch
+	{Name: "night-1-bumped", Night: true, Steps: nightSteps(1), Expect: []string{"#212", "bumped — A: release NOW", "scheduled 22:09"}},
+	{Name: "night-2-set", Night: true, Steps: nightSteps(2), Expect: []string{"the whole release can go together", "release the whole set NOW (2)"}},
+	{Name: "night-3-confirm", Night: true, Steps: nightSteps(3), Expect: []string{"post that on 2 releases as alice, in lane order", "2. db-migrations#64"}},
+	{Name: "night-4-lane", Night: true, Steps: nightSteps(4), Expect: []string{"queued in lane", "posted 1 cancel(s) on the manifest"}},
+	{Name: "night-5-prod", Night: true, Steps: nightSteps(5), Expect: []string{"deploy waiting · D", "released", "approve prod"}},
 	{Name: "night-6-done", Night: true, Steps: nightSteps(6), Expect: []string{"approved 1 deployment of db-migrations#64 (prod)"}},
 	// the room: the window is open, so the dashboard is the view out of
 	// it; w steps out of the room to the plain dashboard
@@ -87,7 +90,7 @@ var shots = []shot{
 	{Name: "icons-unicode", Icons: "unicode"},
 	{Name: "icons-ascii", Icons: "ascii"},
 	// the color depths below truecolor
-	{Name: "tier-16-night", Night: true, Steps: nightSteps(3), Tier: "16"},
+	{Name: "tier-16-night", Night: true, Steps: nightSteps(4), Tier: "16"},
 	{Name: "tier-mono-list", Tier: "mono"},
 }
 
@@ -121,15 +124,15 @@ func (s shot) glyphSet() string {
 }
 
 // nightSteps are the keys of the release night up to step n of six: no
-// key outside dillodash, nothing typed but the two reasons.
+// key outside dillodash, nothing typed but the one reason.
 func nightSteps(n int) []string {
 	steps := [][]string{
 		{"G"}, // the bumped release, approved: tonight's slots show from the first refresh
-		{"A"}, // release NOW only: the approval stands
-		{"enter", "bumped from the window for time; the fix is waiting", "enter", "y", "r"}, // posted; released, next in lane
-		{"G", "A", "enter", "next in the lane after the portal release", "enter", "y"},      // NOW on the migration; its slot
-		{"y", "D"}, // the slot canceled; the migration waits on prod, the one environment people approve
-		{"y"},      // prod approved: released
+		{"A"}, // the whole set leads: both releases are ready and approved
+		{"enter", "bumped from the window for time; both are ready", "enter"}, // one reason; the confirm lists the set
+		{"y", "y"},      // posted on both in lane order; the migration's slot canceled in the same flow
+		{"r", "r", "r"}, // watch: the portal releases, the lane runs the migration, which waits on prod
+		{"n", "D", "y"}, // prod approved: both released
 	}
 	var out []string
 	for _, s := range steps[:n] {

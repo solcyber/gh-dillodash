@@ -71,6 +71,8 @@ func webURL(host string, repo model.Repo, kind, ref string) string {
 		return base + "/commit/" + escapeRef(ref)
 	case "actions":
 		return base + "/actions/runs/" + escapeRef(ref)
+	case "deployments":
+		return base + "/deployments/" + url.PathEscape(ref)
 	}
 	return base
 }
@@ -98,6 +100,12 @@ func IssueURL(host string, repo model.Repo, number int) string {
 // RunURL is the browser URL of an Actions run.
 func RunURL(host string, repo model.Repo, id int64) string {
 	return webURL(host, repo, "actions", fmt.Sprint(id))
+}
+
+// DeploymentsURL is the browser URL of an environment's deployment
+// history.
+func DeploymentsURL(host string, repo model.Repo, env string) string {
+	return webURL(host, repo, "deployments", env)
 }
 
 // CompareURL is the browser URL of base...head.

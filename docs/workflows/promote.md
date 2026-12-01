@@ -29,6 +29,7 @@ first_tier_reviews = "open"            # every open PR into dev joins the list
 | `tiers` | `["dev", "stage", "main"]` | The three branches in order: first, staging, production. Staging and production should match `release_pr`'s `staging_branch` and `production_branch` (a warning says when they don't). |
 | `first_tier_reviews` | `"requested"` | Which open PRs into the first tier the pull requests section lists for a repo in `requested_repos`. `"requested"` lists the PRs that ask for your review, that you reviewed, or that you opened, like any requested repo. `"open"` lists every open, non-draft PR into the first tier that a GitHub App (dependabot and the like) didn't open, whether or not a review was requested. An agent's account counts, even when `[bots]` lists it: its PRs are the ones that never ask for a review. A repo in `[reviews] repos` already lists every PR. |
 | `lookback_days` | `14` | How far back the merged PRs are read (1 to 90). A change merged into the first tier earlier than this and never promoted drops off the list. |
+| `no_runner_after_secs` | release_pr's, else `600` | A tier deploy run unchanged this long gets one jobs read; a job no runner has picked up reads `stage no runner · 30m`. `0` turns it off; floor 60. |
 | `go_tag_prefix`, `hold_tag_prefix` | `release_pr`'s, else `"go/"`, `"hold/"` | A staging unit's tags. |
 | `tag_by_hand` | `false` | `true` lets `P` tag an untagged staging unit `go` or `hold`, for repos where no automation tags the units once their staging deploy succeeds. Off, `P` only flips a unit's tag. |
 | `branch_prefix` | `"promote/"` | A promotion branch is `<prefix><number>-<staging tier>`, for example `promote/206-stage`. |
@@ -61,18 +62,26 @@ change, the changes furthest along first:
     GitHub's merge state: `ready`, `checks`, `behind`, `conflicts` or
     `draft`.
   - `stage · awaiting deploy` or `stage · awaiting tag` (neutral: the
-    automation tags it), `stage · deploy failed`, `stage · hold`, `stage
+    automation tags it), `stage · deploy failed`, `stage · deploy
+    canceled`, `stage · hold`, `stage
     · go` (green), or `stage · go · after #905`. The last means a unit
     ahead of it isn't go, so the release cut stops there. With
     `tag_by_hand = true` an untagged unit is `stage · untagged` (gold).
 - **The deploy chip.** The newest run of each workflow on the tier's
   commit, summed up: `dev ✓`, `stage deploying`, `stage waits · D`
-  (gold), `stage ✗ <workflow>`, `stage canceled <workflow>` (neutral:
-  nothing ran), or nothing when no run is on the commit (a repo deployed
+  (gold), `stage no runner · 30m` (a job queued past promote's
+  `no_runner_after_secs`, release_pr's by default, that no runner has
+  picked up; the turn names the runner labels it asks for), `stage ✗
+  <workflow>`, `stage canceled <workflow>` (the deploy was canceled and
+  nothing redeploys it by itself: re-run it, or push a new commit), or
+  nothing when no run is on the commit (a repo deployed
   by something other than Actions). Only the branch's own runs count: a
   pull request's runs (a release PR from staging has the same head
-  commit) and GitHub's dynamic runs are left out. A canceled run gives
-  way to an older run of the same workflow that finished otherwise.
+  commit) and GitHub's dynamic runs are left out, except Pages, which is
+  a deploy. A canceled or skipped run gives way to an older run of the
+  same workflow that did something (a deploy on `workflow_run` skips
+  every job for a PR's CI, and that must not read as the tier's deploy
+  passing).
 - **The header** counts `N to promote`, gold with `, M deploy waits (D)`.
 - Enter opens the first-tier PR, or the promotion PR while it is open. `o`
   and `y` open or copy its URL. `/` matches the repo, the number, the

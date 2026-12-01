@@ -23,6 +23,10 @@ type PromoteConfig struct {
 	FirstTierReviews string
 	// LookbackDays bounds the merged PRs the view reads.
 	LookbackDays int
+	// NoRunnerAfterSecs is how long a tier deploy's job may sit queued
+	// with no runner before the chip says so (one jobs read per quiet
+	// run); release_pr's when that is on; 0 turns it off.
+	NoRunnerAfterSecs int
 	// GoTagPrefix and HoldTagPrefix name a staging unit's tag ("go/612");
 	// release_pr's when it is on.
 	GoTagPrefix, HoldTagPrefix string
@@ -85,13 +89,14 @@ func containsRepo(list []model.Repo, r model.Repo) bool {
 // nil (= the [reviews] repos).
 func DefaultPromote() *PromoteConfig {
 	return &PromoteConfig{
-		Tiers:            []string{"dev", "stage", "main"},
-		FirstTierReviews: "requested",
-		LookbackDays:     14,
-		GoTagPrefix:      "go/",
-		HoldTagPrefix:    "hold/",
-		BranchPrefix:     "promote/",
-		ApprovalComment:  "dillodash: approved {workflow} run {run} in {repo}",
+		Tiers:             []string{"dev", "stage", "main"},
+		FirstTierReviews:  "requested",
+		LookbackDays:      14,
+		NoRunnerAfterSecs: 600,
+		GoTagPrefix:       "go/",
+		HoldTagPrefix:     "hold/",
+		BranchPrefix:      "promote/",
+		ApprovalComment:   "dillodash: approved {workflow} run {run} in {repo}",
 	}
 }
 
@@ -100,6 +105,7 @@ func (p *parser) parsePromote(wt *table, cfg *Config) {
 	w := DefaultPromote()
 	if rp := cfg.ReleasePR; rp != nil {
 		w.GoTagPrefix, w.HoldTagPrefix = rp.GoTagPrefix, rp.HoldTagPrefix
+		w.NoRunnerAfterSecs = rp.NoRunnerAfterSecs
 	}
 	repos, _ := t.repos("repos")
 	w.Repos = repos
@@ -123,6 +129,11 @@ func (p *parser) parsePromote(wt *table, cfg *Config) {
 	}
 	w.FirstTierReviews = t.choice("first_tier_reviews", w.FirstTierReviews, FirstTierChoices)
 	w.LookbackDays = t.int("lookback_days", w.LookbackDays)
+	w.NoRunnerAfterSecs = t.int("no_runner_after_secs", w.NoRunnerAfterSecs)
+	if w.NoRunnerAfterSecs > 0 && w.NoRunnerAfterSecs < MinNoRunnerAfterSecs {
+		t.warnf("no_runner_after_secs", "%d is below the floor of %d, using %d", w.NoRunnerAfterSecs, MinNoRunnerAfterSecs, MinNoRunnerAfterSecs)
+		w.NoRunnerAfterSecs = MinNoRunnerAfterSecs
+	}
 	if w.LookbackDays < 1 || w.LookbackDays > 90 {
 		t.errf("lookback_days", "must be 1 to 90, got %d", w.LookbackDays)
 		w.LookbackDays = 14

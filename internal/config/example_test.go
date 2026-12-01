@@ -29,7 +29,7 @@ func TestExampleParsesClean(t *testing.T) {
 	if len(c.Reviews.Repos) != 1 || c.Reviews.Repos[0].String() != "acme/infra" {
 		t.Errorf("example repos = %v", c.Reviews.Repos)
 	}
-	if c.TerraformApprove != nil || c.MaintenanceWindow != nil || c.ReleasePR != nil || c.WaitingRuns != nil {
+	if c.TerraformApprove != nil || c.MaintenanceWindow != nil || c.ReleasePR != nil || c.WaitingRuns != nil || c.Deployments != nil {
 		t.Error("example workflows should be off")
 	}
 }
@@ -55,8 +55,9 @@ func TestExampleCoversEveryKey(t *testing.T) {
 		"hotfix_prefix", "go_tag_prefix", "hold_tag_prefix", "list_other_prs", "release_now_command",
 		"release_now_min_reason", "release_now_dispatch", "release_now_dispatch_event", "apply_workflow", "apply_run_match",
 		"progress_poll_secs", "progress_timeout_secs", "approval_queues_for_window", "merge_method", "merged_keep_secs",
-		"deploy_stuck_secs", "deploy_auto_grace_secs", "lease_label", "deploy_refresh_secs", "deploy_approval_comment", "lane_order", "apply_budget_mins", "approval_comment",
+		"deploy_stuck_secs", "no_runner_after_secs", "deploy_auto_grace_secs", "lease_label", "deploy_refresh_secs", "deploy_approval_comment", "lane_order", "apply_budget_mins", "approval_comment",
 		"methods", "reserved_from", "reserved_to", "reserved_stacks", "merge_applies", "name", "login", "section",
+		"every_secs", "stale_after_hours", "repo", "environments",
 	}
 	for _, k := range want {
 		if !seen[k] {
@@ -129,6 +130,11 @@ func TestExampleCoversEveryKey(t *testing.T) {
 	pm.Repos = c.Reviews.Repos
 	if !reflect.DeepEqual(c.Promote, pm) {
 		t.Errorf("promote defaults differ:\n got %+v\nwant %+v", c.Promote, pm)
+	}
+	dp := DefaultDeployments()
+	dp.Follow = c.Deployments.Follow // the example's entry
+	if !reflect.DeepEqual(c.Deployments, dp) || len(dp.Follow) != 1 || dp.Follow[0].Repo.String() != "acme/infra" {
+		t.Errorf("deployments defaults differ:\n got %+v\nwant %+v", c.Deployments, dp)
 	}
 	if !strings.HasSuffix(rp.Cache, "release-repos-acme.json") {
 		t.Errorf("cache = %q", rp.Cache)

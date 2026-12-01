@@ -89,6 +89,12 @@ type Client struct {
 	RepoFail map[model.Repo]error
 	// Pending are PendingDeployments' answers per run id.
 	Pending map[int64][]model.PendingDeployment
+	// Deploys are Deployments' answers keyed "owner/name@env" (served
+	// newest first, one at most), DeployStatuses DeploymentStatuses' per
+	// deployment id (one at most); DeployFail makes one repo's reads fail.
+	Deploys        map[string][]model.Deployment
+	DeployStatuses map[int64][]model.DeploymentStatus
+	DeployFail     map[model.Repo]error
 	// FileRuns are WorkflowFileRuns' answers keyed "owner/name:file"; the
 	// fake filters them by event and by created at or after since.
 	FileRuns map[string][]model.WorkflowRun
@@ -149,7 +155,8 @@ type Client struct {
 	// Fail makes the named op return the error: whoami, team_member, list, pr_detail,
 	// issue_detail, users, comments, labelled, approve, request_changes,
 	// dismiss_review, comment, dispatch, dispatch_workflow, merge,
-	// waiting_runs, repo_waiting_runs, pending, approve_deployments,
+	// waiting_runs, repo_waiting_runs, pending, deployments,
+	// deployment_statuses, approve_deployments,
 	// reject_deployments, rerun, rerun_failed, cancel_run, job_logs,
 	// workflow_runs, file_runs, jobs, files, diff, compare, tags,
 	// org_repos, rulesets, fortress, releases, repo_labels, add_labels,
@@ -829,6 +836,40 @@ func (f *Client) RunJobs(ctx context.Context, repo model.Repo, runID int64) ([]m
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]model.WorkflowJob(nil), f.Jobs[runID]...), nil
+}
+
+// Deployments is the first of Deploys["owner/name@env"].
+func (f *Client) Deployments(ctx context.Context, repo model.Repo, env string) ([]model.Deployment, error) {
+	if err := f.fail("deployments"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.DeployFail[repo]; err != nil {
+		return nil, err
+	}
+	list := f.Deploys[repo.String()+"@"+env]
+	if len(list) > 1 {
+		list = list[:1]
+	}
+	return append([]model.Deployment(nil), list...), nil
+}
+
+// DeploymentStatuses is the first of DeployStatuses[id].
+func (f *Client) DeploymentStatuses(ctx context.Context, repo model.Repo, id int64) ([]model.DeploymentStatus, error) {
+	if err := f.fail("deployment_statuses"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.DeployFail[repo]; err != nil {
+		return nil, err
+	}
+	list := f.DeployStatuses[id]
+	if len(list) > 1 {
+		list = list[:1]
+	}
+	return append([]model.DeploymentStatus(nil), list...), nil
 }
 
 // PendingDeployments is Pending[runID].

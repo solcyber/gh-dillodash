@@ -367,6 +367,7 @@ func New(ctx *workflow.Context) *Workflow {
 	}
 	w.nowRE = ReleaseNowRE(cfg.ReleaseNowCommand, cfg.ReleaseNowMinReason)
 	w.deploy.StuckAfter = time.Duration(cfg.DeployStuckSecs) * time.Second
+	w.deploy.NoRunnerAfter = time.Duration(cfg.NoRunnerAfterSecs) * time.Second
 	w.deploy.IsBot = ctx.Config.Bots.IsBot
 	w.deploy.AutoGrace = deploys.GraceOf(cfg.DeployAutoGraceSecs)
 	return w

@@ -170,7 +170,7 @@ func phaseStates(p Progress) []string {
 			return out // it never ran (refused, rolled, bumped, not run)
 		}
 		at := "failed"
-		if p.Phase == PhaseCancelled || p.Phase == PhaseNotRun || p.Phase == PhaseLost {
+		if p.Phase == PhaseCanceled || p.Phase == PhaseNotRun || p.Phase == PhaseLost {
 			at = "stopped"
 		}
 		fill(i, at)
@@ -391,7 +391,7 @@ func (w *Workflow) budgetLeft(p Progress, now time.Time, measure bool) string {
 		return ""
 	}
 	switch p.Phase {
-	case "", PhaseScheduled, PhaseWaitingSlot:
+	case "", PhaseScheduled, PhaseWaitingSlot, PhaseLaneQueued: // not started: the lane runs it later
 		return ""
 	}
 	if measure {

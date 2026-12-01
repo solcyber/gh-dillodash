@@ -456,7 +456,7 @@ func (m *Model) turnHintSegs(row workflow.Row) []text.Seg {
 			key("X", "re-runs")
 		}
 	case workflow.TurnDone:
-		lead(glyphs.G("pass"), "hint")
+		lead(glyphs.G(t.DoneGlyph()), "hint")
 		if t.What != "" {
 			segs = append(segs, text.S(" — "+t.What, "hint"))
 		}
