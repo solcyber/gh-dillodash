@@ -102,10 +102,10 @@ func TestAPullRequestRunDoesNotShadowThePushRun(t *testing.T) {
 	}
 }
 
-// TestACanceledRunIsSupersededOrNeutral: a canceled run gives way to an
-// older run of the same workflow that completed; alone, it reads canceled,
-// not failed.
-func TestACanceledRunIsSupersededOrNeutral(t *testing.T) {
+// TestACanceledRunIsSupersededOrSurfaced: a canceled run gives way to an
+// older run of the same workflow that completed; alone, it reads
+// canceled (not failed) and is surfaced: nothing is coming by itself.
+func TestACanceledRunIsSupersededOrSurfaced(t *testing.T) {
 	_, app := onStageWithRuns(t, ci(9, "push", "completed", "cancelled"), ci(8, "push", "completed", "success"))
 	if runs := state(app).Changes()[0].Runs; len(runs) != 1 || runs[0].ID != 8 {
 		t.Fatalf("runs %+v, want the passing run", runs)
@@ -117,12 +117,34 @@ func TestACanceledRunIsSupersededOrNeutral(t *testing.T) {
 	if s := stageChip(t, w, app); !strings.Contains(s, "stage canceled ci") {
 		t.Errorf("chip %q", s)
 	}
-	where, _ := w.whereChip(state(app).Changes()[0])
-	if strings.Contains(where, "failed") {
-		t.Errorf("where chip %q says failed", where)
+	if where, _ := w.whereChip(state(app).Changes()[0]); !strings.Contains(where, "deploy canceled") {
+		t.Errorf("where chip %q", where)
 	}
-	if tn := w.turn(app, state(app).Changes()[0]); tn.Kind == workflow.TurnFailed {
-		t.Errorf("turn %+v: a canceled run is not a failure", tn)
+	if tn := w.turn(app, state(app).Changes()[0]); tn.Kind != workflow.TurnFailed || !strings.Contains(tn.What, "deploy canceled") {
+		t.Errorf("turn %+v: a lone canceled deploy is surfaced", tn)
+	}
+}
+
+// TestASkippedRunGivesWay: a deploy on workflow_run that a PR's CI set off
+// skips every job; it must not stand in for the push's deploy (failed or
+// waiting) as a pass.
+func TestASkippedRunGivesWay(t *testing.T) {
+	skipped := ci(9, "workflow_run", "completed", "skipped")
+	_, app := onStageWithRuns(t, skipped, ci(8, "workflow_run", "completed", "failure"))
+	if d, _ := deployOf(state(app).Changes()[0].Runs); d != DeployFailed {
+		t.Errorf("a newer skipped run hid the failed deploy: %v", d)
+	}
+}
+
+// TestPagesIsADeploy: GitHub's Pages run is dynamic, and still the tier's
+// deploy; other dynamic runs are not.
+func TestPagesIsADeploy(t *testing.T) {
+	pages := model.WorkflowRun{ID: 5, Name: "pages build and deployment", Path: "dynamic/pages/pages-build-deployment", Event: "dynamic", Status: "completed", Conclusion: "failure", HeadSHA: "s301"}
+	bot := model.WorkflowRun{ID: 6, Name: "Dependabot Updates", Path: "dynamic/dependabot/dependabot-updates", Event: "dynamic", Status: "completed", Conclusion: "failure", HeadSHA: "s301"}
+	_, app := onStageWithRuns(t, pages, bot)
+	runs := state(app).Changes()[0].Runs
+	if len(runs) != 1 || runs[0].ID != 5 {
+		t.Errorf("runs %+v, want Pages alone", runs)
 	}
 }
 
