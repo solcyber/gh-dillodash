@@ -223,7 +223,9 @@ it merges, and `A` submits the review it is waiting for.
 
 A digest is **not live** (shown dimmed with the reason, never offered) when
 a newer digest exists for the same stack, when a later notice covers the
-stack, when it predates the PR's current head commit, when its run is older
+stack, when a plan-set trailer says its plan was planned for another head
+than the PR's current one (the trailer's `head_sha`; without a trailer
+naming the plan, when the digest predates the head commit's date), when its run is older
 than the newest digest-bearing run on the PR, or when its run is not one of
 the plan workflow's runs for the current head. The detail view fetches the
 head's runs with one Actions call (`plan_workflow` names the workflow file);

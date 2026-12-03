@@ -137,10 +137,11 @@ func (ev event) fill(c *Candidate) {
 // stacks, digests are superseded by run recency: the plan workflow
 // re-plans every stack the PR still touches on every push, so a digest
 // from an older run than the newest digest anywhere on the PR means the
-// stack was dropped from the PR. A digest posted before the current head
-// commit is dead no matter what, and when the caller stored the head's
-// plan runs (HeadPlanRuns), a digest from any other run planned an older
-// head.
+// stack was dropped from the PR. A digest whose plan a plan-set trailer
+// says was planned for another head is dead; without such a trailer, a
+// digest posted before the current head commit's date is. When the caller
+// stored the head's plan runs (HeadPlanRuns), a digest from any other run
+// planned an older head.
 //
 // Hand-run digests (a Plan-id but no "### plan `stack`" header, answering
 // a "skipped by CI" notice) are attributed to their stack and exempt from
@@ -358,11 +359,19 @@ func extractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig, con
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Stack < out[j].Stack })
 	headOid := pr.HeadRefOid
+	// the head each plan was planned for, from the plan-set trailers (the
+	// plan bot posts one per run, single-stack PRs included): a sha, when
+	// known, decides; the head commit's date is only the fallback, since
+	// a commit made before a digest can be pushed after it
+	planned := plannedHeads(pr, digestBot(cfg))
 	for i := range out {
 		cand := &out[i]
+		plannedFor, shaKnown := planned[cand.PlanID]
+		shaKnown = shaKnown && headOid != "" && cand.PlanID != "" && !cand.Hand
 		if cand.State == StateLive && ((cand.RunID < latestRun && !cand.Hand) ||
 			(headKnown && cand.RunID != 0 && !cand.Hand && !headRuns[cand.RunID]) ||
-			(!headCommitted.IsZero() && cand.Created.Before(headCommitted)) ||
+			(shaKnown && plannedFor != headOid) ||
+			(!shaKnown && !headCommitted.IsZero() && cand.Created.Before(headCommitted)) ||
 			(cand.Ceremony && headOid != "" && cand.Head != "" && cand.Head != headOid)) {
 			cand.State = StateSuperseded
 		}
@@ -493,6 +502,41 @@ func ExtractPlanSet(pr *model.PR, bot string) *PlanSet {
 		best = ps
 	}
 	return best
+}
+
+// plannedHeads is {plan id: the head sha it was planned for} from every
+// plan-set trailer the plan bot (bot) posted, whatever its head; a newer
+// trailer wins. Member plans and the set id both map.
+func plannedHeads(pr *model.PR, bot string) map[string]string {
+	out := map[string]string{}
+	for _, c := range pr.Comments.Nodes {
+		if !fromBot(c, bot) {
+			continue
+		}
+		m := PlanSetMetaRE.FindStringSubmatch(c.Body)
+		if m == nil {
+			continue
+		}
+		var meta struct {
+			SetID   string `json:"set_id"`
+			HeadSHA string `json:"head_sha"`
+			Members []struct {
+				PlanID string `json:"plan_id"`
+			} `json:"members"`
+		}
+		if json.Unmarshal([]byte(m[1]), &meta) != nil || meta.HeadSHA == "" {
+			continue
+		}
+		if HexIDRE.MatchString(meta.SetID) {
+			out[meta.SetID] = meta.HeadSHA
+		}
+		for _, mb := range meta.Members {
+			if HexIDRE.MatchString(mb.PlanID) {
+				out[mb.PlanID] = meta.HeadSHA
+			}
+		}
+	}
+	return out
 }
 
 // ApproveRefusals is {plan id: refusal line} for plans whose latest

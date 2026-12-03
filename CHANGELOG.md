@@ -37,6 +37,24 @@
   instead of the gate line.
 ## Unreleased
 
+### Added
+
+- **`reverted_label`** (`[workflows.maintenance_window]`, unset by
+  default): the label the conductor puts on a release that failed
+  verification and was reverted at the runtime, read beside
+  `applied_label`, `failed_label` and `pending_label`.
+
+### Changed
+
+- **`A` says what the last outcome asks for, not always "re-posting
+  resumes it".** Only a transient outcome (a failed or skipped apply, an
+  incomplete plan-set, a failed ceremony, a rails check that could not
+  run) says re-posting the same `/approve` resumes it. A rails deny says
+  to merge the policy-input change on its own and re-plan. A stale or
+  auto-reverted plan, or a failed verification that paged a human, is
+  not posted again: the key bar reads `/approve: re-plan first` (or
+  `paged, re-run nothing`) and `A` says what to do instead.
+
 ### Fixed
 
 - **A plan the policy rails refused reads refused.** The apply
@@ -78,24 +96,11 @@
   `/release-now`; the lane's `Resumed` comment puts it back in the
   queue. A release waiting behind one whose deploy is pending reads
   `waiting behind … (deploy pending)`.
-
-### Added
-
-- **`reverted_label`** (`[workflows.maintenance_window]`, unset by
-  default): the label the conductor puts on a release that failed
-  verification and was reverted at the runtime, read beside
-  `applied_label`, `failed_label` and `pending_label`.
-
-### Changed
-
-- **`A` says what the last outcome asks for, not always "re-posting
-  resumes it".** Only a transient outcome (a failed or skipped apply, an
-  incomplete plan-set, a failed ceremony, a rails check that could not
-  run) says re-posting the same `/approve` resumes it. A rails deny says
-  to merge the policy-input change on its own and re-plan. A stale or
-  auto-reverted plan, or a failed verification that paged a human, is
-  not posted again: the key bar reads `/approve: re-plan first` (or
-  `paged, re-run nothing`) and `A` says what to do instead.
+- **A plan made for an older head no longer looks live in the list.**
+  In the list, a digest's staleness rested on the head commit's date, so
+  a commit made before the digest but pushed after it left the old plan
+  looking live. When the plan-set trailer (which records the head each
+  plan run planned) names the plan, its head sha now decides.
 
 ## [2.11.1] — 2026-12-01
 
