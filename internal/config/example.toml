@@ -103,6 +103,8 @@ enabled = false
 # outside_window_flag = "--outside-window"         # added when approving outside the window
 # outside_window_min_reason = 20                   # shortest acceptable out-of-window reason
 # ceremony_window = { timezone = "UTC", from = "16:00", to = "17:00" }   # all three or none
+# preflight_workflow = ""                          # Actions workflow file (such as "preflight.yml") that must pass on the head before the validator takes an approve: A waits for it ("" = no such gate)
+# refuse_conflicting = false                       # the validator refuses an approve on a PR that conflicts with its base: A says so instead of posting
 
 # ============================================================================
 # Workflow: maintenance window
@@ -184,6 +186,8 @@ enabled = false
 # lane_held_label = "release:held"          # the release lane's label on a release held because one ahead of it did not verify
 # blocked_line = ""                         # a regular expression: a release whose body has a matching line (a gate written as BLOCKED) is flagged before NOW and left out of a set
 # unblocked_line = ""                       # a regular expression: a body line that clears blocked_line (a waiver)
+# required_line = ""                        # a regular expression: a release whose body has no matching line (no gate line at all) reads blocked like blocked_line; an unblocked_line does not clear it; never on a hotfix; with several gate lines the last one is what blocked_line reads
+# required_line_repos = []                  # release repos ("owner/name") required_line applies to (default: every release repo)
 
 # ============================================================================
 # Workflow: waiting runs

@@ -86,8 +86,8 @@ func (w *Workflow) setExcludes(app workflow.App, cand *model.PR, me string) stri
 	if !app.Config().GitHub.WriteAllowed(cand.Repo) {
 		return "read-only here (allowed_repos)"
 	}
-	if line := w.blockedLine(cand); line != "" {
-		return "blocked: " + line
+	if what, _ := w.blockedWhy(cand); what != "" {
+		return "blocked: " + what
 	}
 	switch {
 	case cand.IsDraft:

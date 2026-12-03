@@ -711,6 +711,12 @@ func (p *parser) parseTerraformApprove(wt *table, cfg *Config) {
 	w.ConfirmDestroysFlag = t.nonEmpty("confirm_destroys_flag", w.ConfirmDestroysFlag)
 	w.OutsideWindowFlag = t.nonEmpty("outside_window_flag", w.OutsideWindowFlag)
 	w.OutsideWindowMinReason = t.atLeastOne("outside_window_min_reason", w.OutsideWindowMinReason)
+	w.PreflightWorkflow = strings.TrimSpace(t.str("preflight_workflow", w.PreflightWorkflow))
+	if strings.Contains(w.PreflightWorkflow, "/") {
+		t.errf("preflight_workflow", "a workflow file name such as \"preflight.yml\", not a path")
+		w.PreflightWorkflow = ""
+	}
+	w.RefuseConflicting = t.boolean("refuse_conflicting", w.RefuseConflicting)
 
 	if raw, ok := t.get("ceremony_window"); ok {
 		m, isTable := raw.(map[string]any)
@@ -954,7 +960,7 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.ServerLane = t.boolean("server_lane", w.ServerLane)
 	w.LaneQueuedLabel = t.nonEmpty("lane_queued_label", w.LaneQueuedLabel)
 	w.LaneHeldLabel = t.nonEmpty("lane_held_label", w.LaneHeldLabel)
-	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine} {
+	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine, "required_line": &w.RequiredLine} {
 		if s := strings.TrimSpace(t.str(key, "")); s != "" {
 			if re, err := regexp.Compile("(?m)" + s); err != nil {
 				t.errf(key, "not a regular expression: %s", err)
@@ -965,6 +971,12 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	}
 	if w.UnblockedLine != nil && w.BlockedLine == nil {
 		t.warnf("unblocked_line", "has no effect without blocked_line")
+	}
+	if repos, ok := t.repos("required_line_repos"); ok {
+		w.RequiredLineRepos = repos
+		if len(repos) > 0 && w.RequiredLine == nil {
+			t.warnf("required_line_repos", "has no effect without required_line")
+		}
 	}
 	for _, ph := range placeholderRE.FindAllString(w.DeployApprovalComment, -1) {
 		switch ph {

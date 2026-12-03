@@ -285,6 +285,13 @@ type TerraformApproveConfig struct {
 	OutsideWindowFlag      string
 	OutsideWindowMinReason int
 	CeremonyWindow         *CeremonyWindow // nil = no window restriction
+	// PreflightWorkflow is the Actions workflow file ("preflight.yml")
+	// whose run must succeed on the PR's head before the validator takes
+	// an approve; "" = no such gate.
+	PreflightWorkflow string
+	// RefuseConflicting: the validator refuses an approve on a PR that
+	// conflicts with its base, so A says so instead of posting.
+	RefuseConflicting bool
 }
 
 // MaintenanceWindowConfig is [workflows.maintenance_window].
@@ -475,6 +482,13 @@ type ReleasePRConfig struct {
 	// BLOCKED) and no line matching UnblockedLine (a waiver). nil = off.
 	BlockedLine   *regexp.Regexp
 	UnblockedLine *regexp.Regexp
+	// RequiredLine marks a release whose body has no matching line (no
+	// gate line at all) as one the release job will refuse. nil = off.
+	// It never applies to a hotfix (a head under HotfixPrefix), and with
+	// RequiredLineRepos set only to releases in those repos. With several
+	// gate lines, the last one is the verdict BlockedLine reads.
+	RequiredLine      *regexp.Regexp
+	RequiredLineRepos []model.Repo // empty = every release repo
 }
 
 // DeployComment renders deploy_approval_comment for a merged release.

@@ -588,11 +588,17 @@ func deployOf(pr, listed *model.PR) (deploys.State, bool) {
 	return deploys.State{}, false
 }
 
-// blockedWarning is a NOW question's warning when the release's body says
-// the release job will refuse it (blocked_line), "" otherwise.
+// blockedWarning is a NOW question's warning when the release job will
+// refuse the release (blockedWhy), "" otherwise.
 func (w *Workflow) blockedWarning(pr *model.PR) string {
-	if line := w.blockedLine(pr); line != "" {
-		return "\nwarning: its body says \"" + line + "\": the release job will refuse it until a fix or an unblocking line"
+	what, _ := w.blockedWhy(pr)
+	switch {
+	case what == "":
+		return ""
+	case strings.HasPrefix(what, "conflicts with "):
+		return "\nwarning: it " + what + ": the release job will refuse it until it is re-cut"
+	case what == "no gate line":
+		return "\nwarning: its body has no gate line: the release job will refuse it until a re-cut writes one"
 	}
-	return ""
+	return "\nwarning: its body says \"" + what + "\": the release job will refuse it until a fix or an unblocking line"
 }

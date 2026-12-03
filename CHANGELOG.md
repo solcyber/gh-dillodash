@@ -1,5 +1,41 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`preflight_workflow`** (`[workflows.terraform_approve]`, off by
+  default) names the workflow that must pass on a PR's head before the
+  validator takes an `/approve`. A row whose preflight is running or
+  failed says so, and so does the plans card. `A` explains and posts
+  nothing until preflight passes. When it does not know the verdict, it
+  reads the head's runs first rather than guess.
+- **`refuse_conflicting`** (`[workflows.terraform_approve]`, off by
+  default): on a PR that conflicts with its base, `A` says to rebase
+  first instead of posting an `/approve` the validator would refuse.
+- **`required_line`** (`[workflows.release_pr]`, a regular expression
+  matched per line, off by default). A release whose body has no
+  matching line reads blocked, `no gate line`, the way a `blocked_line`
+  does: on its row, in its turn, in the NOW confirm, and left out of the
+  whole-set NOW. A waiver line does not clear it. It never applies to a
+  hotfix, and **`required_line_repos`** limits it to the repos your
+  release job gates.
+- **A release that conflicts with the production branch reads
+  `blocked: conflicts with main`** before NOW and is left out of the
+  whole-set NOW.
+- `config check` lists what `A` checks before it posts and what reads a
+  release blocked.
+
+### Fixed
+
+- **The last gate line decides.** With several verdict lines in a
+  release body (the lines `required_line` matches), the last one is the
+  verdict, as the release job reads it: an earlier `BLOCKED` followed by
+  a `pass` no longer reads blocked.
+- **The blocked line is the line that matched.** A release body that
+  quoted the blocked text earlier in a sentence showed that sentence
+  instead of the gate line.
+
 ## [2.11.1] — 2026-12-01
 
 ### Fixed

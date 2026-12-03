@@ -98,6 +98,10 @@ type Client struct {
 	// FileRuns are WorkflowFileRuns' answers keyed "owner/name:file"; the
 	// fake filters them by event and by created at or after since.
 	FileRuns map[string][]model.WorkflowRun
+	// HeadIndexLag makes WorkflowHeadRuns with a head SHA answer nothing
+	// (GitHub's head index not caught up yet); its pages without one
+	// still list the runs.
+	HeadIndexLag bool
 	// Jobs are RunJobs' answers per run id.
 	Jobs map[int64][]model.WorkflowJob
 	// Files are PRFiles' answers.
@@ -812,6 +816,32 @@ func (f *Client) WorkflowRuns(ctx context.Context, repo model.Repo, headSHA stri
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]model.WorkflowRun(nil), f.Runs[headSHA]...), nil
+}
+
+// WorkflowHeadRuns is FileRuns["owner/name:file"], newest first, on
+// headSHA when one is given (nothing under HeadIndexLag), one page of
+// 100.
+func (f *Client) WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error) {
+	if err := f.fail("head_runs"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if headSHA != "" && f.HeadIndexLag {
+		return nil, nil
+	}
+	var out []model.WorkflowRun
+	for _, r := range f.FileRuns[repo.String()+":"+file] {
+		if headSHA == "" || r.HeadSHA == headSHA {
+			out = append(out, r)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	lo := (max(1, page) - 1) * 100
+	if lo >= len(out) {
+		return nil, nil
+	}
+	return out[lo:min(len(out), lo+100)], nil
 }
 
 // WorkflowFileRuns is FileRuns["owner/name:file"] narrowed to the event

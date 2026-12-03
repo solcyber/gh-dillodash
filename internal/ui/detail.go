@@ -140,6 +140,10 @@ func (m *Model) prLines(pr *model.PR, wrap int) []text.Line {
 	}
 	if state == "OPEN" {
 		meta = append(meta, scenes.Chip(label, style)...)
+		if nl, ns := m.wf.ChipNote(pr, listed); nl != "" {
+			meta = append(meta, text.S(" ", "text"))
+			meta = append(meta, scenes.Chip(nl, ns)...)
+		}
 	} else {
 		meta = append(meta, scenes.Chip(strings.ToLower(state), "chip.state")...)
 	}
