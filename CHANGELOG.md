@@ -35,6 +35,80 @@
 - **The blocked line is the line that matched.** A release body that
   quoted the blocked text earlier in a sentence showed that sentence
   instead of the gate line.
+## Unreleased
+
+### Added
+
+- **`reverted_label`** (`[workflows.maintenance_window]`, default
+  `window:reverted`): the label the conductor puts on a release that failed
+  verification and was reverted at the runtime, read beside
+  `applied_label`, `failed_label` and `pending_label`.
+
+### Changed
+
+- **`A` says what the last outcome asks for, not always "re-posting
+  resumes it".** Only a transient outcome (a failed or skipped apply, an
+  incomplete plan-set, a failed ceremony, a rails check that could not
+  run) says re-posting the same `/approve` resumes it. A rails deny says
+  to merge the policy-input change on its own and re-plan (or change
+  the stack, when the rules gained one). A stale plan, one whose
+  approved head is behind `main`, an auto-reverted one, a failed
+  verification that paged a human, or a plan whose binary destroys
+  another count than its digest said is not posted again: the key bar
+  reads `/approve: re-plan first` (or `paged, re-run nothing`, or `don't
+  approve again`) and `A` says what to do instead.
+
+### Fixed
+
+- **A plan the policy rails refused reads refused.** The apply
+  workflow's `**Apply refused: the policy rails on main deny this plan**`
+  and `… could not be evaluated` comments, and its `## Apply REFUSED —
+  the policy rails on main` report, were missed, so the plan card kept
+  reading `/approve posted`. The card now reads `refused: the policy
+  rails deny this plan` (or `could not be evaluated`).
+- **The plan card follows a queued plan through the window.** After a
+  plain `/approve` queued a disruptive plan, the card stayed on
+  `/approve posted`. It now reads the window conductor's comments:
+  `queued for the window, night of …`, `scheduled for tonight's window`,
+  `not scheduled tonight: … (why)`, `rolled: …`, or `removed from the
+  window by @…`. A removal, or a roll because the approval no longer
+  validated, says the approve no longer stands, and `A` approves again.
+- **A plan whose window classification failed no longer "applies at
+  once".** A digest's unbolded `Window (…): classification unavailable`
+  line was read as no verdict, so `A`'s confirm said the plan applies at
+  once. The card now shows `classification unavailable`. With the
+  maintenance window on, `A` treats it as disruptive and not revertible
+  (queue, or apply now with `--outside-window`); without it, the confirm
+  says the dispatcher classifies it again (fail-safe: an attended
+  night). A plan-set with an unclassified member and no disruptive one
+  reads unclassified.
+- **A release whose deploy is still waiting no longer reads released.**
+  The release job's `## Release merged; the deploy is WAITING: no deploy
+  run has started yet` and `… the deploy run is still running` comments
+  were missed, and its run ends green on them, so the row read
+  `released`. It now reads `deploy waiting: no deploy run yet` or
+  `deploy still running`, and is followed until a later outcome comment
+  settles it.
+- **A release reverted at the runtime reads `reverted`.** The `## Release
+  FAILED VERIFICATION and was REVERTED at the runtime` comment was
+  missed. The row now reads `reverted`, a failure, and says what comes
+  next: an approver merges a revert PR into the production branch, and
+  until then a push to it redeploys the release.
+- **A release the lane holds says why, and a crash hold asks nothing of
+  you.** A held release always read "a release ahead of it in the lane
+  did not verify". It now shows the lane's own cause. A hold because the
+  lane itself crashed, which the lane resumes on its own, reads `held ·
+  lane crashed` and is the lane's turn, so nothing urges a second
+  `/release-now`; the lane's `Resumed` comment puts it back in the
+  queue. A release waiting behind one whose deploy is pending reads
+  `waiting behind … (deploy pending)` until that one has its verdict.
+- **A plan made for an older head no longer looks live.** A digest's
+  staleness rested on the head commit's date (in the list always, and on
+  the card and `A` whenever the head's plan runs could not be read), so a
+  commit made before the digest but pushed after it left the old plan
+  looking live. When the plan-set trailer (which records the head each
+  plan run planned) names the plan, its head sha now decides, in the
+  list, on the card and for `A`.
 
 ## [2.11.1] — 2026-12-01
 

@@ -158,12 +158,22 @@ func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed
 	}
 }
 
+// candidates are the PR's plan candidates, the window conductor's
+// comments included when the window workflow is on.
+func (w *Workflow) candidates(pr *model.PR) []Candidate {
+	conductor := ""
+	if w.window != nil {
+		conductor = w.window.ConductorBot
+	}
+	return extractPlanCandidates(pr, w.cfg, conductor)
+}
+
 // ---- detail card ----
 
 // DetailCards draws the PR's plans in a rounded card: one row per stack
 // with its state, plan-id, destroy count and maintenance-window verdict.
 func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int) []text.Line {
-	cands := ExtractPlanCandidates(pr, w.cfg)
+	cands := w.candidates(pr)
 	if len(cands) == 0 {
 		return nil
 	}
@@ -187,6 +197,10 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			glyph, cstyle = "applied", "chip.plan.done"
 		case c.State == StateLive && c.Outcome != "":
 			glyph, cstyle = "warn", "chip.plan.warn"
+		case c.State == StateLive && c.Queue != "" && c.QueueVoid:
+			glyph, cstyle = "warn", "chip.plan.warn"
+		case c.State == StateLive && c.Queue != "":
+			glyph, cstyle = "window", "chip.plan.done"
 		case c.State == StateLive && c.Approved:
 			glyph, cstyle = "shield", "chip.plan.done"
 			if isRefused {
@@ -228,7 +242,11 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			if v.Shadow {
 				t += " (advisory)"
 			}
-			segs = append(segs, text.S("  ", "text"), text.S(strings.ReplaceAll(t, " ", "\u00a0"), markdown.VerdictStyle(v.Verdict)))
+			style := markdown.VerdictStyle(v.Verdict)
+			if v.Unclassified {
+				style = "verdict.notrev" // the dispatcher's fail-safe reading
+			}
+			segs = append(segs, text.S("  ", "text"), text.S(strings.ReplaceAll(t, " ", "\u00a0"), style))
 		}
 		out = append(out, scenes.CardLines(segs, width, inner)...)
 	}
@@ -298,7 +316,7 @@ func (w *Workflow) queueNightPhrase(now time.Time) string {
 // shows it, posts it, then submits the review the merge needs.
 func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	cfg := w.cfg
-	allPlans := ExtractPlanCandidates(pr, cfg)
+	allPlans := w.candidates(pr)
 	if len(allPlans) == 0 {
 		return false
 	}
@@ -403,12 +421,22 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		cand = cands[i]
 	}
 
+	// an outcome the same command cannot get past (a stale or reverted
+	// plan, a paged failure): say what moves it instead of posting
+	if !cand.Applied && cand.Outcome != "" && DeadEnd(cand.Retry) {
+		app.Notice(fmt.Sprintf("%s NOT posted on %s: the last attempt reads: %s. Next: %s.", cmd, where, cand.Outcome, cand.Next))
+		return true
+	}
 	note := ""
 	switch {
 	case cand.Applied:
 		note = "\nNote: this plan is already APPLIED."
 	case cand.Outcome != "":
-		note = fmt.Sprintf("\nNote: the last attempt reads: %s. Re-posting the same %s resumes it.", cand.Outcome, cmd)
+		note = fmt.Sprintf("\nNote: the last attempt reads: %s.\nNext: %s.", cand.Outcome, cand.Next)
+	case cand.Queue != "" && cand.QueueVoid:
+		note = fmt.Sprintf("\nNote: %s — the earlier %s no longer stands; this approves it again.", cand.Queue, cmd)
+	case cand.Queue != "":
+		note = fmt.Sprintf("\nNote: %s — the window applies it; post again only to apply now (%s).", cand.Queue, cfg.OutsideWindowFlag)
 	case cand.Approved:
 		note = fmt.Sprintf("\nNote: an %s is already posted; this re-posts it.", cmd)
 	}
@@ -430,6 +458,12 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	outside := ""
 	verdict, hasVerdict := PlanVerdicts(pr, digestBot(w.cfg))[cand.PlanID]
 	disruptive := hasVerdict && IsDisruptive(verdict)
+	if hasVerdict && verdict.Unclassified && !cand.Ceremony && w.window != nil {
+		// the dispatcher reads a failed classification as disruptive and
+		// not revertible: so does the queue-or-now question
+		verdict = Verdict{Verdict: UnclassifiedVerdict + " (fail-safe: disruptive · NOT revertible)", Unclassified: true}
+		disruptive = true
+	}
 	reasonPrompt := func(extra string) (string, bool) {
 		return app.Prompt(fmt.Sprintf("Why can't this wait for the window? The reason goes on the PR%s "+
 			"(at least %d characters, no double quotes); Esc cancels:", extra, cfg.OutsideWindowMinReason),
@@ -519,6 +553,10 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	// the confirm says so, and what (the window cases said it above).
 	switch {
 	case cand.Applied || strings.Contains(note, "\nWindow:"):
+	case hasVerdict && verdict.Unclassified && outside == "":
+		// no verdict to route on: the dispatcher classifies it again,
+		// and reads a failure as an attended night
+		note += "\nWindow: " + UnclassifiedVerdict + " — the dispatcher classifies again (fail-safe: an attended night)."
 	case disruptive && !verdict.Shadow && outside == "":
 		// disruptive, but dillodash has no window of its own to say
 		// when: the dispatcher decides
@@ -655,7 +693,7 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 		return "", false
 	}
 	var live []Candidate
-	for _, c := range ExtractPlanCandidates(pr, w.cfg) {
+	for _, c := range w.candidates(pr) {
 		if c.State == StateLive && !c.Applied {
 			live = append(live, c)
 		}
@@ -666,12 +704,26 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 		return "", false
 	case len(live) > 1:
 		return cmd + " a plan", true
+	case live[0].Outcome != "" && live[0].Retry == RetryPaged:
+		// A says why it posts nothing
+		return cmd + ": paged, re-run nothing", true
+	case live[0].Outcome != "" && live[0].Retry == RetryNever:
+		return cmd + ": don't approve again", true
+	case live[0].Outcome != "" && DeadEnd(live[0].Retry):
+		return cmd + ": re-plan first", true
 	case live[0].Set:
 		return cmd + " plan-set", true
 	case live[0].Ceremony:
 		return cmd + " ceremony", true
 	}
 	return cmd + " plan", true
+}
+
+// DeadEnd reports an outcome the same approve cannot get past: it is
+// refused the same way (re-plan), a human is paged, or no approve fixes
+// it.
+func DeadEnd(retry string) bool {
+	return retry == RetryReplan || retry == RetryPaged || retry == RetryNever
 }
 
 // appliesWhat names what an approve applies: the stack, or a plan-set's

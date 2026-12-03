@@ -137,9 +137,10 @@ plan. Outside the span, or on another stack, nothing changes.
 the freeze gave it a slot; `rolled_label` (`window:rolled`) when it rolled
 to a later night; on a release the conductor ran, `applied_label`
 (`window:applied`) when it verified, `failed_label` (`window:failed`)
-when it did not, and `pending_label` (`window:pending`) when it merged and
-its deploy waits on an environment approval (the release workflow's live
-progress reads them).
+when it did not, `pending_label` (`window:pending`) when it merged and
+its deploy waits on an environment approval, and `reverted_label`
+(`window:reverted`) when it failed verification and was reverted at
+the runtime (the release workflow's live progress reads them).
 
 **The queue notice**, a comment by `conductor_bot` on the PR when it is
 queued:
@@ -147,6 +148,22 @@ queued:
 ```
 <!-- window-queue {"night": "2026-10-22", "plan_id": "<64 hex>", "stacks": ["prod/07-warehouse"], "queued_at": "2026-10-21T18:02:00Z", "revertible": true} -->
 ```
+
+**What the conductor says on the PR** after that, each read by the plan
+card of the [`terraform_approve`](terraform-approve.md) workflow (from
+`conductor_bot` or the digest bot), so the card follows the approve past
+`/approve posted`. The queue notice names its plan in the marker; the
+others name none and count for the newest `/approve` before them. A newer
+`/approve` or apply outcome replaces any of them:
+
+| Comment (first line) | The plan card reads |
+|---|---|
+| `**Queued for the maintenance window: the night of <date>, …**` | `queued for the window, night of <date>` (the marker's `plan_id` names the plan) |
+| `**Scheduled** for the maintenance window tonight (…)` | `scheduled for tonight's window` |
+| `**Not scheduled tonight (<night>): <flag>** — <reasons>.` | `not scheduled tonight: <flag> (<first reason>)` |
+| `**Rolled:** <why>` | `rolled: <why, its first clause>` |
+| `**Rolled:** at its slot the approval no longer validated — …` | the same, and the approve no longer stands: `A` approves again |
+| `**Removed from the maintenance window** by @login` | `removed from the window by @login`, and the approve no longer stands |
 
 **The manifest issue**, one per night in `manifest_repo`: labeled
 `manifest_label` (`window-manifest`), titled by `manifest_title` with the

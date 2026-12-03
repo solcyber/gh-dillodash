@@ -126,6 +126,7 @@ enabled = false
 # applied_label = "window:applied"          # label the conductor puts on a verified release
 # failed_label = "window:failed"            # and on a failed one
 # pending_label = "window:pending"          # and on one merged whose deploy waits on an environment approval
+# reverted_label = "window:reverted"        # and on one that failed verification and was reverted at the runtime
 # manifest_label = "window-manifest"        # label on manifest issues
 # manifest_title = "Window {night}"         # manifest issue title; {night} is YYYY-MM-DD, {hhmm} the start (any HH:MM matches)
 # conductor_bot = "github-actions"          # login that runs the window

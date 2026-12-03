@@ -40,6 +40,16 @@ type Candidate struct {
 	Approved bool   // an /approve of this id is on the thread
 	Applied  bool   // an apply SUCCESS / window VERIFIED names this id
 	Outcome  string // the newest non-success outcome after the last /approve, or ""
+	// Next is the outcome's next step and Retry what re-posting the same
+	// approve does (RetryResume, RetryRead, RetryReplan, RetryPaged);
+	// both "" without an outcome.
+	Next  string
+	Retry string
+	// Queue is what the window conductor last said of the approve (queued,
+	// scheduled, not scheduled tonight, rolled, removed), "" when nothing
+	// or something newer; QueueVoid: that approve no longer stands.
+	Queue     string
+	QueueVoid bool
 	// Set marks the synthetic plan-set candidate of a multi-stack PR.
 	Set      bool
 	Members  []SetMember
@@ -69,7 +79,13 @@ type Verdict struct {
 	// None is a repo without a maintenance window ("n/a (apply on
 	// approval)"): never disruptive, nothing queues.
 	None bool
+	// Unclassified: the plan bot could not classify the plan; the
+	// dispatcher classifies it again (fail-safe: an attended night).
+	Unclassified bool
 }
+
+// UnclassifiedVerdict is the verdict an unclassified plan reads as.
+const UnclassifiedVerdict = "classification unavailable"
 
 // HeadPlanRuns is the Ext key EnrichDetail stores the ids of the plan
 // workflow's runs for the PR's head under ([]int64).
@@ -78,6 +94,10 @@ const HeadPlanRuns = "head_plan_runs"
 type event struct {
 	idx   int
 	label string
+	next  string // the outcome's next step, the command filled in
+	retry string
+	queue bool // a window conductor's word, not an apply outcome
+	void  bool // ...that says the approve no longer stands
 }
 
 // refusalLabel is a refusal's first line as an outcome label: "apply
@@ -99,6 +119,16 @@ func refusalLabel(body string) string {
 
 func intp(n int) *int { return &n }
 
+// fill sets the candidate's outcome, or its window state, from the
+// newest event for its id.
+func (ev event) fill(c *Candidate) {
+	if ev.queue {
+		c.Queue, c.QueueVoid = ev.label, ev.void
+		return
+	}
+	c.Outcome, c.Next, c.Retry = ev.label, ev.next, ev.retry
+}
+
 // ExtractPlanCandidates reconstructs per-stack plan state from the PR's
 // comment thread (oldest first).
 //
@@ -107,10 +137,11 @@ func intp(n int) *int { return &n }
 // stacks, digests are superseded by run recency: the plan workflow
 // re-plans every stack the PR still touches on every push, so a digest
 // from an older run than the newest digest anywhere on the PR means the
-// stack was dropped from the PR. A digest posted before the current head
-// commit is dead no matter what, and when the caller stored the head's
-// plan runs (HeadPlanRuns), a digest from any other run planned an older
-// head.
+// stack was dropped from the PR. A digest whose plan a plan-set trailer
+// says was planned for another head is dead; without such a trailer, a
+// digest posted before the current head commit's date is. When the caller
+// stored the head's plan runs (HeadPlanRuns), a digest from any other run
+// planned an older head.
 //
 // Hand-run digests (a Plan-id but no "### plan `stack`" header, answering
 // a "skipped by CI" notice) are attributed to their stack and exempt from
@@ -120,6 +151,13 @@ func intp(n int) *int { return &n }
 // Only "live" entries are valid approve candidates. The result is sorted
 // by stack, with a multi-stack PR's plan-set appended last.
 func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []Candidate {
+	return extractPlanCandidates(pr, cfg, "")
+}
+
+// extractPlanCandidates is ExtractPlanCandidates that also takes the
+// window conductor's comments from conductor (the digest bot's always
+// count): queued, scheduled, not scheduled, rolled, removed.
+func extractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig, conductor string) []Candidate {
 	comments := pr.Comments.Nodes
 	cmdRE := CommandRE(cfg)
 	plans := map[string]*Candidate{}
@@ -130,26 +168,41 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 	// flight again); a later SUCCESS clears it.
 	events := map[string]event{}
 	lastApprove := ""
+	approveIdx := map[string]int{} // id -> its newest /approve
 	for idx, c := range comments {
 		body := c.Body
 		if m := cmdRE.FindStringSubmatch(body); m != nil {
 			approved[m[1]] = true
-			events[m[1]] = event{idx, ""}
+			events[m[1]] = event{idx: idx}
+			approveIdx[m[1]] = idx
 			lastApprove = m[1]
 			continue
 		}
-		if !fromBot(c, digestBot(cfg)) {
+		bot := fromBot(c, digestBot(cfg))
+		if bot || isBot(c.Author.Login, conductor) {
+			if ws, ok := ReadWindowComment(body); ok {
+				target := ws.PlanID
+				if target == "" {
+					target = lastApprove
+				}
+				if target != "" {
+					events[target] = event{idx: idx, label: ws.Label, queue: true, void: ws.Void}
+				}
+				continue
+			}
+		}
+		if !bot {
 			// everything below is the bot's: outcomes, refusals, digests
 			continue
 		}
-		outcome := ""
-		for _, o := range ApplyOutcomes {
-			if o.Re.MatchString(body) {
-				outcome = o.Label
+		var outcome *Outcome
+		for i := range ApplyOutcomes {
+			if ApplyOutcomes[i].Re.MatchString(body) {
+				outcome = &ApplyOutcomes[i]
 				break
 			}
 		}
-		if outcome != "" {
+		if outcome != nil {
 			target := lastApprove
 			for _, re := range []*regexp.Regexp{PlanIDRE, CeremonyIDRE, ApprovedIDRE} {
 				if m := re.FindStringSubmatch(body); m != nil {
@@ -158,12 +211,12 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 				}
 			}
 			if target != "" {
-				events[target] = event{idx, outcome}
+				events[target] = event{idx: idx, label: outcome.Label, next: NextFor(outcome.Next, cfg.ApproveCommand), retry: outcome.Retry}
 			}
 			continue
 		}
 		if ApplyRefusedRE.MatchString(body) && lastApprove != "" {
-			events[lastApprove] = event{idx, refusalLabel(body)}
+			events[lastApprove] = event{idx: idx, label: refusalLabel(body), next: NextFor(nextReadRefusal, cfg.ApproveCommand), retry: RetryRead}
 			continue
 		}
 		mID := PlanIDRE.FindStringSubmatch(body)
@@ -171,12 +224,12 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		// post-apply verification: applied, like SUCCESS.
 		if mID != nil && (strings.Contains(body, "Apply SUCCESS") || strings.Contains(body, "Window apply VERIFIED")) {
 			applied[mID[1]] = true
-			events[mID[1]] = event{idx, ""}
+			events[mID[1]] = event{idx: idx}
 			continue
 		}
 		if mCID := CeremonyIDRE.FindStringSubmatch(body); mCID != nil && strings.Contains(body, "Apply SUCCESS (ceremony)") {
 			applied[mCID[1]] = true
-			events[mCID[1]] = event{idx, ""}
+			events[mCID[1]] = event{idx: idx}
 			continue
 		}
 		mCer := CeremonyDigestRE.FindStringSubmatch(body)
@@ -308,11 +361,19 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Stack < out[j].Stack })
 	headOid := pr.HeadRefOid
+	// the head each plan was planned for, from the plan-set trailers (the
+	// plan bot posts one per run, single-stack PRs included): a sha, when
+	// known, decides; the head commit's date is only the fallback, since
+	// a commit made before a digest can be pushed after it
+	planned := plannedHeads(pr, digestBot(cfg))
 	for i := range out {
 		cand := &out[i]
+		plannedFor, shaKnown := planned[cand.PlanID]
+		shaKnown = shaKnown && headOid != "" && cand.PlanID != "" && !cand.Hand
 		if cand.State == StateLive && ((cand.RunID < latestRun && !cand.Hand) ||
 			(headKnown && cand.RunID != 0 && !cand.Hand && !headRuns[cand.RunID]) ||
-			(!headCommitted.IsZero() && cand.Created.Before(headCommitted)) ||
+			(shaKnown && plannedFor != headOid) ||
+			(!shaKnown && !headCommitted.IsZero() && cand.Created.Before(headCommitted)) ||
 			(cand.Ceremony && headOid != "" && cand.Head != "" && cand.Head != headOid)) {
 			cand.State = StateSuperseded
 		}
@@ -323,8 +384,8 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		}
 		cand.Approved = cand.PlanID != "" && approved[cand.PlanID]
 		cand.Applied = cand.PlanID != "" && applied[cand.PlanID]
-		if ev, ok := events[cand.PlanID]; ok && cand.PlanID != "" && !cand.Applied {
-			cand.Outcome = ev.label
+		if ev, ok := events[cand.PlanID]; ok && cand.PlanID != "" && !cand.Applied && ev.label != "" {
+			ev.fill(cand)
 		}
 	}
 	// Multi-stack PRs: with more than one change-bearing stack the set id
@@ -361,28 +422,37 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		}
 		// A set failed when a member's newest event is a failure that came
 		// after the set's newest /approve (or a refusal attributed to the set).
+		// (a window conductor's word on the set does not reset that: the
+		// members' outcomes after the set's /approve still count)
 		setEv, hasSet := events[pset.SetID]
 		setIdx := -1
 		if hasSet {
 			setIdx = setEv.idx
+			if ai, ok := approveIdx[pset.SetID]; ok && setEv.queue {
+				setIdx = ai
+			}
 		}
 		var fails []event
 		for id := range memberIDs {
-			if ev, ok := events[id]; ok && ev.label != "" && ev.idx > setIdx {
+			if ev, ok := events[id]; ok && ev.label != "" && !ev.queue && ev.idx > setIdx {
 				fails = append(fails, ev)
 			}
 		}
-		setOutcome := ""
-		if hasSet && setEv.label != "" {
-			setOutcome = setEv.label
-		} else if len(fails) > 0 {
-			sort.Slice(fails, func(i, j int) bool {
-				if fails[i].idx != fails[j].idx {
-					return fails[i].idx < fails[j].idx
-				}
-				return fails[i].label < fails[j].label
-			})
-			setOutcome = fails[len(fails)-1].label
+		sort.Slice(fails, func(i, j int) bool {
+			if fails[i].idx != fails[j].idx {
+				return fails[i].idx < fails[j].idx
+			}
+			return fails[i].label < fails[j].label
+		})
+		var setOutcome event
+		switch {
+		case hasSet && setEv.label != "" && setEv.queue && len(fails) > 0 && fails[len(fails)-1].idx > setEv.idx:
+			// a queue word never outranks a newer member outcome
+			setOutcome = fails[len(fails)-1]
+		case hasSet && setEv.label != "":
+			setOutcome = setEv
+		case len(fails) > 0:
+			setOutcome = fails[len(fails)-1]
 		}
 		set := Candidate{
 			Stack:    fmt.Sprintf("plan-set (%d stacks)", len(pset.Members)),
@@ -397,7 +467,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 			Progress: [2]int{nApplied, len(memberIDs)},
 		}
 		if !allApplied {
-			set.Outcome = setOutcome
+			setOutcome.fill(&set)
 		}
 		out = append(out, set)
 	}
@@ -443,6 +513,41 @@ func ExtractPlanSet(pr *model.PR, bot string) *PlanSet {
 		best = ps
 	}
 	return best
+}
+
+// plannedHeads is {plan id: the head sha it was planned for} from every
+// plan-set trailer the plan bot (bot) posted, whatever its head; a newer
+// trailer wins. Member plans and the set id both map.
+func plannedHeads(pr *model.PR, bot string) map[string]string {
+	out := map[string]string{}
+	for _, c := range pr.Comments.Nodes {
+		if !fromBot(c, bot) {
+			continue
+		}
+		m := PlanSetMetaRE.FindStringSubmatch(c.Body)
+		if m == nil {
+			continue
+		}
+		var meta struct {
+			SetID   string `json:"set_id"`
+			HeadSHA string `json:"head_sha"`
+			Members []struct {
+				PlanID string `json:"plan_id"`
+			} `json:"members"`
+		}
+		if json.Unmarshal([]byte(m[1]), &meta) != nil || meta.HeadSHA == "" {
+			continue
+		}
+		if HexIDRE.MatchString(meta.SetID) {
+			out[meta.SetID] = meta.HeadSHA
+		}
+		for _, mb := range meta.Members {
+			if HexIDRE.MatchString(mb.PlanID) {
+				out[mb.PlanID] = meta.HeadSHA
+			}
+		}
+	}
+	return out
 }
 
 // ApproveRefusals is {plan id: refusal line} for plans whose latest
@@ -522,6 +627,12 @@ func PlanStateLabel(c Candidate, refused bool, cfg *config.TerraformApproveConfi
 	if c.Outcome != "" {
 		return c.Outcome
 	}
+	if c.Queue != "" {
+		if c.QueueVoid {
+			return c.Queue + " — " + cmd + " again to re-queue"
+		}
+		return c.Queue
+	}
 	done, total := c.Progress[0], c.Progress[1]
 	if c.Approved && 0 < done && done < total {
 		return fmt.Sprintf("%d/%d applied — %s posted", done, total, cmd)
@@ -554,7 +665,9 @@ func PlanVerdicts(pr *model.PR, bot string) map[string]Verdict {
 				Shadow: strings.Contains(strings.ToLower(mV[1]), "shadow")}
 		}
 		if mID != nil && mV == nil {
-			if mN := NoWindowRE.FindStringSubmatch(body); mN != nil {
+			if UnclassifiedRE.MatchString(body) {
+				out[mID[1]] = Verdict{Verdict: UnclassifiedVerdict, Unclassified: true}
+			} else if mN := NoWindowRE.FindStringSubmatch(body); mN != nil {
 				out[mID[1]] = Verdict{Verdict: strings.TrimSpace(mN[1]), None: true}
 			}
 		}
@@ -578,6 +691,15 @@ func PlanVerdicts(pr *model.PR, bot string) map[string]Verdict {
 			}
 		}
 		if len(worst) == 0 {
+			// none disruptive: an unclassified member is the fail-safe
+			// reading, never a non-disruptive one's
+			for _, v := range member {
+				if v.Unclassified {
+					worst = append(worst, v)
+				}
+			}
+		}
+		if len(worst) == 0 {
 			worst = member
 		}
 		if len(worst) > 0 {
@@ -592,8 +714,9 @@ func PlanVerdicts(pr *model.PR, bot string) map[string]Verdict {
 }
 
 // IsDisruptive reads a verdict: "disruptive ..." but not "non-disruptive".
+// An unclassified plan is not: the dispatcher decides.
 func IsDisruptive(v Verdict) bool {
-	if v.None {
+	if v.None || v.Unclassified {
 		return false
 	}
 	t := strings.ToLower(v.Verdict)
