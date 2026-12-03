@@ -9,9 +9,11 @@
 // whose newest run of the followed workflow failed, while that branch
 // still exists. A row is the viewer's turn (o opens the run). Deleting the
 // branch, or a newer run on it that did not fail, clears the row at the
-// next read. Each follow entry costs two reads every every_secs: the
-// workflow's runs since lookback_hours ago, and the branches under the
-// glob's fixed prefix.
+// next read, so a branch that lives on (main) shows only its newest
+// run's failure. Each follow entry costs two reads every every_secs: the
+// workflow's runs since lookback_hours ago (only the branch's own runs
+// when the glob names one branch), and the branches under the glob's
+// fixed prefix.
 package failedruns
 
 import (
@@ -171,6 +173,9 @@ func GlobPrefix(glob string) string {
 	return glob
 }
 
+// Exact reports a glob with no metacharacter: one branch ("main").
+func Exact(glob string) bool { return glob != "" && GlobPrefix(glob) == glob }
+
 // RunBranch is the branch a run belongs to under glob: its own branch
 // when that matches, else, for a run started by a dispatch (which runs on
 // the default branch and names the branch it acts on in its run-name),
@@ -199,7 +204,9 @@ func RunBranch(r model.WorkflowRun, glob string) string {
 // Pick turns one entry's runs (newest first, as read) and the branches
 // that exist into rows: per branch the newest run, a row when it has
 // completed and failed and the branch still exists. A newer run in
-// progress hides an older failure (someone is on it).
+// progress hides an older failure (someone is on it). A pull request
+// run from a fork is not the branch's: a fork's branch may share its
+// name ("main").
 func Pick(f config.FailedRunsFollow, runs []model.WorkflowRun, branches []string) []*Item {
 	exists := make(map[string]bool, len(branches))
 	for _, b := range branches {
@@ -210,6 +217,9 @@ func Pick(f config.FailedRunsFollow, runs []model.WorkflowRun, branches []string
 	seen := map[string]bool{}
 	var out []*Item
 	for _, r := range runs {
+		if fromFork(r, f.Repo) {
+			continue
+		}
 		b := RunBranch(r, f.BranchGlob)
 		if b == "" || seen[b] {
 			continue
@@ -221,6 +231,17 @@ func Pick(f config.FailedRunsFollow, runs []model.WorkflowRun, branches []string
 		out = append(out, &Item{Repo: f.Repo, Workflow: f.Workflow, Branch: b, Run: r})
 	}
 	return out
+}
+
+// fromFork reports a pull request run whose head came from another repo.
+func fromFork(r model.WorkflowRun, repo model.Repo) bool {
+	switch r.Event {
+	case "pull_request", "pull_request_target":
+	default:
+		return false
+	}
+	h := r.HeadRepository.FullName
+	return h != "" && !strings.EqualFold(h, repo.String())
 }
 
 // Refresh reads every follow entry's runs and branches, side by side, and
@@ -343,8 +364,22 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 // readRuns is the workflow's runs created at or after since, newest
 // first: one page of 100, and the next (up to maxPages) only while the
 // page just read ended inside the lookback. full reports that the last
-// page read still did.
+// page read still did. A glob that names one branch reads that branch's
+// runs only, one page: its newest run is all Pick looks at, and a busy
+// workflow's other branches (pull requests) never push it out of reach.
 func readRuns(ctx context.Context, gh ghapi.Client, f config.FailedRunsFollow, since time.Time) (runs []model.WorkflowRun, full bool, err error) {
+	if Exact(f.BranchGlob) {
+		got, err := gh.WorkflowBranchRuns(ctx, f.Repo, f.Workflow, f.BranchGlob, 1)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, r := range got {
+			if !r.CreatedAt.Before(since) {
+				runs = append(runs, r)
+			}
+		}
+		return runs, false, nil
+	}
 	for page := 1; page <= maxPages; page++ {
 		got, err := gh.WorkflowHeadRuns(ctx, f.Repo, f.Workflow, "", page)
 		if err != nil {
