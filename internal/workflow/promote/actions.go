@@ -435,22 +435,16 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	name := fmt.Sprintf("%s%d", o.prefix, n)
 	flip := ""
 	if c.Tag != "" {
-		flip = fmt.Sprintf(" (deletes %s%d first)", o.other, n)
+		flip = fmt.Sprintf(" (then deletes %s%d)", o.other, n)
 	}
 	if !app.Confirm(fmt.Sprintf("tag %s on %s as %s?%s", name, short(sha), app.Me(), flip)) {
 		app.Notice("canceled")
 		return
 	}
 	app.Flash(fmt.Sprintf("tagging %s...", name))
-	if c.Tag != "" {
-		if err := gh.DeleteRef(ctx, c.Repo, fmt.Sprintf("tags/%s%d", o.other, n)); err != nil {
-			var e *ghapi.Error
-			if !errors.As(err, &e) || e.Status != 422 && e.Status != 404 {
-				app.Fail(fmt.Sprintf("deleting %s%d failed: %s", o.other, n, err))
-				return
-			}
-		}
-	}
+	// the new tag first, then the old one goes: a unit carrying both
+	// reads held (hold wins over go wherever the cut is computed), so a
+	// failure between the two writes leaves it held, never untagged
 	if err := gh.CreateTag(ctx, c.Repo, name, msg, sha); err != nil {
 		var e *ghapi.Error
 		if errors.As(err, &e) && e.Status == 422 {
@@ -460,8 +454,19 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 			app.Refresh(true)
 			return
 		}
-		app.Fail(fmt.Sprintf("tagging %s failed: %s", name, err))
+		app.Fail(fmt.Sprintf("tagging %s failed: %s — the unit keeps its tags as they were", name, err))
 		return
+	}
+	if c.Tag != "" {
+		old := fmt.Sprintf("%s%d", o.other, n)
+		if err := gh.DeleteRef(ctx, c.Repo, "tags/"+old); err != nil {
+			var e *ghapi.Error
+			if !errors.As(err, &e) || e.Status != 422 && e.Status != 404 {
+				app.Fail(fmt.Sprintf("tagged %s, but deleting %s failed: %s — the unit carries both tags, which reads held", name, old, err))
+				app.Refresh(true)
+				return
+			}
+		}
 	}
 	done := fmt.Sprintf("tagged %s", name)
 	if o.kind == "go" {
