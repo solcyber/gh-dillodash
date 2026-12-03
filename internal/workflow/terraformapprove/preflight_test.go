@@ -220,11 +220,14 @@ func TestPreflightOnTheRow(t *testing.T) {
 		t.Errorf("file runs reads %d, want one per repo", gh.Reads["file_runs"])
 	}
 	w.Annotate(prs, nil, st)
-	if c := w.Classify(red, nil, "alice", false); c == nil || c.Label != PreflightFailedLabel || c.Style != "chip.fail" || c.NeedsYou {
-		t.Errorf("red row: %+v", c)
+	if l, st := w.ChipNote(red, nil); l != PreflightFailedLabel || st != "chip.fail" {
+		t.Errorf("red row: %q %q", l, st)
 	}
-	if c := w.Classify(unknown, nil, "alice", false); c != nil {
-		t.Errorf("unknown row: %+v", c)
+	if c := w.Classify(red, nil, "alice", false); c != nil {
+		t.Errorf("the preflight note replaced the row's chip: %+v", c)
+	}
+	if l, _ := w.ChipNote(unknown, nil); l != "" {
+		t.Errorf("unknown row: %q", l)
 	}
 
 	// the detail: EnrichDetail reads the head's runs; running shows on
@@ -233,8 +236,8 @@ func TestPreflightOnTheRow(t *testing.T) {
 	gh.Runs = map[string][]model.WorkflowRun{pfHead: {planRun, pfRun(2, "in_progress", "", t0.Add(time.Minute)), pfRun(1, "completed", "failure", t0)}}
 	pr := pfPR()
 	w.EnrichDetail(context.Background(), gh, pr, red)
-	if c := w.Classify(pr, red, "alice", false); c == nil || c.Label != PreflightRunningLabel {
-		t.Errorf("detail chip: %+v", c)
+	if l, _ := w.ChipNote(pr, red); l != PreflightRunningLabel {
+		t.Errorf("detail chip: %q", l)
 	}
 	app := wftest.New(cfg, "alice")
 	card := ""

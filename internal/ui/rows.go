@@ -597,8 +597,18 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 			suffix += "  " + glyphs.G("fail") + " " + strings.Join(c.Failed, ", ")
 		}
 		room := max(0, w-3-text.SegsWidth(segs))
+		// a workflow's second chip goes after the title while it leaves
+		// the title 16 cells; the suffix shares what is left
+		var note []text.Seg
+		if nl, ns := m.wf.ChipNote(item, nil); nl != "" {
+			if n := append([]text.Seg{text.S(" ", "text")}, scenes.Chip(nl, ns)...); text.SegsWidth(n) <= room-16 {
+				note = n
+				room -= text.SegsWidth(n)
+			}
+		}
 		sw := min(text.Width(suffix), max(0, room-16))
 		segs = append(segs, text.S(text.Ellip(item.Title, room-sw), tstyle))
+		segs = append(segs, note...)
 		if suffix != "" {
 			st := "failnames"
 			if t, ok := m.fx.T("cifail:" + identKey(item.Ident())); ok && int(t*8)%2 == 0 {

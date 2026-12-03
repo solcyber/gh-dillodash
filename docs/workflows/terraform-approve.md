@@ -74,9 +74,9 @@ refuse_conflicting = true              # a PR that conflicts with its base is re
   `running`, otherwise `failed`. A canceled or skipped run gives way to
   an older run of the same workflow that finished. No such run reads
   `missing`. A row whose preflight is running or failed wears a
-  `preflight running` or `preflight failed` chip in place of `awaiting
-  review`: the list reads the workflow's newest runs once per repo each
-  refresh. The plans card gives the verdict on the head. While preflight
+  `preflight running` or `preflight failed` chip beside its own chip
+  (`awaiting review` stays, and so does whether it is on you): the list
+  reads the workflow's newest runs once per repo each refresh. The plans card gives the verdict on the head. While preflight
   is not green, `A` explains (`preflight is still running on <sha> — the
   validator refuses /approve until it passes`, `preflight failed on
   <sha> — fix and push`) and posts nothing. When the verdict is not known

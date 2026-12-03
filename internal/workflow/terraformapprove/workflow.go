@@ -84,8 +84,7 @@ func (w *Workflow) BotLogins() []string { return []string{w.cfg.DigestBot} }
 
 // ChipStyles styles the two labels like "awaiting review".
 func (w *Workflow) ChipStyles() map[string]string {
-	return map[string]string{AppliedLabel: "chip.await", RequeueLabel: "chip.await",
-		PreflightRunningLabel: "chip.state", PreflightFailedLabel: "chip.fail"}
+	return map[string]string{AppliedLabel: "chip.await", RequeueLabel: "chip.await"}
 }
 
 // NeedsYou counts both labels as needing the viewer.
@@ -114,16 +113,22 @@ func (w *Workflow) Classify(pr, listed *model.PR, me string, localApproved bool)
 	if GateApplied(ctx, w.cfg) {
 		return &workflow.Classification{Label: AppliedLabel, Style: "chip.await", NeedsYou: true}
 	}
-	// preflight not green on the head: nobody can approve it yet
-	if p, ok := PreflightOf(pr, listed); ok {
+	return nil
+}
+
+// ChipNote adds "preflight running" or "preflight failed" beside the
+// PR's chip while preflight is not green on its head (nobody can approve
+// it yet); nothing when it passed or is not known.
+func (w *Workflow) ChipNote(pr, listed *model.PR) (string, string) {
+	if p, ok := PreflightOf(pr, listed); ok && (pr.State == "" || pr.State == "OPEN") {
 		switch p.State {
 		case PreflightRunning:
-			return &workflow.Classification{Label: PreflightRunningLabel, Style: "chip.state"}
+			return PreflightRunningLabel, "chip.state"
 		case PreflightFailed:
-			return &workflow.Classification{Label: PreflightFailedLabel, Style: "chip.fail"}
+			return PreflightFailedLabel, "chip.fail"
 		}
 	}
-	return nil
+	return "", ""
 }
 
 // EnrichDetail stores the ids of the plan workflow's runs for the PR's
