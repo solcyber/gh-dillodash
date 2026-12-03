@@ -50,10 +50,13 @@
   resumes it".** Only a transient outcome (a failed or skipped apply, an
   incomplete plan-set, a failed ceremony, a rails check that could not
   run) says re-posting the same `/approve` resumes it. A rails deny says
-  to merge the policy-input change on its own and re-plan. A stale or
-  auto-reverted plan, or a failed verification that paged a human, is
-  not posted again: the key bar reads `/approve: re-plan first` (or
-  `paged, re-run nothing`) and `A` says what to do instead.
+  to merge the policy-input change on its own and re-plan (or change
+  the stack, when the rules gained one). A stale plan, one whose
+  approved head is behind `main`, an auto-reverted one, a failed
+  verification that paged a human, or a plan whose binary destroys
+  another count than its digest said is not posted again: the key bar
+  reads `/approve: re-plan first` (or `paged, re-run nothing`, or `don't
+  approve again`) and `A` says what to do instead.
 
 ### Fixed
 

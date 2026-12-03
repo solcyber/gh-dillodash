@@ -79,6 +79,9 @@ const (
 	// RetryPaged: a human is paged; nothing is re-run until live state is
 	// known.
 	RetryPaged = "paged"
+	// RetryNever: something is wrong that no approve fixes; it needs a
+	// person to look (an issue).
+	RetryNever = "never"
 )
 
 // Outcome is an apply report heading that is NOT a success, the label
@@ -97,7 +100,7 @@ func NextFor(next, cmd string) string { return strings.ReplaceAll(next, "{cmd}",
 // The next steps the outcomes share.
 const (
 	nextResume      = "re-posting the same {cmd} resumes it"
-	nextRailsDeny   = "if this PR changes a policy input, merge that change in a PR of its own, then re-plan this one; re-posting the same {cmd} is denied the same way unless the PR body was the cause"
+	nextRailsDeny   = "if this PR changes a policy input, merge that change in a PR of its own, then re-plan this one; if main gained a rule since the plan, change the stack; re-posting the same {cmd} is denied the same way unless the PR body was the cause"
 	nextRailsError  = "transient: once the cause the run log names is fixed (or later), re-posting the same {cmd} retries it"
 	nextReadRefusal = "read the refusal; post {cmd} again only once its cause is fixed"
 )
@@ -111,6 +114,11 @@ var ApplyOutcomes = []Outcome{
 	{regexp.MustCompile(`(?m)^## Window apply FAILED verification .*NOT reverted`),
 		"window apply FAILED verification, NOT reverted — a human is paged",
 		"a human is paged: re-run nothing until live state is known", RetryPaged},
+	// the rails found the plan binary destroying another count than its
+	// digest said: no approve fixes that
+	{regexp.MustCompile("(?ms)^(?:\\*\\*Apply refused: the policy rails on `?main`? deny|## Apply REFUSED — the policy rails on main).*the plan binary destroys \\d+"),
+		"refused: the plan binary and its digest disagree on destroys",
+		"don't {cmd} again: the plan binary and its digest disagree — open an issue", RetryNever},
 	// the policy rails' report: the verdict line it carries tells a deny
 	// from a rail that could not be evaluated (no verdict line: the step
 	// failed before it reached one)
@@ -122,6 +130,9 @@ var ApplyOutcomes = []Outcome{
 		"refused: the policy rails deny this plan", nextRailsDeny, RetryRead},
 	{regexp.MustCompile("(?m)^\\*\\*Apply refused: the policy rails on `?main`? could not be evaluated"),
 		"refused: the policy rails could not be evaluated", nextRailsError, RetryResume},
+	{regexp.MustCompile("(?m)^\\*\\*Apply refused — `?[^`*\\n]+`? at the approved head is behind `?main`?"),
+		"refused: the approved head is behind main",
+		"update the branch from main, then re-plan; re-posting the same {cmd} is refused the same way", RetryReplan},
 	{regexp.MustCompile(`(?m)^## Apply REFUSED — saved plan is stale`),
 		"apply REFUSED: saved plan is stale — push to re-plan",
 		"push or re-run the plan workflow, then {cmd} the new plan; re-posting this plan is refused the same way", RetryReplan},

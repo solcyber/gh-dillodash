@@ -199,8 +199,10 @@ destroys N ≥ 1 resources, and the reason has at least
 | `## Apply SUCCESS`, `## Apply SUCCESS (ceremony)`, `## Window apply VERIFIED` | applied (a ceremony's apply reports with the `(ceremony)` suffix) |
 | `## Apply FAILURE`, `## Apply SKIPPED`, `## Apply CANCELLED`, `## Plan-set INCOMPLETE`, `## Ceremony FAILED` | what happened, and that re-posting the same `/approve` resumes. A report that names <code>Approved: \`&lt;id&gt;\`</code> is pinned to that id |
 | `## Ceremony NOT RUN` | a gate refused it: read the comment before approving again |
-| `**Apply refused: the policy rails on `main` deny this plan …**`, and the report `## Apply REFUSED — the policy rails on main` whose verdict line reads `DENY` | `refused: the policy rails deny this plan`. Next: merge a policy-input change in a PR of its own, then re-plan this one. `A` still posts (when the PR body was the cause, restoring it and approving again works), but the confirm says the same plan is denied again otherwise |
-| `**Apply refused: the policy rails on `main` could not be evaluated …**`, and that report with any other verdict line, or none | `refused: the policy rails could not be evaluated`. Transient: re-posting the same `/approve` retries it |
+| A rails refusal (``**Apply refused: the policy rails on `main` deny this plan …**``, or the report `## Apply REFUSED — the policy rails on main` with a `DENY` verdict line) that says `the plan binary destroys N resource(s); its digest said M` | `refused: the plan binary and its digest disagree on destroys`. `A` posts nothing: do not approve again; open an issue |
+| ``**Apply refused: the policy rails on `main` deny this plan …**``, and the report `## Apply REFUSED — the policy rails on main` whose verdict line reads `DENY` | `refused: the policy rails deny this plan`. Next: merge a policy-input change in a PR of its own, then re-plan this one; if `main` gained a rule since the plan, change the stack. `A` still posts (when the PR body was the cause, restoring it and approving again works), but the confirm says the same plan is denied again otherwise |
+| ``**Apply refused: the policy rails on `main` could not be evaluated …**``, and that report with any other verdict line, or none | `refused: the policy rails could not be evaluated`. Transient: re-posting the same `/approve` retries it |
+| ``**Apply refused — `<stack>` at the approved head is behind `main`**`` | `refused: the approved head is behind main`. `A` posts nothing: update the branch from `main`, then re-plan |
 | `## Apply REFUSED — saved plan is stale` | push to re-plan. `A` posts nothing: the same plan is refused the same way |
 | `## Window apply FAILED verification … AUTO-REVERTED` | reverted: fix the change and push for a new plan. `A` posts nothing: the reverted plan is never approved again |
 | `## Window apply FAILED verification … NOT reverted` | a human is paged. `A` posts nothing: re-run nothing until live state is known |
@@ -212,9 +214,10 @@ A newer `/approve` or success clears an older failure. The `A` confirm
 names the next step the last outcome asks for, and only a transient one
 (a failed or skipped apply, an incomplete plan-set, a failed ceremony, a
 rails check that could not run) says re-posting resumes it. When the same
-plan cannot get past its outcome (stale, auto-reverted, paged), the key
-bar reads `/approve: re-plan first` (or `paged, re-run nothing`) and `A`
-says why instead of posting.
+plan cannot get past its outcome (stale, behind `main`, auto-reverted,
+paged, a destroy count the binary and digest disagree on), the key bar
+reads `/approve: re-plan first` (or `paged, re-run nothing`, or `don't
+approve again`) and `A` says why instead of posting.
 
 **The apply gate.** A commit status with context `gate_context` (default
 `terraform/apply-gate`) in state success whose description starts with one

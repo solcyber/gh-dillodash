@@ -707,6 +707,8 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 	case live[0].Outcome != "" && live[0].Retry == RetryPaged:
 		// A says why it posts nothing
 		return cmd + ": paged, re-run nothing", true
+	case live[0].Outcome != "" && live[0].Retry == RetryNever:
+		return cmd + ": don't approve again", true
 	case live[0].Outcome != "" && DeadEnd(live[0].Retry):
 		return cmd + ": re-plan first", true
 	case live[0].Set:
@@ -718,8 +720,11 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 }
 
 // DeadEnd reports an outcome the same approve cannot get past: it is
-// refused the same way (re-plan), or a human is paged.
-func DeadEnd(retry string) bool { return retry == RetryReplan || retry == RetryPaged }
+// refused the same way (re-plan), a human is paged, or no approve fixes
+// it.
+func DeadEnd(retry string) bool {
+	return retry == RetryReplan || retry == RetryPaged || retry == RetryNever
+}
 
 // appliesWhat names what an approve applies: the stack, or a plan-set's
 // stacks (the first few, and how many more).

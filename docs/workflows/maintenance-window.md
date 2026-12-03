@@ -152,8 +152,9 @@ queued:
 **What the conductor says on the PR** after that, each read by the plan
 card of the [`terraform_approve`](terraform-approve.md) workflow (from
 `conductor_bot` or the digest bot), so the card follows the approve past
-`/approve posted`. None names a plan; each counts for the newest `/approve`
-before it, and a newer `/approve` or apply outcome replaces it:
+`/approve posted`. The queue notice names its plan in the marker; the
+others name none and count for the newest `/approve` before them. A newer
+`/approve` or apply outcome replaces any of them:
 
 | Comment (first line) | The plan card reads |
 |---|---|
