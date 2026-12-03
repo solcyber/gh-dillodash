@@ -338,9 +338,9 @@ func clipLeft(s string, cols int) string {
 
 // EllipSegs clips segments to width cells and, when something was cut,
 // ends them in the ellipsis so the cut is visible. A chip (a run that
-// opens and closes on a "cap:" segment) keeps both edges: its label is
-// cut inside them ("▐needs app…▌"), or the chip goes whole when not even
-// a few cells of its label fit.
+// opens and closes on a "cap:" segment) shows whole or not at all: a cut
+// that falls inside one drops it, and the ellipsis follows what came
+// before it.
 func EllipSegs(segs []Seg, width int) []Seg {
 	if SegsWidth(segs) <= width {
 		return segs
@@ -369,49 +369,14 @@ func EllipSegs(segs []Seg, width int) []Seg {
 		out = append(out, segs[i])
 		used += w
 	}
-	// out is segs[:i]: the indexes agree
-	if open >= 0 {
-		return ellipChip(segs, open, width, more) // the cut falls inside a chip
+	switch {
+	case open >= 0: // the cut falls inside a chip: it goes whole
+		out = out[:open]
+	case isCap(segs[i].Style): // a left cap with no room for its label
+	default:
+		out = append(out, ClipSegs(segs[i:], room-used)...)
 	}
-	if isCap(segs[i].Style) {
-		// a left cap with no room for its label: the chip goes whole
-		return append(out, Seg{Text: more, Style: lastStyle(out)})
-	}
-	out = append(out, ClipSegs(segs[i:], room-used)...)
 	return append(out, Seg{Text: more, Style: lastStyle(out)})
-}
-
-// ellipChip is segs up to the chip whose left cap is segs[start], then
-// that chip cut inside its caps to end within width; or, when its label
-// would keep fewer than three cells, the segments before it and the
-// ellipsis.
-func ellipChip(segs []Seg, start, width int, more string) []Seg {
-	kept := append([]Seg(nil), segs[:start]...)
-	end := start + 1
-	for end < len(segs) && segs[end].Style != segs[start].Style {
-		end++
-	}
-	left := segs[start]
-	rw := 0
-	if end < len(segs) {
-		rw = Width(segs[end].Text)
-	}
-	avail := width - SegsWidth(kept) - Width(left.Text) - rw - Width(more)
-	if avail < 3 {
-		return append(kept, Seg{Text: more, Style: lastStyle(kept)})
-	}
-	body := ClipSegs(segs[start+1:min(end, len(segs))], avail)
-	out := append(kept, left)
-	out = append(out, body...)
-	style := left.Style[len(capPrefix):]
-	if len(body) > 0 {
-		style = body[len(body)-1].Style
-	}
-	out = append(out, Seg{Text: more, Style: style})
-	if end < len(segs) {
-		out = append(out, segs[end])
-	}
-	return out
 }
 
 // capPrefix marks a chip's edge segment (scenes.Chip).

@@ -958,7 +958,7 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 			gut := scenes.Gutter(m.fx, identKey(row.Ident()), sel, breathe, age, has)
 			c.PutSegs(y, 0, append(gut, text.S(" ", "text")), right, sel, false)
 			lr := laid[idx]
-			c.PutSegs(y, 2, lr.segs, min(lr.rowW-1, right), sel, false)
+			c.PutSegs(y, 2, lr.segs, min(2+lr.limit, right), sel, false)
 			if lr.chip != nil {
 				c.PutSegs(y, lr.chipX, lr.chip, min(w-1, right), sel, false)
 			}
@@ -984,6 +984,7 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 type laidRow struct {
 	segs  []text.Seg
 	rowW  int
+	limit int // the cells it may fill from column 2
 	chip  []text.Seg
 	chipX int
 }
@@ -1026,16 +1027,23 @@ func (m *Model) layRows(first, visible, w int, L, Lpin map[string]workflow.Layou
 					}
 				}
 			}
+			// a row stops a cell short of the scrollbar; a your-turn row
+			// may end a cell before its key's chip (a chip's closing cap
+			// needs that cell more than the gap does)
+			lr.limit = max(0, lr.rowW-3)
+			if lr.chip != nil {
+				lr.limit = max(0, lr.rowW-2)
+			}
 			out[idx] = lr
 			segs = append(segs, m.rowSegs(row, lay, lr.rowW, idx-first))
-			limits = append(limits, max(0, lr.rowW-3))
+			limits = append(limits, lr.limit)
 		}
 		alignGrid(segs, limits)
 		for k, sg := range segs {
 			lr := out[a+k]
-			// a row wider than its room ends on an ellipsis, a chip with
-			// both its edges, never cut by the edge
-			lr.segs = text.EllipSegs(unmark(sg), limits[k])
+			// a row wider than its room (its trailing blanks aside) ends
+			// on an ellipsis; a chip shows whole or not at all
+			lr.segs = text.EllipSegs(unmark(trimRight(sg)), limits[k])
 			out[a+k] = lr
 		}
 		a = b
@@ -1043,43 +1051,67 @@ func (m *Model) layRows(first, visible, w int, L, Lpin map[string]workflow.Layou
 	return out
 }
 
-// minAlignedTitle is the least a row's title keeps when its columns move
-// right onto its section's grid; a row that would keep less stays put.
-const minAlignedTitle = 16
-
 // alignGrid puts a section's rows on one grid: the chip, then the
-// author, then the title of every row that has one starts at the column
-// where that section's row with it furthest right starts it, so a run,
-// a release and a PR in one section read down the same columns. limits
-// are the rows' widths; a row whose title would keep fewer than
-// minAlignedTitle cells, or one with no title that would be cut, is left
-// where it is.
+// author, then the title of every row that draws one starts at the
+// column where the section's row with it furthest right starts it, so a
+// run, a release and a PR in one section read down the same columns. A
+// row joins the grid only while it loses nothing to it: once padded it
+// must still fit its limit (limits are the rows' widths), or be no
+// wider than it was. A row that would lose part of its title keeps its
+// own layout, and the grid is drawn again without it.
 func alignGrid(rows [][]text.Seg, limits []int) {
-	for _, col := range []text.Attr{text.ColChip, text.ColWho, text.ColTitle} {
-		target := -1
-		for _, r := range rows {
-			if x, _ := text.ColAt(r, col); x > target {
-				target = x
+	on := make([]bool, len(rows))
+	for k := range on {
+		on[k] = true
+	}
+	for {
+		out := append([][]text.Seg(nil), rows...)
+		for _, col := range []text.Attr{text.ColChip, text.ColWho, text.ColTitle} {
+			target := -1
+			for k, r := range out {
+				if x, _ := text.ColAt(r, col); on[k] && x > target {
+					target = x
+				}
+			}
+			for k, r := range out {
+				x, i := text.ColAt(r, col)
+				if !on[k] || x < 0 || x >= target {
+					continue // a column the row does not draw is skipped
+				}
+				pad := append(append([]text.Seg(nil), r[:i]...), text.S(strings.Repeat(" ", target-x), "text"))
+				out[k] = append(pad, r[i:]...)
 			}
 		}
-		if target < 0 {
-			continue
+		dropped := false
+		for k := range out {
+			if w := text.SegsWidth(trimRight(out[k])); on[k] && w > limits[k] && w > text.SegsWidth(trimRight(rows[k])) {
+				on[k], dropped = false, true
+			}
 		}
-		for k, r := range rows {
-			x, i := text.ColAt(r, col)
-			if x < 0 || x == target {
-				continue
+		if !dropped {
+			for k := range out {
+				if on[k] {
+					rows[k] = out[k]
+				}
 			}
-			pad := target - x
-			if tx, _ := text.ColAt(r, text.ColTitle); tx >= 0 && limits[k]-(tx+pad) < minAlignedTitle {
-				continue
-			} else if tx < 0 && text.SegsWidth(r)+pad > limits[k] {
-				continue // no title to give the room (a night's timeline): it stays whole
-			}
-			out := append(append([]text.Seg(nil), r[:i]...), text.S(strings.Repeat(" ", pad), "text"))
-			rows[k] = append(out, r[i:]...)
+			return
 		}
 	}
+}
+
+// trimRight drops the blank cells a row ends with (a padded column with
+// nothing after it), so they never count against its room.
+func trimRight(segs []text.Seg) []text.Seg {
+	out := append([]text.Seg(nil), segs...)
+	for len(out) > 0 {
+		last := &out[len(out)-1]
+		if t := strings.TrimRight(last.Text, " "); t != "" {
+			last.Text = t
+			break
+		}
+		out = out[:len(out)-1]
+	}
+	return out
 }
 
 // unmark drops the column marks before the segments are drawn.

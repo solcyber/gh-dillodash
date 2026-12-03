@@ -7,23 +7,16 @@ func chip(label, style string) []Seg {
 	return []Seg{S("▐", "cap:"+style), S(label, style), S("▌", "cap:"+style)}
 }
 
-// TestEllipSegsKeepsAChipsEdges: a cut that falls inside a chip cuts its
-// label inside both caps; with no room for a few cells of label the chip
-// goes whole. It never loses its closing cap and runs into what follows.
-func TestEllipSegsKeepsAChipsEdges(t *testing.T) {
+// TestEllipSegsKeepsChipsWhole: a cut that falls inside a chip drops
+// the chip whole; it never shows a cut label or loses its closing cap
+// and runs into what follows.
+func TestEllipSegsKeepsChipsWhole(t *testing.T) {
 	row := append([]Seg{S("#91  ", "num")}, chip("needs approval", "chip.await")...)
 	row = append(row, S(" release/2026-10-28", "title"))
-	got := SegsText(EllipSegs(row, 18))
-	if got != "#91  ▐needs appr…▌" || Width(got) != 18 {
-		t.Errorf("cut inside the chip: %q (%d cells)", got, Width(got))
-	}
-	// the right cap alone does not fit: the label gives a cell
-	if got := SegsText(EllipSegs(row, 21)); got != "#91  ▐needs approva…▌" {
-		t.Errorf("cut at the right cap: %q", got)
-	}
-	// no room for three cells of label: the chip goes, the cut shows
-	if got := SegsText(EllipSegs(row, 9)); got != "#91  …" {
-		t.Errorf("no room for the chip: %q", got)
+	for _, w := range []int{9, 18, 21} {
+		if got := SegsText(EllipSegs(row, w)); got != "#91  …" {
+			t.Errorf("width %d: %q", w, got)
+		}
 	}
 	// a cut after the chip is a plain cut
 	if got := SegsText(EllipSegs(row, 26)); got != "#91  ▐needs approval▌ rel…" {

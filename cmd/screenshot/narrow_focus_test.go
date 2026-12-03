@@ -184,20 +184,14 @@ func TestSectionsShareAGrid(t *testing.T) {
 		t.Errorf("the label chip is cut with room to spare: %q", l)
 	}
 
+	// your turn: the rows that fit join one grid (the runs and the
+	// release); a row that would lose part of its title to it keeps its
+	// own layout and its whole title
 	lines = screen(t, day, 140, 40)
-	grid := columns(t, lines, "your turn", "pull requests", func(l string) []string {
-		return []string{"▐"}
-	})
-	for _, c := range grid[1:] {
-		if c[0] != grid[0][0] {
-			t.Errorf("your turn: chips at %v%s", grid, dump(lines))
-			break
-		}
-	}
 	a, _ := find(lines, "your turn")
 	b, _ := find(lines, "pull requests")
 	at := -1
-	for _, title := range []string{"deploy tier=prod", "release/2026-10-28", "widen the deploy", "waiting for store"} {
+	for _, title := range []string{"deploy tier=prod", "deploy tier=stg", "release/2026-10-28"} {
 		i, l := find(lines[a:b], title)
 		if i < 0 {
 			t.Fatalf("no %q in your turn%s", title, dump(lines))
@@ -207,5 +201,10 @@ func TestSectionsShareAGrid(t *testing.T) {
 			t.Errorf("your turn: %q at %d, the row above's title at %d%s", title, col, at, dump(lines))
 		}
 		at = col
+	}
+	for _, whole := range []string{"widen the deploy role to the warehouse functions", "waiting for store revi"} { // as much as without the grid
+		if i, _ := find(lines[a:b], whole); i < 0 {
+			t.Errorf("your turn cut %q to fit the grid%s", whole, dump(lines))
+		}
 	}
 }

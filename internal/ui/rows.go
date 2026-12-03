@@ -431,9 +431,15 @@ func (m *Model) listLayout(w int) map[string]workflow.Layout {
 			"author": workflow.AuthorW(m, maxw(iss, author, 14)),
 			"age":    3,
 		}
-		// the label chip takes the room the title can spare: the whole
-		// label while the title keeps 40 cells, never under 16
-		spare := w - (4 + numW + 1) - (cols["count"] + 1) - (cols["author"] + 1) - (cols["age"] + 1) - 40
+		// the label chip takes only the room no title needs: the whole
+		// label while the longest title still fits whole, never under 16
+		title := maxw(iss, func(r workflow.Row) string {
+			if t, ok := r.Meta["title"].(string); ok && t != "" {
+				return t
+			}
+			return r.Item.(*model.Issue).Title
+		}, 999)
+		spare := w - 3 - 2 - (numW + 1) - 1 - (cols["count"] + 1) - (cols["author"] + 1) - (cols["age"] + 1) - title
 		cols["chip"] = maxw(iss, func(r workflow.Row) string { return m.issueLabel(r, 99) }, max(16, spare-2)) + 2
 		lay["issue"] = fit(cols, w, numW, "age", "author", "count", "chip")
 	}

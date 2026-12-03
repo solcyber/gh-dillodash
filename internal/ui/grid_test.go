@@ -17,14 +17,14 @@ func inUnicode(t *testing.T) {
 }
 
 // TestAlignGridLeavesATitleItsRoom: a row moves onto its section's grid
-// only while its title keeps minAlignedTitle cells, and a row with no
-// title (a night's timeline) only when nothing of it is cut.
+// only while its title still fits whole, and a row with no title (a
+// night's timeline) only when nothing of it is cut.
 func TestAlignGridLeavesATitleItsRoom(t *testing.T) {
 	row := func(lead string, title string) []text.Seg {
 		return []text.Seg{text.S(lead, "num"), text.Mark(text.S(title, "title"), text.ColTitle)}
 	}
 	rows := [][]text.Seg{row("#1 repo chip ", "a title"), row("#2 ", "another title"), row("#3 ", "x")}
-	alignGrid(rows, []int{60, 60, 14})
+	alignGrid(rows, []int{60, 60, 13})
 	x0, _ := text.ColAt(rows[0], text.ColTitle)
 	x1, _ := text.ColAt(rows[1], text.ColTitle)
 	x2, _ := text.ColAt(rows[2], text.ColTitle)
@@ -32,7 +32,7 @@ func TestAlignGridLeavesATitleItsRoom(t *testing.T) {
 		t.Errorf("titles at %d and %d, want 13", x0, x1)
 	}
 	if x2 != 3 {
-		t.Errorf("a row whose title would keep too little moved: %d", x2)
+		t.Errorf("a row whose title would be cut moved: %d", x2)
 	}
 	timeline := [][]text.Seg{
 		{text.S("#20 ", "num"), text.MarkFirst([]text.Seg{text.S("▐", "cap:c"), text.S("x", "c"), text.S("▌", "cap:c")}, text.ColChip)[0], text.S("x", "c"), text.S("▌", "cap:c"), text.S(" 22:00 ───── 23:00", "faint")},
