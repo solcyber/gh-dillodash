@@ -148,9 +148,10 @@ type part struct {
 }
 
 // clockSegs is the header clock, "2026-11-03 04:12:33.45 UTC  23:12:33.45
-// EST": hundredths with motion on, whole seconds on a still dashboard.
+// EST": hundredths with motion on while watched (liveClock), whole
+// seconds on a still or unwatched dashboard.
 func (m *Model) clockSegs() []text.Seg {
-	s := m.clockLoc.Dual(clock.Now(), fx.Motion == "full")
+	s := m.clockLoc.Dual(clock.Now(), m.liveClock())
 	utc, local, _ := strings.Cut(s, " UTC  ")
 	j := strings.LastIndex(local, " ")
 	return []text.Seg{
