@@ -425,13 +425,22 @@ func (m *Model) listLayout(w int) map[string]workflow.Layout {
 	}
 	if iss := byKind["issue"]; len(iss) > 0 {
 		cols := workflow.Layout{
-			"chip": maxw(iss, func(r workflow.Row) string { return m.issueLabel(r) }, 18) + 2,
 			"count": maxw(iss, func(r workflow.Row) string {
 				return glyphs.Ico("comment") + fmt.Sprint(r.Item.(*model.Issue).Comments.TotalCount)
 			}, 99),
 			"author": workflow.AuthorW(m, maxw(iss, author, 14)),
 			"age":    3,
 		}
+		// the label chip takes only the room no title needs: the whole
+		// label while the longest title still fits whole, never under 16
+		title := maxw(iss, func(r workflow.Row) string {
+			if t, ok := r.Meta["title"].(string); ok && t != "" {
+				return t
+			}
+			return r.Item.(*model.Issue).Title
+		}, 999)
+		spare := w - 3 - 2 - (numW + 1) - 1 - (cols["count"] + 1) - (cols["author"] + 1) - (cols["age"] + 1) - title
+		cols["chip"] = maxw(iss, func(r workflow.Row) string { return m.issueLabel(r, 99) }, max(16, spare-2)) + 2
 		lay["issue"] = fit(cols, w, numW, "age", "author", "count", "chip")
 	}
 	for kind, rk := range m.wf.RowKinds() {
@@ -466,15 +475,16 @@ func fit(cols workflow.Layout, w, numW int, dropOrder ...string) workflow.Layout
 	return cols
 }
 
-// issueLabel is an issue row's chip: its first label, or "issue"; a
-// workflow may override it through Row.Meta["label"].
-func (m *Model) issueLabel(r workflow.Row) string {
+// issueLabel is an issue row's chip, at most max cells: its first
+// label, or "issue"; a workflow may override it through
+// Row.Meta["label"].
+func (m *Model) issueLabel(r workflow.Row, max int) string {
 	if l, ok := r.Meta["label"].(string); ok && l != "" {
-		return text.Ellip(l, 16)
+		return text.Ellip(l, max)
 	}
 	i := r.Item.(*model.Issue)
 	if names := i.Labels.Names(); len(names) > 0 {
-		return text.Ellip(names[0], 16)
+		return text.Ellip(names[0], max)
 	}
 	return "issue"
 }
@@ -561,7 +571,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		}
 		segs = append(segs, text.S(text.Pad(text.EllipLeft(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num")))
 		if cw, ok := L["chip"]; ok {
-			segs = append(segs, text.PadSegs(scenes.GlintChip(label, style, pos, ambient, mono), cw)...)
+			segs = append(segs, text.MarkFirst(text.PadSegs(scenes.GlintChip(label, style, pos, ambient, mono), cw), text.ColChip)...)
 			segs = append(segs, text.S(" ", "text"))
 		}
 		c, _ := m.ciOf(item)
@@ -575,7 +585,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		}
 		if aw, ok := L["author"]; ok {
 			a := text.OrQ(item.Author.Login)
-			segs = append(segs, text.S(text.Pad(text.Ellip(m.who(a, true), aw), aw)+" ", m.authorStyle(a)))
+			segs = append(segs, text.Mark(text.S(text.Pad(text.Ellip(m.who(a, true), aw), aw)+" ", m.authorStyle(a)), text.ColWho))
 		}
 		if aw, ok := L["age"]; ok {
 			age, st := clock.ShortAge(item.UpdatedAt, clock.Now())
@@ -607,7 +617,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 			}
 		}
 		sw := min(text.Width(suffix), max(0, room-16))
-		segs = append(segs, text.S(text.Ellip(item.Title, room-sw), tstyle))
+		segs = append(segs, text.Mark(text.S(text.Ellip(item.Title, room-sw), tstyle), text.ColTitle))
 		segs = append(segs, note...)
 		if suffix != "" {
 			st := "failnames"
@@ -625,7 +635,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		}
 		segs = append(segs, text.S(text.Pad(text.EllipLeft(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num.issue")))
 		if cw, ok := L["chip"]; ok {
-			segs = append(segs, text.PadSegs(scenes.Chip(m.issueLabel(row), "chip.label"), cw)...)
+			segs = append(segs, text.MarkFirst(text.PadSegs(scenes.Chip(m.issueLabel(row, cw-2), "chip.label"), cw), text.ColChip)...)
 			segs = append(segs, text.S(" ", "text"))
 		}
 		if cw, ok := L["count"]; ok {
@@ -637,7 +647,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		}
 		if aw, ok := L["author"]; ok {
 			a := text.OrQ(item.Author.Login)
-			segs = append(segs, text.S(text.Pad(text.Ellip(m.who(a, true), aw), aw)+" ", m.authorStyle(a)))
+			segs = append(segs, text.Mark(text.S(text.Pad(text.Ellip(m.who(a, true), aw), aw)+" ", m.authorStyle(a)), text.ColWho))
 		}
 		if aw, ok := L["age"]; ok {
 			age, st := clock.ShortAge(item.UpdatedAt, clock.Now())
@@ -648,14 +658,14 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		// its manifest row), or say what the row is for instead
 		if f, ok := row.Meta[workflow.TitleSegs].(func(int) []text.Seg); ok {
 			if ts := f(room); len(ts) > 0 && text.SegsWidth(ts) <= room {
-				return append(segs, ts...)
+				return append(segs, ts...) // a drawing, not a title: off the grid
 			}
 		}
 		if t, ok := row.Meta["title"].(string); ok && t != "" {
-			segs = append(segs, text.S(text.Ellip(t, room), "faint"))
+			segs = append(segs, text.Mark(text.S(text.Ellip(t, room), "faint"), text.ColTitle))
 			return segs
 		}
-		segs = append(segs, text.S(text.Ellip(item.Title, room), "title"))
+		segs = append(segs, text.Mark(text.S(text.Ellip(item.Title, room), "title"), text.ColTitle))
 		return segs
 	}
 	if rk, ok := m.wf.RowKinds()[row.Kind]; ok && rk.Segs != nil {
@@ -699,15 +709,15 @@ func (m *Model) headerSegs(row workflow.Row, w, pos int) []text.Seg {
 			text.S(glyphs.Ico("clock"), "subsection"),
 		}
 		room := w - 2 - text.SegsWidth(segs)
-		// on a narrow screen the attendance and the rest are clipped
-		// first; the countdown goes only when the label alone fills it
-		if text.Width(label)+text.SegsWidth(extra) > room {
-			extra = nil
+		// on a narrow screen whole fields go, the last first (the
+		// workflow puts its least important last); the countdown goes
+		// only when the label alone fills the row
+		fields := [][]text.Seg{{text.S(text.Ellip(label, room), "subsection")}}
+		if len(extra) > 0 {
+			fields = append(fields, extra)
 		}
-		more = text.ClipSegs(more, max(0, room-text.Width(label)-text.SegsWidth(extra)))
-		segs = append(segs, text.S(text.Ellip(label, room), "subsection"))
-		segs = append(segs, extra...)
-		segs = append(segs, more...)
+		fields = append(fields, text.Fields(more)...)
+		segs = append(segs, text.FitFields(fields, room)...)
 		segs = append(segs, text.S(" ", "text"))
 	} else if isTurn, _ := row.Meta["turn"].(bool); isTurn && txt == turnHeader {
 		// the your-turn section with nothing in it: one line that says so,

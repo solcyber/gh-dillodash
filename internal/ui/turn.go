@@ -345,5 +345,6 @@ func doNextTurn(m *Model, k widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	m.selected = i
 	m.cursorPlaced = true
 	m.leaveTrail(was)
+	m.cursorMoved(was)
 	return nil
 }

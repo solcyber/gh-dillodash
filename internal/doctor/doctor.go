@@ -41,7 +41,8 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	fmt.Fprintf(w, "config: %s\n", cfg.Path)
 	var src config.Source
 	var pulled bool
-	if raw, err := os.ReadFile(cfg.Path); err == nil {
+	raw, rerr := os.ReadFile(cfg.Path)
+	if rerr == nil {
 		if src, pulled = config.ParseSource(raw); pulled {
 			fmt.Fprintf(w, "  source: %s @ %s, pulled %s\n", src.Spec(), model.ShortSHA(src.SHA), ago(src.At))
 		}
@@ -49,24 +50,68 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	for _, warn := range cfg.Warnings {
 		fmt.Fprintf(w, "  warning: %s\n", warn)
 	}
+	// config init's example repo is not a repo anyone reviews: say so,
+	// not that the token cannot see it; the sign-in is still checked, so
+	// a new user learns both at once
+	ph := config.Placeholders(raw, cfg.Reviews.Repos)
 	fmt.Fprintf(w, "reviews: %s\n", joinRepos(cfg.Reviews.Repos))
+	if len(ph) > 0 {
+		fmt.Fprintf(w, "  FAILED: %s is the starter config's placeholder; put your own owner/name in [reviews] repos, then run config check again\n", strings.Join(ph, ", "))
+	}
 	if len(cfg.Reviews.Requested) > 0 {
 		fmt.Fprintf(w, "requested: %s (only PRs that ask for your review, that you reviewed or opened)\n", joinRepos(cfg.Reviews.Requested))
 	}
 	if len(cfg.Reviews.RequestedOrgs) > 0 {
 		fmt.Fprintf(w, "requested orgs: %s (the same PRs, in any repo of the organization)\n", strings.Join(cfg.Reviews.RequestedOrgs, ", "))
 	}
-	gh, err := ghapi.New(ghapi.Options{Host: cfg.GitHub.Host, Version: version, Timeout: 15 * time.Second})
+	gh, err := newClient(ghapi.Options{Host: cfg.GitHub.Host, Version: version, Timeout: 15 * time.Second})
 	if err != nil {
 		fmt.Fprintf(w, "auth: FAILED: %s\n", err)
-		return ErrFailed
+		return ErrSetup
+	}
+	if len(ph) > 0 {
+		// the repos are not worth probing; the login is
+		if me, err := signIn(ctx, w, gh); err == nil {
+			fmt.Fprintf(w, "login: %s\n", me)
+		}
+		return ErrSetup
 	}
 	return Report(ctx, w, cfg, gh, src, pulled)
+}
+
+// newClient builds the client from the gh login; tests replace it, so a
+// check never reaches GitHub from a test.
+var newClient = func(o ghapi.Options) (Client, error) { return ghapi.New(o) }
+
+// signIn prints the host and where the token came from, and reads the
+// login: ErrSetup when it cannot.
+func signIn(ctx context.Context, w io.Writer, gh Client) (string, error) {
+	fmt.Fprintf(w, "host: %s\ntoken: from %s\n", gh.Host(), gh.TokenSource())
+	if ghapi.TokenFromEnv(gh.TokenSource()) {
+		fmt.Fprintf(w, "  note: %s in the environment overrides the gh login (gh auth status shows it); unset it to use gh's account\n", gh.TokenSource())
+	}
+	me, err := gh.Whoami(ctx)
+	if err != nil {
+		fmt.Fprintf(w, "login: FAILED: %s\n", err)
+		return "", ErrSetup
+	}
+	return me, nil
 }
 
 // ErrFailed is what Run returns for anything the report printed as
 // FAILED, so the caller prints one summary line, not the detail twice.
 var ErrFailed = errors.New("config check failed (see above)")
+
+// ErrSetup is ErrFailed (errors.Is says so) for what stops the check
+// before it can look at anything: no sign-in, or the starter config's
+// placeholder repo. The command exits 2 for it, as help says of usage,
+// config and sign-in problems.
+var ErrSetup error = setupError{}
+
+type setupError struct{}
+
+func (setupError) Error() string        { return ErrFailed.Error() }
+func (setupError) Is(target error) bool { return target == ErrFailed }
 
 // BotHint is the second half of the bot-login message: how to run as
 // yourself, which depends on where the token came from.
@@ -111,14 +156,9 @@ func approversLine(ctx context.Context, w io.Writer, cfg *config.Config, gh Clie
 // reviews, comments and merges as the bot, and the audit trail of who
 // approved is only meaningful when it is the human who decided.
 func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src config.Source, pulled bool) error {
-	fmt.Fprintf(w, "host: %s\ntoken: from %s\n", gh.Host(), gh.TokenSource())
-	if ghapi.TokenFromEnv(gh.TokenSource()) {
-		fmt.Fprintf(w, "  note: %s in the environment overrides the gh login (gh auth status shows it); unset it to use gh's account\n", gh.TokenSource())
-	}
-	me, err := gh.Whoami(ctx)
+	me, err := signIn(ctx, w, gh)
 	if err != nil {
-		fmt.Fprintf(w, "login: FAILED: %s\n", err)
-		return ErrFailed
+		return err
 	}
 	var botErr error
 	if cfg.Bots.IsBot(me) {

@@ -658,7 +658,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 	return map[string]workflow.RowKind{
 		RowRun: {
 			Icon:   "shield",
-			Browse: "run",
+			Browse: "run", // Enter opens it on GitHub, as o does
 			Layout: w.layout,
 			Author: func(r workflow.Row) string {
 				if it, ok := r.Item.(*Item); ok {
@@ -673,14 +673,6 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 					return ""
 				}
 				return runURL(app, it)
-			},
-			Open: func(app workflow.App, row workflow.Row) bool {
-				it, ok := row.Item.(*Item)
-				if !ok {
-					return false
-				}
-				app.Notice(it.where() + " is an Actions run, not a PR — " + runURL(app, it) + " — o opens it; D approves it")
-				return true
 			},
 			NumText: func(row workflow.Row) string {
 				if it, ok := row.Item.(*Item); ok {
@@ -831,7 +823,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}
 	if cw, ok := L["chips"]; ok {
-		segs = append(segs, text.PadSegs(text.ClipSegs(chipSegs(it, pos), cw), cw)...)
+		segs = append(segs, text.MarkFirst(text.PadSegs(text.ClipSegs(chipSegs(it, pos), cw), cw), text.ColChip)...)
 		segs = append(segs, text.S(" ", "text"))
 	}
 	if ww, ok := L["workflow"]; ok {
@@ -842,7 +834,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	}
 	if aw, ok := L["actor"]; ok {
 		a := text.OrQ(it.Run.Actor.Login)
-		segs = append(segs, text.S(text.Pad(text.Ellip(a, aw), aw)+" ", authorStyle(app, a)))
+		segs = append(segs, text.Mark(text.S(text.Pad(text.Ellip(a, aw), aw)+" ", authorStyle(app, a)), text.ColWho))
 	}
 	if aw, ok := L["age"]; ok {
 		age, st := clock.ShortAge(it.Run.CreatedAt, app.Now())
@@ -853,7 +845,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		tstyle = "title.attn"
 	}
 	room := width - 3 - text.SegsWidth(segs)
-	return append(segs, text.S(text.Ellip(it.Title(), room), tstyle))
+	return append(segs, text.Mark(text.S(text.Ellip(it.Title(), room), tstyle), text.ColTitle))
 }
 
 // SummarySegs is "N runs waiting" in the header, gold with ", M on you

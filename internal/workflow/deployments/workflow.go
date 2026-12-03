@@ -528,7 +528,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}
 	if cw, ok := L["chip"]; ok {
-		segs = append(segs, text.PadSegs(text.ClipSegs(w.chip(now, it), cw), cw)...)
+		segs = append(segs, text.MarkFirst(text.PadSegs(text.ClipSegs(w.chip(now, it), cw), cw), text.ColChip)...)
 		segs = append(segs, text.S(" ", "text"))
 	}
 	if rw, ok := L["ref"]; ok {
@@ -539,7 +539,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		if it.Deploy != nil {
 			a = text.OrQ(it.Deploy.Creator.Login)
 		}
-		segs = append(segs, text.S(text.Pad(text.Ellip(a, aw), aw)+" ", "author"))
+		segs = append(segs, text.Mark(text.S(text.Pad(text.Ellip(a, aw), aw)+" ", "author"), text.ColWho))
 	}
 	if aw, ok := L["age"]; ok {
 		age, st := clock.ShortAge(it.At(), now)
@@ -555,7 +555,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		tstyle = "title.attn"
 	}
 	room := width - 3 - text.SegsWidth(segs)
-	return append(segs, text.S(text.Ellip(title, room), tstyle))
+	return append(segs, text.Mark(text.S(text.Ellip(title, room), tstyle), text.ColTitle))
 }
 
 // SummarySegs is "N stale deployments" in the header when any is stale;

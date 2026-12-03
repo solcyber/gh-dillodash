@@ -156,6 +156,10 @@ type Client interface {
 	// guards make right before a post.
 	PRHead(ctx context.Context, repo model.Repo, number int) (oid, state string, err error)
 	IssueDetail(ctx context.Context, repo model.Repo, number int) (*model.Issue, error)
+	// FindNumber says what #number is in each repo (FoundPR, FoundIssue,
+	// or "" for nothing), one aliased request for them all; a repo the
+	// token cannot see is left out of the map.
+	FindNumber(ctx context.Context, repos []model.Repo, number int) (map[model.Repo]string, error)
 	AssignableUsers(ctx context.Context, repo model.Repo) ([]model.Actor, error)
 	PRComments(ctx context.Context, repo model.Repo, number int) ([]model.Comment, error)
 	// IssuesWithLabel is the open issues carrying label (newest first,

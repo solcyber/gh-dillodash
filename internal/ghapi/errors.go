@@ -18,6 +18,9 @@ type Error struct {
 	Status  int
 	Message string
 	RetryAt time.Time
+	// NotFound: the number is no item of that kind in the repo (a PR
+	// read of an issue's number, or a number nothing has).
+	NotFound bool
 }
 
 // Error is the short, user-facing form: "GitHub 502 Bad Gateway" when
@@ -47,6 +50,13 @@ func (e *Error) Verbose() string {
 
 // IsRateLimit reports whether GitHub told us when to retry.
 func (e *Error) IsRateLimit() bool { return !e.RetryAt.IsZero() }
+
+// IsNotFound reports whether err says the number is no item of the
+// kind asked for in its repo.
+func IsNotFound(err error) bool {
+	e, ok := AsError(err)
+	return ok && e.NotFound
+}
 
 // AsError unwraps err to the *Error it carries, if any.
 func AsError(err error) (*Error, bool) {

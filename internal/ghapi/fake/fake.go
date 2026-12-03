@@ -53,6 +53,10 @@ type Client struct {
 
 	// User is Whoami's answer.
 	User string
+	// Hidden are repos the token cannot see (FindNumber leaves them out).
+	Hidden map[model.Repo]bool
+	// Finds counts FindNumber's requests.
+	Finds int
 	// HostName is Host's answer ("github.com" when empty); Source is
 	// TokenSource's ("keyring" when empty).
 	HostName string
@@ -289,6 +293,34 @@ func (f *Client) CallsFor(op string) []Call {
 	return out
 }
 
+// FindNumber answers from PRs and Issues; a repo in Hidden is one the
+// token cannot see (left out). Each call is recorded as a "find_number"
+// call, so a test can count the requests.
+func (f *Client) FindNumber(ctx context.Context, repos []model.Repo, number int) (map[model.Repo]string, error) {
+	if err := f.fail("find_number"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Finds++
+	out := map[model.Repo]string{}
+	for _, r := range repos {
+		if f.Hidden[r] {
+			continue
+		}
+		id := model.Ident{Repo: r, Number: number}
+		switch {
+		case f.PRs[id] != nil:
+			out[r] = ghapi.FoundPR
+		case f.Issues[id] != nil:
+			out[r] = ghapi.FoundIssue
+		default:
+			out[r] = ""
+		}
+	}
+	return out, nil
+}
+
 // Whoami is User.
 func (f *Client) Whoami(ctx context.Context) (string, error) {
 	if err := f.fail("whoami"); err != nil {
@@ -442,7 +474,7 @@ func (f *Client) PRDetail(ctx context.Context, repo model.Repo, number int) (*mo
 	defer f.mu.Unlock()
 	p, ok := f.PRs[model.Ident{Repo: repo, Number: number}]
 	if !ok {
-		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	// a copy, as the real client's every read is a new object: the
 	// caller enriches its answer, and two reads run side by side
@@ -470,7 +502,7 @@ func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (strin
 		if f.AnyHead != "" {
 			return f.AnyHead, "OPEN", nil
 		}
-		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	return p.HeadRefOid, p.State, nil
 }
@@ -484,7 +516,7 @@ func (f *Client) IssueDetail(ctx context.Context, repo model.Repo, number int) (
 	defer f.mu.Unlock()
 	i, ok := f.Issues[model.Ident{Repo: repo, Number: number}]
 	if !ok {
-		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not an issue in %s", number, repo)}
+		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not an issue in %s", number, repo), NotFound: true}
 	}
 	c := *i // a new object per read, as the real client's
 	if c.Repo.IsZero() {

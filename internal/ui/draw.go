@@ -16,6 +16,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/text"
 	"github.com/solcyber/gh-dillodash/internal/theme"
 	"github.com/solcyber/gh-dillodash/internal/widgets"
+	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
 
 // draw paints one frame: the dashboard, or in the room (room.go) the
@@ -619,7 +620,7 @@ func (m *Model) drawStatus(c *canvas.Canvas, h, w int) {
 		if len(segs) == 0 {
 			return
 		}
-		c.PutSegs(h-2, 0, text.EllipSegs(segs, max(0, w-1)), w, false, false)
+		c.PutSegs(h-2, 0, ellipStatus(segs, max(0, w-1)), w, false, false)
 		return
 	}
 	if reveal, ok := m.fx.T("toast"); ok { // types itself in
@@ -630,7 +631,25 @@ func (m *Model) drawStatus(c *canvas.Canvas, h, w int) {
 		x = max(0, fx.ShakeDX(shake))
 	}
 	// a message wider than the line ends in an ellipsis: e shows it whole
-	c.PutSegs(h-2, x, text.EllipSegs(segs, max(0, w-1-x)), w, false, false)
+	c.PutSegs(h-2, x, ellipStatus(segs, max(0, w-1-x)), w, false, false)
+}
+
+// ellipStatus fits a status line in width with EllipSegs, but a URL is
+// shown whole or not at all: one cut mid-way reads as another address.
+// The cut moves back to the space before it (e shows the line whole).
+func ellipStatus(segs []text.Seg, width int) []text.Seg {
+	out := text.EllipSegs(segs, width)
+	if text.SegsWidth(segs) <= width || len(out) == 0 {
+		return out
+	}
+	full := text.SegsText(out)
+	body := strings.TrimSuffix(full, out[len(out)-1].Text)
+	i := strings.LastIndex(body, " ")
+	if i < 0 || !strings.Contains(body[i+1:], "://") && !strings.HasPrefix(body[i+1:], "http") {
+		return out
+	}
+	more := out[len(out)-1]
+	return append(text.ClipSegs(segs, text.Width(body[:i+1])), more)
 }
 
 // drawMessage is the e overlay: the last status or error message in
@@ -748,25 +767,33 @@ func (m *Model) drawHelp(c *canvas.Canvas, h, w int) {
 			rows = append(rows, append([]text.Seg{label(l)}, helpKeySegs(line)...))
 		}
 	}
-	// a workflow's prose row: wrapped, its continuation lines indented
+	// a workflow's prose row: its entries ("D  on a waiting run: ...",
+	// "X  reject or cancel it", three spaces apart) packed whole, so a
+	// key never ends a line apart from its words; an entry wider than a
+	// line wraps at its words, indented under its key
 	addProse := func(name, body string) {
-		for i, line := range widgets.Wrap(body, textW-2) {
-			if i > 0 {
-				rows = append(rows, []text.Seg{label(""), text.S("  "+line, "text")})
+		segs := []text.Seg{label(name)}
+		for i, e := range strings.Split(body, "   ") {
+			if e = strings.TrimSpace(e); e == "" {
 				continue
 			}
-			// a row that leads with its key ("D  on a waiting run") shows
-			// the key in blue, as the key table does
-			if k, rest, ok := strings.Cut(line, " "); ok && k != "" && text.Width(k) <= 3 {
+			if i > 0 {
+				segs = append(segs, text.S("   ", "text"))
+			}
+			// a key is a short first word set off by two spaces
+			if k, rest, ok := strings.Cut(e, "  "); ok && k != "" && !strings.Contains(k, " ") && text.Width(k) <= 5 {
 				style := "md.inline"
 				if actsHelpKey(k) {
 					style = "hint.key"
 				}
-				rows = append(rows, []text.Seg{label(name), text.S(k, style), text.S(" "+rest, "text")})
+				// (two one-space segments: a segment that starts with two
+				// spaces would begin a new field and part the key from it)
+				segs = append(segs, text.S(k, style), text.S(" ", "text"), text.S(" "+rest, "text"))
 				continue
 			}
-			rows = append(rows, []text.Seg{label(name), text.S(line, "text")})
+			segs = append(segs, text.S(e, "text"))
 		}
+		rows = append(rows, packFields(segs, 10+textW, []text.Seg{label("")}, []text.Seg{label(""), text.S("  ", "text")})...)
 	}
 	// the rule first: it explains the whole table
 	rows = append(rows, []text.Seg{label("rule"), text.S("Shift", "hint.key"), text.S(" acts (and asks first)   ", "text"),
@@ -817,9 +844,9 @@ func (m *Model) drawHelp(c *canvas.Canvas, h, w int) {
 			fit = append(fit, r)
 			continue
 		}
-		for _, ln := range markdown.Wrap(r, inner, nil, []text.Seg{label("")}, false) {
-			fit = append(fit, ln.Segs)
-		}
+		// whole fields ("/approve <id>", a chip and its words) move to
+		// the next line together
+		fit = append(fit, packFields(r, inner, []text.Seg{label("")}, []text.Seg{label("")})...)
 	}
 	rows = fit
 	full := min(h-2, len(rows)+4)
@@ -911,6 +938,7 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 		}
 	}
 	breathe := scenes.Breathe(fx.Ambient, theme.Current() == theme.Mono)
+	laid := m.layRows(first, visible, w, L, Lpin)
 	for i := 0; i < visible && first+i < n; i++ {
 		idx := first + i
 		row := m.rows[idx]
@@ -929,23 +957,10 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 			age, has := trail[idx]
 			gut := scenes.Gutter(m.fx, identKey(row.Ident()), sel, breathe, age, has)
 			c.PutSegs(y, 0, append(gut, text.S(" ", "text")), right, sel, false)
-			// a your-turn row ends with what its key does (the section is a
-			// to-do list); the row is laid out to stop short of it, so its
-			// text ends on an ellipsis, not cut under the chip
-			var chip []text.Seg
-			chipX, rowW, lay := 0, w, L[row.Kind]
-			if pinned(row) {
-				if chip = m.turnChip(row); chip != nil {
-					if chipX = min(w-1, right) - text.SegsWidth(chip); chipX > w/2 {
-						rowW, lay = chipX-1, Lpin[row.Kind]
-					} else {
-						chip = nil
-					}
-				}
-			}
-			c.PutSegs(y, 2, m.rowSegs(row, lay, rowW, i), min(rowW-1, right), sel, false)
-			if chip != nil {
-				c.PutSegs(y, chipX, chip, min(w-1, right), sel, false)
+			lr := laid[idx]
+			c.PutSegs(y, 2, lr.segs, min(2+lr.limit, right), sel, false)
+			if lr.chip != nil {
+				c.PutSegs(y, lr.chipX, lr.chip, min(w-1, right), sel, false)
 			}
 			if p, ok := row.Item.(*model.PR); ok && row.Kind == "pr" {
 				if cl, ok := m.ciOf(p); ok && strings.Contains(cl.Glyphs, "~") {
@@ -962,6 +977,151 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 	if n > visible {
 		scenes.Scrollbar(c, top, visible, n, first, w-1)
 	}
+}
+
+// laidRow is one list row ready to draw: its segments from column 2, the
+// width it stops short of, and a your-turn row's key chip and where.
+type laidRow struct {
+	segs  []text.Seg
+	rowW  int
+	limit int // the cells it may fill from column 2
+	chip  []text.Seg
+	chipX int
+}
+
+// layRows lays out the rows of every section on screen, whole sections
+// (rows above and below the screen too, so scrolling never shifts the
+// grid), then lines each section's columns up (alignGrid). A your-turn
+// row ends with what its key does (the section is a to-do list): it is
+// laid out to stop short of that chip, so its text ends on an
+// ellipsis, not cut under it.
+func (m *Model) layRows(first, visible, w int, L, Lpin map[string]workflow.Layout) map[int]laidRow {
+	n := len(m.rows)
+	lo, hi := first, min(n, first+visible)
+	for lo > 0 && m.rows[lo-1].Kind != "header" {
+		lo--
+	}
+	for hi < n && m.rows[hi].Kind != "header" {
+		hi++
+	}
+	out := map[int]laidRow{}
+	for a := lo; a < hi; {
+		if m.rows[a].Kind == "header" {
+			a++
+			continue
+		}
+		b := a
+		for b < hi && m.rows[b].Kind != "header" {
+			b++
+		}
+		var segs [][]text.Seg
+		var limits []int
+		for idx := a; idx < b; idx++ {
+			row := m.rows[idx]
+			lr := laidRow{rowW: w}
+			lay := L[row.Kind]
+			if pinned(row) {
+				if chip := m.turnChip(row); chip != nil {
+					if x := w - 1 - text.SegsWidth(chip); x > w/2 {
+						lr.chip, lr.chipX, lr.rowW, lay = chip, x, x-1, Lpin[row.Kind]
+					}
+				}
+			}
+			// a row stops a cell short of the scrollbar; a your-turn row
+			// may end a cell before its key's chip (a chip's closing cap
+			// needs that cell more than the gap does)
+			lr.limit = max(0, lr.rowW-3)
+			if lr.chip != nil {
+				lr.limit = max(0, lr.rowW-2)
+			}
+			out[idx] = lr
+			segs = append(segs, m.rowSegs(row, lay, lr.rowW, idx-first))
+			limits = append(limits, lr.limit)
+		}
+		alignGrid(segs, limits)
+		for k, sg := range segs {
+			lr := out[a+k]
+			// a row wider than its room (its trailing blanks aside) ends
+			// on an ellipsis; a chip shows whole or not at all
+			lr.segs = text.EllipSegs(unmark(trimRight(sg)), limits[k])
+			out[a+k] = lr
+		}
+		a = b
+	}
+	return out
+}
+
+// alignGrid puts a section's rows on one grid: the chip, then the
+// author, then the title of every row that draws one starts at the
+// column where the section's row with it furthest right starts it, so a
+// run, a release and a PR in one section read down the same columns. A
+// row joins the grid only while it loses nothing to it: once padded it
+// must still fit its limit (limits are the rows' widths), or be no
+// wider than it was. A row that would lose part of its title keeps its
+// own layout, and the grid is drawn again without it.
+func alignGrid(rows [][]text.Seg, limits []int) {
+	on := make([]bool, len(rows))
+	for k := range on {
+		on[k] = true
+	}
+	for {
+		out := append([][]text.Seg(nil), rows...)
+		for _, col := range []text.Attr{text.ColChip, text.ColWho, text.ColTitle} {
+			target := -1
+			for k, r := range out {
+				if x, _ := text.ColAt(r, col); on[k] && x > target {
+					target = x
+				}
+			}
+			for k, r := range out {
+				x, i := text.ColAt(r, col)
+				if !on[k] || x < 0 || x >= target {
+					continue // a column the row does not draw is skipped
+				}
+				pad := append(append([]text.Seg(nil), r[:i]...), text.S(strings.Repeat(" ", target-x), "text"))
+				out[k] = append(pad, r[i:]...)
+			}
+		}
+		dropped := false
+		for k := range out {
+			if w := text.SegsWidth(trimRight(out[k])); on[k] && w > limits[k] && w > text.SegsWidth(trimRight(rows[k])) {
+				on[k], dropped = false, true
+			}
+		}
+		if !dropped {
+			for k := range out {
+				if on[k] {
+					rows[k] = out[k]
+				}
+			}
+			return
+		}
+	}
+}
+
+// trimRight drops the blank cells a row ends with (a padded column with
+// nothing after it), so they never count against its room.
+func trimRight(segs []text.Seg) []text.Seg {
+	out := append([]text.Seg(nil), segs...)
+	for len(out) > 0 {
+		last := &out[len(out)-1]
+		if t := strings.TrimRight(last.Text, " "); t != "" {
+			last.Text = t
+			break
+		}
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+// unmark drops the column marks before the segments are drawn.
+func unmark(segs []text.Seg) []text.Seg {
+	out := make([]text.Seg, len(segs))
+	for i, s := range segs {
+		s.Extra &^= text.Cols
+		out[i] = s
+	}
+	return out
 }
 
 // drawDetail paints the open item's lines.
@@ -1134,4 +1294,58 @@ func boolW(b bool, n int) int {
 		return n
 	}
 	return 0
+}
+
+// packFields lays a row of fields (text.Fields: each starts at a
+// segment that begins with two spaces) onto lines of width cells: whole
+// fields, so a key stays with its words and "/approve <id>" or a chip
+// and what it means never part at a line's end. A line after the first
+// starts with indent (its field's leading spaces dropped); a field wider
+// than a line wraps at its words, its continuation under wrapIndent.
+func packFields(segs []text.Seg, width int, indent, wrapIndent []text.Seg) [][]text.Seg {
+	var out [][]text.Seg
+	var cur []text.Seg
+	fresh := true // cur holds nothing but its indent
+	for _, f := range text.Fields(segs) {
+		if !fresh && text.SegsWidth(cur)+text.SegsWidth(f) > width {
+			out = append(out, cur)
+			cur, fresh = append([]text.Seg(nil), indent...), true
+		}
+		if fresh && len(out) > 0 {
+			f = trimLead(f)
+		}
+		if text.SegsWidth(cur)+text.SegsWidth(f) > width {
+			// wider than a line by itself: its words wrap
+			lines := markdown.Wrap(append(append([]text.Seg(nil), cur...), f...), width, nil, wrapIndent, false)
+			for _, ln := range lines[:len(lines)-1] {
+				out = append(out, ln.Segs)
+			}
+			cur, fresh = lines[len(lines)-1].Segs, false
+			continue
+		}
+		cur = append(cur, f...)
+		fresh = false
+	}
+	if !fresh || len(out) == 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// trimLead drops the spaces a field starts with, and a separator
+// ("  ·  ") that only parted it from the field before.
+func trimLead(f []text.Seg) []text.Seg {
+	out := append([]text.Seg(nil), f...)
+	for len(out) > 0 {
+		t := strings.TrimLeft(out[0].Text, " ")
+		if strings.TrimSpace(t) == glyphs.G("sep") {
+			t = ""
+		}
+		if t != "" {
+			out[0].Text = t
+			break
+		}
+		out = out[1:]
+	}
+	return out
 }

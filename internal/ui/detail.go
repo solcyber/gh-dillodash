@@ -103,7 +103,9 @@ func (m *Model) issueLines(iss *model.Issue, wrap int) []text.Line {
 		meta = append(meta, text.S("  ", "text"))
 		meta = append(meta, scenes.Chip(lab, "chip.label")...)
 	}
-	lines = append(lines, markdown.Wrap(meta, wrap, nil, nil, false)...)
+	for _, l := range packFields(meta, wrap, nil, nil) {
+		lines = append(lines, text.Line{Segs: l})
+	}
 	lines = append(lines, text.Line{})
 	lines = append(lines, section("description", wrap, ""))
 	if m.detailPartial {
@@ -164,7 +166,10 @@ func (m *Model) prLines(pr *model.PR, wrap int) []text.Line {
 			meta = append(meta, m.ciSegs(c.Glyphs)...)
 		}
 	}
-	lines = append(lines, markdown.Wrap(meta, wrap, nil, nil, false)...)
+	// whole fields per line: "+84 −12 in 2 files" and "CI √√√" never part
+	for _, l := range packFields(meta, wrap, nil, nil) {
+		lines = append(lines, text.Line{Segs: l})
+	}
 	if s := model.StuckOf(pr, listed, m.me); s.Kind != model.StuckNone {
 		why := []text.Seg{text.S(glyphs.G("fail")+" ", "sum.attn"), text.S(s.Reason, "sum.attn")}
 		switch {

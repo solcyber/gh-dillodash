@@ -191,6 +191,10 @@ literal space, `--confirm-destroys=N` is present exactly when the plan
 destroys N ≥ 1 resources, and the reason has at least
 `outside_window_min_reason` characters and no `"`.
 
+The destroy flag's name is `confirm_destroys_flag` (default
+`--confirm-destroys`): set it to the flag your apply bot reads the
+destroy count from, and dillodash posts `<flag>=<N>` with it.
+
 **Replies and outcomes** dillodash reads back, by their first line:
 
 | Comment | Shown as |
