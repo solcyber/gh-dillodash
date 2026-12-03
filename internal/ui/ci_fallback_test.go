@@ -172,6 +172,7 @@ func TestApproveReachesTheWorkflowOnAnApprovedRelease(t *testing.T) {
 	p := withReleasePR(t, h)
 	p.ReviewDecision = "APPROVED"
 	p.Opinions.Nodes = []model.Review{{Author: model.Actor{Login: "alice"}, State: "APPROVED"}}
+	h.gh.AnyHead = p.HeadRefOid // the head re-read before the command: unmoved
 	h.load()
 	st, _ := h.m.wfState["release_pr"].(*releasepr.State)
 	if st == nil || len(st.Releases) != 1 {

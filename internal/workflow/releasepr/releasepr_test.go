@@ -73,6 +73,7 @@ func newWF(t *testing.T, window bool) (*Workflow, *wftest.App) {
 	}
 	w := New(ctx)
 	app := wftest.New(cfg, "alice")
+	app.Fake.AnyHead = "relsha" // makeRelease's head, unmoved
 	return w, app
 }
 
