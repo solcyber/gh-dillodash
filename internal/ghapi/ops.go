@@ -402,6 +402,20 @@ func (c *GitHub) WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, he
 	return out.WorkflowRuns, nil
 }
 
+// WorkflowBranchRuns is one page (1-based, 100 a page) of a workflow
+// file's runs whose head branch is branch, newest first: a busy
+// workflow's runs on one branch without paging through every other
+// branch's.
+func (c *GitHub) WorkflowBranchRuns(ctx context.Context, repo model.Repo, file, branch string, page int) ([]model.WorkflowRun, error) {
+	q := fmt.Sprintf("per_page=100&page=%d&branch=%s", max(1, page), url.QueryEscape(branch))
+	var out runsPage
+	path := repoPath(repo, "actions/workflows/"+url.PathEscape(file)+"/runs?"+q)
+	if err := c.restJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.WorkflowRuns, nil
+}
+
 // RunJobs is a run's jobs with their steps; GitHub's default filter
 // returns the latest attempt's jobs.
 func (c *GitHub) RunJobs(ctx context.Context, repo model.Repo, runID int64) ([]model.WorkflowJob, error) {

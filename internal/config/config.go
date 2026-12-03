@@ -582,7 +582,8 @@ type FailedRunsFollow struct {
 	// BranchGlob is a path.Match pattern ("lane/*") a run's branch must
 	// match: the run's own branch, else a word of its title (a run started
 	// by a dispatch runs on the default branch and names its branch in
-	// its run-name).
+	// its run-name). A pattern with no metacharacter ("main") is one
+	// branch: only its own runs are read.
 	BranchGlob string
 	// LookbackHours bounds the runs read: those created in the last this
 	// many hours.
