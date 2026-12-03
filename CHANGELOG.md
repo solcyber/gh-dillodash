@@ -1,5 +1,45 @@
 # Changelog
 
+## [2.15.0] — 2026-12-03
+
+A branch that lives on, such as `main`, can be watched for a red run, and
+a steady refresh no longer waits for the list before its preflight read.
+
+### Added
+
+- **Follow one branch's failed runs, such as `main`'s.** A `failed_runs`
+  `branch_glob` with no `*`, `?` or `[` names one branch, matched exactly.
+  Its row shows while that branch's newest run of the workflow failed,
+  and the next run that passes clears it, so an old failure never sits on
+  the dashboard once the branch is green again. Only that branch's runs
+  are read (one request, with the listing's branch filter), so on a
+  workflow that also runs on every pull request the branch's newest run
+  is never pushed out of reach, and no "older runs went unread" warning
+  appears. See [docs/workflows/failed-runs.md](docs/workflows/failed-runs.md).
+
+### Changed
+
+- **The preflight read goes out beside the list.** With
+  `preflight_workflow` set, the terraform workflow read the preflight runs
+  only after the list landed, so a steady refresh ended about the list's
+  time after its other reads. The repos the last refresh read are now
+  read again beside the list; a repo that gains its first unpassed head is
+  read once the list is in. The number of requests is unchanged.
+
+### Fixed
+
+- **A pull request from a fork is not the repo's branch.** `failed_runs`
+  counted a fork's pull request run as a run on the branch its head
+  branch names, so a fork's own `main` could show as a failure on `main`,
+  or clear one with a pass. Such runs are now skipped.
+- **The release card no longer jumps back to setup mid-run.** A release
+  job step whose name says no phase (a token, a revert gate, a role for
+  the records) counted as setup wherever it ran, so the card went back to
+  setup after verify, and a run that failed there said "at setup". Such a
+  step now belongs to the phase of the step before it.
+- **`config check` names each repo once on the `failed_runs` line**, not
+  once per workflow followed there.
+
 ## [2.14.0] — 2026-12-03
 
 A run that fails with no pull request behind it no longer goes unseen.
