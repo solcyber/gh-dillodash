@@ -134,6 +134,32 @@ type CheckContext struct {
 	Context     string `json:"context,omitempty"`
 	State       string `json:"state,omitempty"`
 	Description string `json:"description,omitempty"`
+	// StartedAt and Suite are a CheckRun's start and the workflow its
+	// suite ran (empty for a check no workflow made): a canceled run
+	// gives way only to a sibling of the same workflow and check.
+	StartedAt time.Time   `json:"startedAt,omitempty"`
+	Suite     *CheckSuite `json:"checkSuite,omitempty"`
+}
+
+// CheckSuite is the suite a CheckRun belongs to: the workflow run that
+// made it, when a workflow did.
+type CheckSuite struct {
+	WorkflowRun *SuiteRun `json:"workflowRun"`
+}
+
+// SuiteRun is a check suite's workflow run, by its workflow's name.
+type SuiteRun struct {
+	Workflow struct {
+		Name string `json:"name"`
+	} `json:"workflow"`
+}
+
+// WorkflowName is the workflow a CheckRun's suite ran, or "".
+func (c CheckContext) WorkflowName() string {
+	if c.Suite == nil || c.Suite.WorkflowRun == nil {
+		return ""
+	}
+	return c.Suite.WorkflowRun.Workflow.Name
 }
 
 // Rollup is a commit's statusCheckRollup.

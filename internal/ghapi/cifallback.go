@@ -174,23 +174,16 @@ func (f *CIFallback) Lookup(ctx context.Context, now time.Time, pr *model.PR, fe
 }
 
 // clusterRuns folds workflow runs (newest first) into a cluster: the
-// first run per workflow wins. An empty result may just mean runs
-// haven't been created yet for a fresh push, so it never counts as
-// settled.
+// newest run per workflow, where a canceled or skipped run gives way to
+// an older run of the same workflow that did something
+// (model.LatestPerWorkflow), so a canceled duplicate beside a run that
+// passed is not a failure. An empty result may just mean runs haven't
+// been created yet for a fresh push, so it never counts as settled.
 func clusterRuns(runs []model.WorkflowRun, now time.Time) ciEntry {
 	var chars []byte
 	failed := []string{}
 	settled := true
-	seen := map[string]bool{}
-	for _, r := range runs {
-		key := r.Path
-		if key == "" {
-			key = r.Name
-		}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
+	for _, r := range model.LatestPerWorkflow(runs, nil, model.SiblingWindow) {
 		g := model.CIGlyph(r.Status, r.Conclusion)
 		chars = append(chars, g)
 		if g == model.CIFail {

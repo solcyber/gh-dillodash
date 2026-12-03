@@ -152,12 +152,12 @@ func TestPagesIsADeploy(t *testing.T) {
 func TestRunsOfChangesThatLeftArePruned(t *testing.T) {
 	w, app := onStageWithRuns(t, ci(7, "push", "completed", "success"))
 	w.mu.Lock()
-	w.runs[runsKey(web, "gone")] = runsCached{settled: true, at: now}
+	w.runs[runsKey(web, "gone", "stage")] = runsCached{settled: true, at: now}
 	w.mu.Unlock()
 	refresh(t, w, app)
 	w.mu.Lock()
-	_, stale := w.runs[runsKey(web, "gone")]
-	_, kept := w.runs[runsKey(web, "s301")]
+	_, stale := w.runs[runsKey(web, "gone", "stage")]
+	_, kept := w.runs[runsKey(web, "s301", "stage")]
 	w.mu.Unlock()
 	if stale || !kept {
 		t.Errorf("after a refresh: gone cached %v, s301 cached %v", stale, kept)
