@@ -27,6 +27,7 @@ var ShotCaptions = map[string]string{
 	"promote":                "The promote section: each change on its way to production, where it is (on dev, in a promotion PR, on stage with its go or hold tag) and what its tier's deploy did",
 	"promote-tag":            "P on a staging unit: flip its tag, go for the next release cut or hold to keep it on stage",
 	"waiting-runs-approve":   "D on a waiting run: the environments you review, confirmed before they are approved",
+	"failed-runs":            "The failed runs section: a branch whose newest lander run failed stays on your turn until the branch is deleted or a newer run on it passes",
 	"deployments":            "The deployments section: the newest deployment of each followed environment, its state, ref and newest status, flagged stale · 3d once it has said nothing for too long",
 	"window-card":            "A PR queued for the maintenance window, opened: its plan card, disruptive and revertible",
 	"fortress-chicago":       "Fortress mode over Chicago: Madison is today and older work lies south toward Indiana, Lake Michigan to the east",

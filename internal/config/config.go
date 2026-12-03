@@ -41,6 +41,7 @@ type Config struct {
 	WaitingRuns       *WaitingRunsConfig
 	Promote           *PromoteConfig
 	Deployments       *DeploymentsConfig
+	FailedRuns        *FailedRunsConfig
 	// Dispatches are the [[workflows.dispatch]] entries X may run; none
 	// means X is off.
 	Dispatches []DispatchConfig
@@ -559,6 +560,48 @@ const (
 // nothing to follow.
 func DefaultDeployments() *DeploymentsConfig {
 	return &DeploymentsConfig{EverySecs: DefaultDeploymentsEverySecs, StaleAfterHours: DefaultStaleAfterHours}
+}
+
+// FailedRunsConfig is [workflows.failed_runs]: Actions workflows whose
+// failed runs on matching branches stay on the dashboard for as long as
+// the branch they belong to exists.
+type FailedRunsConfig struct {
+	// EverySecs is how often the runs are read (>= MinFailedRunsEverySecs):
+	// two calls per follow entry (its runs, the branches its glob names).
+	EverySecs int
+	// Follow is the [[workflows.failed_runs.follow]] entries, in order.
+	Follow []FailedRunsFollow
+}
+
+// FailedRunsFollow is one [[workflows.failed_runs.follow]] entry: a
+// workflow file in a repo and the branches whose failed runs to show.
+type FailedRunsFollow struct {
+	Repo model.Repo
+	// Workflow is the workflow file's name ("lander.yml").
+	Workflow string
+	// BranchGlob is a path.Match pattern ("lane/*") a run's branch must
+	// match: the run's own branch, else a word of its title (a run started
+	// by a dispatch runs on the default branch and names its branch in
+	// its run-name).
+	BranchGlob string
+	// LookbackHours bounds the runs read: those created in the last this
+	// many hours.
+	LookbackHours int
+}
+
+// DefaultFailedRunsEverySecs, MinFailedRunsEverySecs and
+// DefaultFailedRunsLookbackHours are [workflows.failed_runs]' defaults
+// and floor.
+const (
+	DefaultFailedRunsEverySecs     = 300
+	MinFailedRunsEverySecs         = 60
+	DefaultFailedRunsLookbackHours = 48
+)
+
+// DefaultFailedRuns is [workflows.failed_runs] with every default and
+// nothing to follow.
+func DefaultFailedRuns() *FailedRunsConfig {
+	return &FailedRunsConfig{EverySecs: DefaultFailedRunsEverySecs}
 }
 
 // DefaultWaitingRuns is [workflows.waiting_runs] with every default but

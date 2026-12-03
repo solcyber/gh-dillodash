@@ -564,6 +564,24 @@ func (c *GitHub) TagRefs(ctx context.Context, repo model.Repo, prefix string) ([
 	return out, nil
 }
 
+// BranchRefs is the branch names under prefix: one matching-refs read.
+func (c *GitHub) BranchRefs(ctx context.Context, repo model.Repo, prefix string) ([]string, error) {
+	var refs []struct {
+		Ref string `json:"ref"`
+	}
+	path := repoPath(repo, "git/matching-refs/heads/"+escapeRef(strings.TrimLeft(prefix, "/")))
+	if err := c.restJSON(ctx, http.MethodGet, path, nil, &refs); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(refs))
+	for _, r := range refs {
+		if strings.HasPrefix(r.Ref, "refs/heads/") {
+			out = append(out, strings.TrimPrefix(r.Ref, "refs/heads/"))
+		}
+	}
+	return out, nil
+}
+
 // OrgRepos is every repo of the org (up to ten pages of 100).
 func (c *GitHub) OrgRepos(ctx context.Context, org string) ([]model.RepoListing, error) {
 	var repos []model.RepoListing

@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **A failed run with no PR behind it stays on your turn.** Some work
+  reaches its base branch through a workflow instead of a pull request: a
+  lander checks a pushed branch, moves it on and deletes it. When such a
+  run failed, nothing on the dashboard said so. The new `failed_runs`
+  workflow follows chosen workflow files and lists each branch matching
+  `branch_glob` whose newest run failed, timed out or could not start, for
+  as long as the branch exists. A run started by a dispatch runs on the
+  default branch, so a word of its title (its run-name) names the branch;
+  any other run's title is never read. Deleting the branch, or a newer run
+  on it that does not fail, clears the row at the next read. `o` opens the
+  run. Two reads per followed workflow every `every_secs` (default 300,
+  floor 60): its newest runs (a page of 100, more only while a page ends
+  inside `lookback_hours`), and the branches under the glob's fixed prefix
+  (one read however many entries share it). See
+  [docs/workflows/failed-runs.md](docs/workflows/failed-runs.md).
+
 ## [2.13.0] — 2026-12-03
 
 Fast and quiet. A dashboard you are not watching costs next to nothing, a

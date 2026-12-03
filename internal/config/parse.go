@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -475,6 +476,7 @@ func (p *parser) parse(data []byte, ov Overrides) *Config {
 	p.parseWaitingRuns(wt, cfg)
 	p.parsePromote(wt, cfg)
 	p.parseDeployments(wt, cfg)
+	p.parseFailedRuns(wt, cfg)
 	p.parseDispatch(wt, cfg)
 	wt.done()
 	p.checkAllowedRepos(cfg)
@@ -1242,6 +1244,80 @@ func weekday(s string) (time.Weekday, bool) {
 	}
 	return 0, false
 }
+
+func (p *parser) parseFailedRuns(wt *table, cfg *Config) {
+	t, enabled := p.workflowEnabled(wt, "failed_runs")
+	w := DefaultFailedRuns()
+	w.EverySecs = t.int("every_secs", w.EverySecs)
+	if w.EverySecs < MinFailedRunsEverySecs {
+		t.warnf("every_secs", "%d is below the floor of %d, using %d", w.EverySecs, MinFailedRunsEverySecs, MinFailedRunsEverySecs)
+		w.EverySecs = MinFailedRunsEverySecs
+	}
+	seen := map[string]bool{}
+	if raw, ok := t.get("follow"); ok {
+		arr, isArr := raw.([]any)
+		if !isArr {
+			t.errf("follow", "expected [[workflows.failed_runs.follow]] entries, got %s", typeName(raw))
+		}
+		for i, e := range arr {
+			m, ok := e.(map[string]any)
+			if !ok {
+				t.errf("follow", "entry %d: expected a table, got %s", i+1, typeName(e))
+				continue
+			}
+			ft := p.newTable(fmt.Sprintf("[[workflows.failed_runs.follow]] #%d", i+1), m)
+			f := FailedRunsFollow{LookbackHours: DefaultFailedRunsLookbackHours}
+			good := true
+			repo, ok := model.ParseRepo(strings.TrimSpace(ft.str("repo", "")))
+			if !ok {
+				ft.errf("repo", "must be \"owner/name\"")
+				good = false
+			}
+			f.Repo = repo
+			f.Workflow = strings.TrimSpace(ft.str("workflow", ""))
+			if !workflowFileRE.MatchString(f.Workflow) {
+				ft.errf("workflow", "must be a workflow file's name, such as \"ci.yml\"")
+				good = false
+			}
+			f.BranchGlob = strings.TrimSpace(ft.str("branch_glob", ""))
+			if f.BranchGlob == "" {
+				ft.errf("branch_glob", "name the branches to follow, such as \"fix/*\"")
+				good = false
+			} else if _, err := path.Match(f.BranchGlob, ""); err != nil {
+				ft.errf("branch_glob", "%q is not a valid pattern (%v)", f.BranchGlob, err)
+				good = false
+			}
+			f.LookbackHours = ft.int("lookback_hours", f.LookbackHours)
+			if f.LookbackHours < 1 {
+				ft.errf("lookback_hours", "must be at least 1")
+				f.LookbackHours = DefaultFailedRunsLookbackHours
+			}
+			ft.done()
+			if !good {
+				continue
+			}
+			k := strings.ToLower(repo.String()) + ":" + strings.ToLower(f.Workflow) + "@" + f.BranchGlob
+			if seen[k] {
+				t.warnf("follow", "%s in %s on %s is followed twice", f.Workflow, repo, f.BranchGlob)
+				continue
+			}
+			seen[k] = true
+			w.Follow = append(w.Follow, f)
+		}
+	}
+	t.done()
+	if !enabled {
+		return
+	}
+	if len(w.Follow) == 0 {
+		t.warnf("follow", "no [[workflows.failed_runs.follow]] entries: the workflow stays off")
+		return
+	}
+	cfg.FailedRuns = w
+}
+
+// workflowFileRE is a workflow file's name: no directory, .yml or .yaml.
+var workflowFileRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$`)
 
 // orgNameRE is a GitHub organization login.
 var orgNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
