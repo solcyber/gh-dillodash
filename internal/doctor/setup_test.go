@@ -30,7 +30,7 @@ func TestNotSignedInIsSetup(t *testing.T) {
 
 // TestStarterPlaceholderIsFlagged: config check right after config init
 // tried acme/infra as a real repo; it names it as the placeholder to
-// replace and stops before reaching GitHub.
+// replace and does not probe it.
 func TestStarterPlaceholderIsFlagged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(config.Example()), 0o600); err != nil {
@@ -40,12 +40,21 @@ func TestStarterPlaceholderIsFlagged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stubClient(t, fake.New("alice"))
 	var out bytes.Buffer
 	err = Run(context.Background(), &out, cfg, "test", nil)
 	if !errors.Is(err, ErrSetup) {
 		t.Errorf("err %v", err)
 	}
-	if !strings.Contains(out.String(), "acme/infra is the starter config's placeholder") || strings.Contains(out.String(), "token:") {
+	if !strings.Contains(out.String(), "acme/infra is the starter config's placeholder") || strings.Contains(out.String(), "repo acme/infra:") {
 		t.Errorf("report:\n%s", out.String())
 	}
+}
+
+// stubClient makes Run build gh instead of a client from the gh login.
+func stubClient(t *testing.T, gh *fake.Client) {
+	t.Helper()
+	was := newClient
+	newClient = func(ghapi.Options) (Client, error) { return gh, nil }
+	t.Cleanup(func() { newClient = was })
 }
