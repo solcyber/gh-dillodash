@@ -131,7 +131,14 @@ type Model struct {
 	status     string
 	statusKind string // "ok" | "warn" | "info"
 	statusAt   float64
-	msgSeq     int // bumped by every status or error message, so a pass can tell a workflow spoke
+	// statusRow is the list row (identKey) an action was started on
+	// when it set the status, "" for a status about no row (a refresh,
+	// a workflow's poll, a key that is not about the row): moving off
+	// that row clears it (cursorMoved).
+	statusRow string
+	// actionRow is the list row the action in flight was started on.
+	actionRow string
+	msgSeq    int // bumped by every status or error message, so a pass can tell a workflow spoke
 
 	// refresh
 	refreshing bool
@@ -378,6 +385,10 @@ func New(ctx context.Context, o Options) *Model {
 // A message stays up for ToastSecs, or until a newer one replaces it.
 func (m *Model) setStatus(msg string) {
 	m.status = msg
+	m.statusRow = ""
+	if m.action {
+		m.statusRow = m.actionRow
+	}
 	m.statusKind = "info"
 	m.statusAt = fx.Now()
 	if msg != "" {
@@ -388,13 +399,20 @@ func (m *Model) setStatus(msg string) {
 	}
 }
 
-// cursorMoved: the list cursor left row was. A message about that row
-// ("run 7101 has no jobs yet") no longer applies, so it goes and the
-// hint line says what the new row waits on; a spinner (an action still
-// running) and an error stay.
+// cursorMoved: the list cursor left row was. A message an action on
+// that row left ("deploy #412 has no jobs yet") no longer applies, so
+// it goes and the hint line says what the new row waits on. What is
+// about no row stays: a "next" step a workflow points at, a refusal
+// from a poll, a spinner, an error.
 func (m *Model) cursorMoved(was int) {
-	if m.selected != was && m.status != "" && m.statusKind != "spin" {
-		m.status = ""
+	if m.selected == was || m.status == "" || m.statusRow == "" || was < 0 || was >= len(m.rows) {
+		return
+	}
+	if m.statusKind == "spin" || m.statusKind == "next" {
+		return
+	}
+	if identKey(m.rows[was].Ident()) == m.statusRow {
+		m.status, m.statusRow = "", ""
 	}
 }
 

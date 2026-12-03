@@ -41,6 +41,10 @@ func (m *Model) runAction(fn func()) {
 		return
 	}
 	m.action = true
+	m.actionRow = ""
+	if row, ok := m.Selected(); ok && m.view == ViewList {
+		m.actionRow = identKey(row.Ident())
+	}
 	// only a re-read this action sets off may outlive its end (settle)
 	m.dcache.reread = 0
 	go func() {
