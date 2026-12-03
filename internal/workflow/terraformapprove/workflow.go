@@ -158,12 +158,22 @@ func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed
 	}
 }
 
+// candidates are the PR's plan candidates, the window conductor's
+// comments included when the window workflow is on.
+func (w *Workflow) candidates(pr *model.PR) []Candidate {
+	conductor := ""
+	if w.window != nil {
+		conductor = w.window.ConductorBot
+	}
+	return extractPlanCandidates(pr, w.cfg, conductor)
+}
+
 // ---- detail card ----
 
 // DetailCards draws the PR's plans in a rounded card: one row per stack
 // with its state, plan-id, destroy count and maintenance-window verdict.
 func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int) []text.Line {
-	cands := ExtractPlanCandidates(pr, w.cfg)
+	cands := w.candidates(pr)
 	if len(cands) == 0 {
 		return nil
 	}
@@ -187,6 +197,10 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			glyph, cstyle = "applied", "chip.plan.done"
 		case c.State == StateLive && c.Outcome != "":
 			glyph, cstyle = "warn", "chip.plan.warn"
+		case c.State == StateLive && c.Queue != "" && c.QueueVoid:
+			glyph, cstyle = "warn", "chip.plan.warn"
+		case c.State == StateLive && c.Queue != "":
+			glyph, cstyle = "window", "chip.plan.done"
 		case c.State == StateLive && c.Approved:
 			glyph, cstyle = "shield", "chip.plan.done"
 			if isRefused {
@@ -298,7 +312,7 @@ func (w *Workflow) queueNightPhrase(now time.Time) string {
 // shows it, posts it, then submits the review the merge needs.
 func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	cfg := w.cfg
-	allPlans := ExtractPlanCandidates(pr, cfg)
+	allPlans := w.candidates(pr)
 	if len(allPlans) == 0 {
 		return false
 	}
@@ -415,6 +429,10 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		note = "\nNote: this plan is already APPLIED."
 	case cand.Outcome != "":
 		note = fmt.Sprintf("\nNote: the last attempt reads: %s.\nNext: %s.", cand.Outcome, cand.Next)
+	case cand.Queue != "" && cand.QueueVoid:
+		note = fmt.Sprintf("\nNote: %s — the earlier %s no longer stands; this approves it again.", cand.Queue, cmd)
+	case cand.Queue != "":
+		note = fmt.Sprintf("\nNote: %s — the window applies it; post again only to apply now (%s).", cand.Queue, cfg.OutsideWindowFlag)
 	case cand.Approved:
 		note = fmt.Sprintf("\nNote: an %s is already posted; this re-posts it.", cmd)
 	}
@@ -661,7 +679,7 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 		return "", false
 	}
 	var live []Candidate
-	for _, c := range ExtractPlanCandidates(pr, w.cfg) {
+	for _, c := range w.candidates(pr) {
 		if c.State == StateLive && !c.Applied {
 			live = append(live, c)
 		}

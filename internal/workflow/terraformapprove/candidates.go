@@ -45,6 +45,11 @@ type Candidate struct {
 	// both "" without an outcome.
 	Next  string
 	Retry string
+	// Queue is what the window conductor last said of the approve (queued,
+	// scheduled, not scheduled tonight, rolled, removed), "" when nothing
+	// or something newer; QueueVoid: that approve no longer stands.
+	Queue     string
+	QueueVoid bool
 	// Set marks the synthetic plan-set candidate of a multi-stack PR.
 	Set      bool
 	Members  []SetMember
@@ -85,6 +90,8 @@ type event struct {
 	label string
 	next  string // the outcome's next step, the command filled in
 	retry string
+	queue bool // a window conductor's word, not an apply outcome
+	void  bool // ...that says the approve no longer stands
 }
 
 // refusalLabel is a refusal's first line as an outcome label: "apply
@@ -105,6 +112,16 @@ func refusalLabel(body string) string {
 }
 
 func intp(n int) *int { return &n }
+
+// fill sets the candidate's outcome, or its window state, from the
+// newest event for its id.
+func (ev event) fill(c *Candidate) {
+	if ev.queue {
+		c.Queue, c.QueueVoid = ev.label, ev.void
+		return
+	}
+	c.Outcome, c.Next, c.Retry = ev.label, ev.next, ev.retry
+}
 
 // ExtractPlanCandidates reconstructs per-stack plan state from the PR's
 // comment thread (oldest first).
@@ -127,6 +144,13 @@ func intp(n int) *int { return &n }
 // Only "live" entries are valid approve candidates. The result is sorted
 // by stack, with a multi-stack PR's plan-set appended last.
 func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []Candidate {
+	return extractPlanCandidates(pr, cfg, "")
+}
+
+// extractPlanCandidates is ExtractPlanCandidates that also takes the
+// window conductor's comments from conductor (the digest bot's always
+// count): queued, scheduled, not scheduled, rolled, removed.
+func extractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig, conductor string) []Candidate {
 	comments := pr.Comments.Nodes
 	cmdRE := CommandRE(cfg)
 	plans := map[string]*Candidate{}
@@ -145,7 +169,20 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 			lastApprove = m[1]
 			continue
 		}
-		if !fromBot(c, digestBot(cfg)) {
+		bot := fromBot(c, digestBot(cfg))
+		if bot || isBot(c.Author.Login, conductor) {
+			if ws, ok := ReadWindowComment(body); ok {
+				target := ws.PlanID
+				if target == "" {
+					target = lastApprove
+				}
+				if target != "" {
+					events[target] = event{idx: idx, label: ws.Label, queue: true, void: ws.Void}
+				}
+				continue
+			}
+		}
+		if !bot {
 			// everything below is the bot's: outcomes, refusals, digests
 			continue
 		}
@@ -165,12 +202,12 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 				}
 			}
 			if target != "" {
-				events[target] = event{idx, outcome.Label, NextFor(outcome.Next, cfg.ApproveCommand), outcome.Retry}
+				events[target] = event{idx: idx, label: outcome.Label, next: NextFor(outcome.Next, cfg.ApproveCommand), retry: outcome.Retry}
 			}
 			continue
 		}
 		if ApplyRefusedRE.MatchString(body) && lastApprove != "" {
-			events[lastApprove] = event{idx, refusalLabel(body), NextFor(nextReadRefusal, cfg.ApproveCommand), RetryRead}
+			events[lastApprove] = event{idx: idx, label: refusalLabel(body), next: NextFor(nextReadRefusal, cfg.ApproveCommand), retry: RetryRead}
 			continue
 		}
 		mID := PlanIDRE.FindStringSubmatch(body)
@@ -331,7 +368,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		cand.Approved = cand.PlanID != "" && approved[cand.PlanID]
 		cand.Applied = cand.PlanID != "" && applied[cand.PlanID]
 		if ev, ok := events[cand.PlanID]; ok && cand.PlanID != "" && !cand.Applied && ev.label != "" {
-			cand.Outcome, cand.Next, cand.Retry = ev.label, ev.next, ev.retry
+			ev.fill(cand)
 		}
 	}
 	// Multi-stack PRs: with more than one change-bearing stack the set id
@@ -375,7 +412,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		}
 		var fails []event
 		for id := range memberIDs {
-			if ev, ok := events[id]; ok && ev.label != "" && ev.idx > setIdx {
+			if ev, ok := events[id]; ok && ev.label != "" && !ev.queue && ev.idx > setIdx {
 				fails = append(fails, ev)
 			}
 		}
@@ -404,7 +441,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 			Progress: [2]int{nApplied, len(memberIDs)},
 		}
 		if !allApplied {
-			set.Outcome, set.Next, set.Retry = setOutcome.label, setOutcome.next, setOutcome.retry
+			setOutcome.fill(&set)
 		}
 		out = append(out, set)
 	}
@@ -528,6 +565,12 @@ func PlanStateLabel(c Candidate, refused bool, cfg *config.TerraformApproveConfi
 	}
 	if c.Outcome != "" {
 		return c.Outcome
+	}
+	if c.Queue != "" {
+		if c.QueueVoid {
+			return c.Queue + " — " + cmd + " again to re-queue"
+		}
+		return c.Queue
 	}
 	done, total := c.Progress[0], c.Progress[1]
 	if c.Approved && 0 < done && done < total {

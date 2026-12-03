@@ -203,3 +203,92 @@ func CommandRE(cfg *config.TerraformApproveConfig) *regexp.Regexp { return cmdRe
 // RefusedRE matches the validator's "**/approve refused:**" (or "not
 // routed" / "not dispatched") reply, built from the config's command.
 func RefusedRE(cfg *config.TerraformApproveConfig) *regexp.Regexp { return cmdRes(cfg).refused }
+
+// The window conductor's words on a PR it queued (from the digest bot or
+// the window's conductor bot). None names a plan but the queue comment's
+// marker; the rest attribute to the newest approve before them.
+var (
+	// WindowQueuedRE is "**Queued for the maintenance window: the night
+	// of <date>, <time>**"; group 1 is the night when it says.
+	WindowQueuedRE = regexp.MustCompile(`(?m)^\*\*Queued for the maintenance window(?:: the night of ([0-9]{4}-[0-9]{2}-[0-9]{2}))?`)
+	// windowQueuedIDRE is the plan id in the queue comment's marker.
+	windowQueuedIDRE = regexp.MustCompile(`"plan_id":\s*"([0-9a-f]{64})"`)
+	// WindowScheduledRE is the freeze's "**Scheduled** for the
+	// maintenance window tonight (<night>): ...".
+	WindowScheduledRE = regexp.MustCompile(`(?m)^\*\*Scheduled\*\* for the maintenance window tonight(?: \(([^)\n]*)\))?`)
+	// WindowNotScheduledRE is the freeze's "**Not scheduled tonight
+	// (<night>): <flag>** — <reasons>. ..."; group 2 is the flag, group 3
+	// the reasons.
+	WindowNotScheduledRE = regexp.MustCompile(`(?m)^\*\*Not scheduled tonight(?: \(([^)\n]*)\))?: ([^*\n]+)\*\*(?:\s*[—–-]+\s*([^\n]*))?`)
+	// WindowRolledRE is the run's "**Rolled:** <why>" at the item's turn.
+	WindowRolledRE = regexp.MustCompile(`(?m)^\*\*Rolled:\*\*\s*([^\n]+)`)
+	// WindowRemovedRE is "**Removed from the maintenance window** by
+	// @<login>": the cancel command took it out; the approve no longer
+	// stands.
+	WindowRemovedRE = regexp.MustCompile(`(?m)^\*\*Removed from the maintenance window\*\* by @([A-Za-z0-9-]+(?:\[bot\])?)`)
+)
+
+// WindowState is what a window conductor comment says of the approve it
+// follows: the card's label, and whether that approve no longer stands
+// (removed from the window, or rolled because it no longer validated).
+type WindowState struct {
+	Label string
+	Void  bool
+	// PlanID is the plan the queue comment's marker names, "" otherwise.
+	PlanID string
+}
+
+// ReadWindowComment reads a conductor comment; ok is false for any
+// other comment.
+func ReadWindowComment(body string) (WindowState, bool) {
+	if m := WindowQueuedRE.FindStringSubmatch(body); m != nil {
+		st := WindowState{Label: "queued for the window"}
+		if m[1] != "" {
+			st.Label += ", night of " + m[1]
+		}
+		if id := windowQueuedIDRE.FindStringSubmatch(body); id != nil {
+			st.PlanID = id[1]
+		}
+		return st, true
+	}
+	if WindowScheduledRE.MatchString(body) {
+		return WindowState{Label: "scheduled for tonight's window"}, true
+	}
+	if m := WindowNotScheduledRE.FindStringSubmatch(body); m != nil {
+		label := "not scheduled tonight: " + strings.TrimSpace(strings.ReplaceAll(m[2], "`", ""))
+		if why := firstClause(m[3], "; ", ". "); why != "" {
+			label += " (" + why + ")"
+		}
+		return WindowState{Label: label}, true
+	}
+	if m := WindowRolledRE.FindStringSubmatch(body); m != nil {
+		why := firstClause(m[1], " (", " — ", ". ")
+		st := WindowState{Label: "rolled"}
+		if why != "" {
+			st.Label += ": " + why
+		}
+		// the slot re-validated the approval and it failed: it is gone
+		st.Void = strings.Contains(m[1], "approval no longer validated")
+		return st, true
+	}
+	if m := WindowRemovedRE.FindStringSubmatch(body); m != nil {
+		return WindowState{Label: "removed from the window by @" + m[1], Void: true}, true
+	}
+	return WindowState{}, false
+}
+
+// firstClause is s up to the first of the cuts, without backticks or a
+// trailing period, at most 80 characters.
+func firstClause(s string, cuts ...string) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "`", ""))
+	for _, c := range cuts {
+		if i := strings.Index(s, c); i >= 0 {
+			s = s[:i]
+		}
+	}
+	s = strings.TrimRight(strings.TrimSpace(s), ".")
+	if r := []rune(s); len(r) > 80 {
+		s = string(r[:79]) + "…"
+	}
+	return s
+}

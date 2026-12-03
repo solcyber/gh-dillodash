@@ -148,6 +148,21 @@ queued:
 <!-- window-queue {"night": "2026-10-22", "plan_id": "<64 hex>", "stacks": ["prod/07-warehouse"], "queued_at": "2026-10-21T18:02:00Z", "revertible": true} -->
 ```
 
+**What the conductor says on the PR** after that, each read by the plan
+card of the [`terraform_approve`](terraform-approve.md) workflow (from
+`conductor_bot` or the digest bot), so the card follows the approve past
+`/approve posted`. None names a plan; each counts for the newest `/approve`
+before it, and a newer `/approve` or apply outcome replaces it:
+
+| Comment (first line) | The plan card reads |
+|---|---|
+| `**Queued for the maintenance window: the night of <date>, …**` | `queued for the window, night of <date>` (the marker's `plan_id` names the plan) |
+| `**Scheduled** for the maintenance window tonight (…)` | `scheduled for tonight's window` |
+| `**Not scheduled tonight (<night>): <flag>** — <reasons>.` | `not scheduled tonight: <flag> (<first reason>)` |
+| `**Rolled:** <why>` | `rolled: <why, its first clause>` |
+| `**Rolled:** at its slot the approval no longer validated — …` | the same, and the approve no longer stands: `A` approves again |
+| `**Removed from the maintenance window** by @login` | `removed from the window by @login`, and the approve no longer stands |
+
 **The manifest issue**, one per night in `manifest_repo`: labeled
 `manifest_label` (`window-manifest`), titled by `manifest_title` with the
 night's date (`Window {night}` by default). `{hhmm}` in the title is the

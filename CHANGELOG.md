@@ -45,6 +45,13 @@
   the policy rails on main` report, were missed, so the plan card kept
   reading `/approve posted`. The card now reads `refused: the policy
   rails deny this plan` (or `could not be evaluated`).
+- **The plan card follows a queued plan through the window.** After a
+  plain `/approve` queued a disruptive plan, the card stayed on
+  `/approve posted`. It now reads the window conductor's comments:
+  `queued for the window, night of …`, `scheduled for tonight's window`,
+  `not scheduled tonight: … (why)`, `rolled: …`, or `removed from the
+  window by @…`. A removal, or a roll because the approval no longer
+  validated, says the approve no longer stands, and `A` approves again.
 
 ### Changed
 
