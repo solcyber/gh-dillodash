@@ -19,13 +19,16 @@
     side by side.
   - Each live poll runs at its own pace, only when due, and alongside
     the others. A rate limit on one poll still pauses the dashboard, but
-    no longer drops the other polls' news.
+    no longer drops the other polls' news. Because they run side by
+    side, each poller may send its first request in the cycle a rate
+    limit lands; then all pause.
   - With `requested_orgs` covering every `requested_repos` owner, the
     requested repos are not searched a second time (unless the
-    organization's search comes back cut short). Discovery's
-    environment reads are conditional (free when nothing changed), and a
-    finished deploy is read again after `refresh_secs` and a minute, not
-    two minutes.
+    organization's search comes back cut short or one of its searches
+    fails). Discovery's environment reads are conditional (free when
+    nothing changed), and a deploy that succeeded is read again after
+    `refresh_secs` and a minute, not two minutes (a failed or canceled
+    one still after two minutes, so a re-run shows soon).
   - The dashboard's in-memory caches hold only what is on screen.
 
 ## [2.12.0] — 2026-12-03

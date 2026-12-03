@@ -468,10 +468,11 @@ type Cache struct {
 	// NoRunnerAfter is Options' (the release config's
 	// no_runner_after_secs): past it, Fetch reads a quiet run's jobs.
 	NoRunnerAfter time.Duration
-	// SettledFor is how long a settled deploy (done, failed, canceled)
-	// is trusted before Fetch reads it again; never less than
-	// settledFor. The refresh sets it past its own interval, so a steady
-	// refresh does not read a finished deploy again every time.
+	// SettledFor is how long a deploy that succeeded is trusted before
+	// Fetch reads it again; never less than settledFor. The refresh sets
+	// it past its own interval, so a steady refresh does not read a
+	// finished deploy again every time. A failed or canceled one is
+	// trusted for settledFor only, so a re-run shows within a poll or two.
 	SettledFor time.Duration
 
 	mu    sync.Mutex
@@ -479,7 +480,8 @@ type Cache struct {
 	jobs  JobsMemo
 }
 
-// settledFor is the least a settled deploy is trusted.
+// settledFor is how long a failed or canceled deploy is trusted, and
+// the least a successful one is.
 const settledFor = 2 * time.Minute
 
 // SettledFor is a refresh interval's settled-deploy trust: the
@@ -570,7 +572,14 @@ func (c *Cache) Fetch(ctx context.Context, gh ghapi.Client, repo model.Repo, sha
 		c.mu.Lock()
 		hit, ok := c.items[Key(repo, sha)]
 		c.mu.Unlock()
-		if ok && (hit.state.Phase == "done" || hit.state.Phase == "failed" || hit.state.Phase == "cancelled") && now.Sub(hit.at) < max(c.SettledFor, settledFor) {
+		var ttl time.Duration
+		switch hit.state.Phase {
+		case "done":
+			ttl = max(c.SettledFor, settledFor)
+		case "failed", "cancelled":
+			ttl = settledFor
+		}
+		if ok && now.Sub(hit.at) < ttl {
 			return hit.state, nil
 		}
 	}

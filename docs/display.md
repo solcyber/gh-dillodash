@@ -295,8 +295,9 @@ are conditional, so an answer that did not change costs nothing. Within a
 refresh no read waits on a workflow it does not need: once the list is
 in, its CI, the releases and their CI, and the open detail are read
 beside the slower workflows (promote), and each workflow's own CI as soon
-as that workflow is done. A finished deploy is trusted for
-`refresh_secs` and a minute before it is read again, and the caches
+as that workflow is done. A deploy that succeeded is trusted for
+`refresh_secs` and a minute before it is read again (a failed or
+canceled one for two minutes, so a re-run shows soon), and the caches
 hold only what is on screen. When the
 budget runs ahead of its hour anyway, the governor slows everything
 (`[github] budget_governor`).
