@@ -168,11 +168,13 @@ func extractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig, con
 	// flight again); a later SUCCESS clears it.
 	events := map[string]event{}
 	lastApprove := ""
+	approveIdx := map[string]int{} // id -> its newest /approve
 	for idx, c := range comments {
 		body := c.Body
 		if m := cmdRE.FindStringSubmatch(body); m != nil {
 			approved[m[1]] = true
 			events[m[1]] = event{idx: idx}
+			approveIdx[m[1]] = idx
 			lastApprove = m[1]
 			continue
 		}
@@ -420,10 +422,15 @@ func extractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig, con
 		}
 		// A set failed when a member's newest event is a failure that came
 		// after the set's newest /approve (or a refusal attributed to the set).
+		// (a window conductor's word on the set does not reset that: the
+		// members' outcomes after the set's /approve still count)
 		setEv, hasSet := events[pset.SetID]
 		setIdx := -1
 		if hasSet {
 			setIdx = setEv.idx
+			if ai, ok := approveIdx[pset.SetID]; ok && setEv.queue {
+				setIdx = ai
+			}
 		}
 		var fails []event
 		for id := range memberIDs {
@@ -431,16 +438,20 @@ func extractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig, con
 				fails = append(fails, ev)
 			}
 		}
+		sort.Slice(fails, func(i, j int) bool {
+			if fails[i].idx != fails[j].idx {
+				return fails[i].idx < fails[j].idx
+			}
+			return fails[i].label < fails[j].label
+		})
 		var setOutcome event
-		if hasSet && setEv.label != "" {
+		switch {
+		case hasSet && setEv.label != "" && setEv.queue && len(fails) > 0 && fails[len(fails)-1].idx > setEv.idx:
+			// a queue word never outranks a newer member outcome
+			setOutcome = fails[len(fails)-1]
+		case hasSet && setEv.label != "":
 			setOutcome = setEv
-		} else if len(fails) > 0 {
-			sort.Slice(fails, func(i, j int) bool {
-				if fails[i].idx != fails[j].idx {
-					return fails[i].idx < fails[j].idx
-				}
-				return fails[i].label < fails[j].label
-			})
+		case len(fails) > 0:
 			setOutcome = fails[len(fails)-1]
 		}
 		set := Candidate{
