@@ -153,7 +153,6 @@ func (t *table) str(key, def string) string {
 	return s
 }
 
-// int reads an integer; non-negative unless allowNeg.
 // atLeastOne is int for a minimum reason length: 0 would let an empty
 // reason through the command's own grammar, so it is raised to 1 with a
 // warning.
@@ -166,6 +165,7 @@ func (t *table) atLeastOne(key string, def int) int {
 	return n
 }
 
+// int reads an integer; non-negative unless allowNeg.
 func (t *table) int(key string, def int) int {
 	v, ok := t.get(key)
 	if !ok {

@@ -186,6 +186,7 @@ type headRead struct {
 	done  chan struct{}
 	start time.Time
 	oid   string
+	state string
 	err   error
 }
 
@@ -251,7 +252,7 @@ func readHead(app App, pr *model.PR) *headRead {
 				r.err = fmt.Errorf("head read failed: %v", p)
 			}
 		}()
-		r.oid, _, r.err = gh.PRHead(ctx, pr.Repo, pr.Number)
+		r.oid, r.state, r.err = gh.PRHead(ctx, pr.Repo, pr.Number)
 	}()
 	return r
 }
@@ -282,11 +283,12 @@ func HeadStill(app App, pr *model.PR, what string) bool {
 }
 
 // HeadStillForCommand is HeadStill for a command that is not pinned to a
-// commit (/release-now, /approve <plan-id>): the bot acts on whatever the
-// head is when it reads the command, so the head is read after the
-// answer (never a primed read), and a read that fails refuses instead of
-// allowing — an unpinned command on an unchecked head could release
-// code nobody reviewed.
+// commit (/release-now): the bot acts on whatever the head is when it
+// reads the command, so the head is read after the answer (never a
+// primed read), and a read that fails refuses instead of allowing — an
+// unpinned command on an unchecked head could release code nobody
+// reviewed. A PR that merged or closed meanwhile refuses too: the
+// command would name a release that can no longer go.
 func HeadStillForCommand(app App, pr *model.PR, what string) bool {
 	if pr == nil {
 		return true
@@ -312,21 +314,26 @@ func HeadStillForCommand(app App, pr *model.PR, what string) bool {
 		app.Refresh(true)
 		return false
 	}
+	if r.state != "" && !strings.EqualFold(r.state, "OPEN") {
+		app.Notice(fmt.Sprintf("%s not posted: %s#%d is %s now — r reloads it", what, pr.Repo.Name, pr.Number, strings.ToLower(r.state)))
+		app.Refresh(true)
+		return false
+	}
 	return true
 }
 
-// postSkew is how far before a post's start a comment may be dated and
+// postWindow is how far before a post's start a comment may be dated and
 // still be that post, found by the re-read after an ambiguous failure:
-// GitHub's clock and this one differ by a few seconds, not minutes.
-const postSkew = time.Minute
+// wide, because GitHub's clock and this one can differ by minutes (a
+// laptop just out of sleep), and calling a landed command "NOT posted"
+// invites the same command twice.
+const postWindow = 10 * time.Minute
 
 // Post posts body on repo#number as a comment and returns its id. When
 // the post fails ambiguously (ghapi.Ambiguous: it may have landed), it
 // re-reads the thread for a comment by this login with exactly body,
-// dated no earlier than the post's start (less postSkew): found, the
-// post counts as done (err nil). An earlier identical comment (the same
-// /attend an hour ago, a /release-now that was refused) is not this
-// post. unsure is true when the re-read itself failed, so the caller
+// dated no earlier than postWindow before the post's start: found, the
+// post counts as done (err nil). unsure is true when the re-read itself failed, so the caller
 // says "may have posted" and refreshes instead of "NOT posted", which
 // would invite a second post of the same command.
 func Post(app App, repo model.Repo, number int, body string) (id int64, unsure bool, err error) {
@@ -344,7 +351,7 @@ func Post(app App, repo model.Repo, number int, body string) (id int64, unsure b
 		}
 		comments = is.Comments.Nodes
 	}
-	since := start.Add(-postSkew)
+	since := start.Add(-postWindow)
 	want := strings.TrimSpace(body)
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]

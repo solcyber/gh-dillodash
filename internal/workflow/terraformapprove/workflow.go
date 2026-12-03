@@ -282,9 +282,18 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	me := app.Me()
 	where := model.Ref(pr.Repo, pr.Number, app.MultiRepo())
 	cmd := cfg.ApproveCommand
-	if w.owesReview(pr) {
-		w.retryReview(app, pr, where)
-		return true
+	if w.owesReview(pr, me) {
+		pick := app.Pick(fmt.Sprintf("your %s on %s posted, but its review approval failed", cmd, where),
+			[]string{"submit the review approval now (no second " + cmd + ")", "go on to the plans"})
+		switch pick {
+		case 0:
+			w.retryReview(app, pr, where)
+			return true
+		case 1:
+		default:
+			app.Notice("approve canceled")
+			return true
+		}
 	}
 	// Your review may already stand (a plan queued for a window you now
 	// apply NOW): the command is still offered, the review is not repeated.
@@ -547,8 +556,12 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	} else {
 		app.Flash(fmt.Sprintf("posted %s — approving the review...", cmd))
 		if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
-			reviewNote = fmt.Sprintf(" (review approval failed: %s — A submits it again)", err)
-			w.noteReviewOwed(pr)
+			reviewNote = fmt.Sprintf(" (review approval failed: %s)", err)
+			if ghapi.Ambiguous(err) || ghapi.IsRateLimit(err) {
+				// a passing failure: A offers the review again
+				reviewNote = fmt.Sprintf(" (review approval failed: %s — A offers it again)", err)
+				w.noteReviewOwed(pr)
+			}
 		}
 	}
 	flagNote := ""
@@ -654,14 +667,17 @@ func (w *Workflow) noteReviewOwed(pr *model.PR) {
 	w.reviewOwed[model.Ident{Repo: pr.Repo, Number: pr.Number}] = pr.HeadRefOid
 }
 
-// owesReview: pr's review approval failed after its /approve, and the
-// head is still the one approved (a push needs a new plan anyway).
-func (w *Workflow) owesReview(pr *model.PR) bool {
+// owesReview: pr's review approval failed after its /approve, the head
+// is still the one approved (a push needs a new plan anyway), and GitHub
+// doesn't show your approval since (a review that landed after all, or
+// one given on the web).
+func (w *Workflow) owesReview(pr *model.PR, me string) bool {
 	w.owedMu.Lock()
 	defer w.owedMu.Unlock()
-	head, ok := w.reviewOwed[model.Ident{Repo: pr.Repo, Number: pr.Number}]
-	if ok && model.ShaMoved(head, pr.HeadRefOid) {
-		delete(w.reviewOwed, model.Ident{Repo: pr.Repo, Number: pr.Number})
+	id := model.Ident{Repo: pr.Repo, Number: pr.Number}
+	head, ok := w.reviewOwed[id]
+	if ok && (model.ShaMoved(head, pr.HeadRefOid) || pr.MyApprovalStands(me)) {
+		delete(w.reviewOwed, id)
 		return false
 	}
 	return ok
@@ -670,12 +686,7 @@ func (w *Workflow) owesReview(pr *model.PR) bool {
 // retryReview offers the review approval the merge still needs: the
 // /approve stands and is not posted again.
 func (w *Workflow) retryReview(app workflow.App, pr *model.PR, where string) {
-	workflow.PrimeHead(app, pr)
-	if !app.Confirm(fmt.Sprintf("your %s on %s posted, but its review approval failed — submit the review approval now as %s? (no second %s)", w.cfg.ApproveCommand, where, app.Me(), w.cfg.ApproveCommand)) {
-		workflow.ForgetHead(pr)
-		app.Notice("approve canceled")
-		return
-	}
+	app.Flash(fmt.Sprintf("approving %s as %s...", where, app.Me()))
 	if !workflow.HeadStill(app, pr, "review approval") {
 		return
 	}

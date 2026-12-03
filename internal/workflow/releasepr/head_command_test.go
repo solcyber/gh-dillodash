@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
+	"github.com/solcyber/gh-dillodash/internal/model"
 )
 
 // TestNowOnYourApprovalReReadsTheHead: A on a release you approved earlier
@@ -72,5 +73,27 @@ func TestRefireMayHaveLanded(t *testing.T) {
 	last := app.Last()
 	if strings.Contains(last, "merge by hand") || !strings.Contains(last, "may have failed") {
 		t.Errorf("status: %q", last)
+	}
+}
+
+// TestSetNowStopsOnAMergedMember: a member merged meanwhile (its head
+// unchanged) stops the set: the command would name a release that can
+// no longer go, and the lane would wait for it.
+func TestSetNowStopsOnAMergedMember(t *testing.T) {
+	patchNow(t, outWindow)
+	w, app, rels := setWorld(t)
+	for _, r := range rels {
+		approved(r, "alice")
+	}
+	gone := *rels[1]
+	gone.State = "MERGED"
+	app.Fake.PRs = map[model.Ident]*model.PR{rels[1].Ident(): &gone}
+	app.Picks, app.Prompts, app.Confirms = []int{0}, []string{reason}, []bool{true}
+	w.Approve(app, rels[0], rels[0])
+	if len(app.Fake.CommentsPosted) != 0 {
+		t.Fatalf("nothing posted: %v", app.Fake.CommentsPosted)
+	}
+	if !logHas(app, "notice", "is merged now") {
+		t.Errorf("says the member merged: %q", app.Log)
 	}
 }

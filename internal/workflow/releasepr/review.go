@@ -182,9 +182,11 @@ func (w *Workflow) refire(app workflow.App, pr *model.PR, wh string, id int64) {
 	if err := app.GH().Dispatch(app.Context(), target, w.cfg.ReleaseNowDispatchEvent, payload); err != nil {
 		if ghapi.Ambiguous(err) {
 			// it may have landed: the release job may be starting, and a
-			// hand merge now would race it. Restart the clock instead.
-			w.noteRefired(pr, app.Now(), id)
-			app.Fail(fmt.Sprintf("%s: telling %s may have failed (%s) — watching for the release run; A offers it again if none starts", wh, target, err))
+			// hand merge now would race it. The command stays unpicked,
+			// so A offers the dispatch again while no run shows; the
+			// dispatch names the same comment, so a second one asks
+			// nothing new.
+			app.Fail(fmt.Sprintf("%s: telling %s may have failed (%s) — watching for the release run; A fires it again if none starts", wh, target, err))
 			app.RefreshSoon(45 * time.Second)
 			return
 		}
