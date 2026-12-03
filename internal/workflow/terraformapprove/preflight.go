@@ -161,6 +161,9 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 			if ghapi.IsRateLimit(err) {
 				return st, warns, err
 			}
+			if e, ok := ghapi.AsError(err); ok && e.Status == 404 {
+				continue // no such workflow in this repo: its rows stay unknown
+			}
 			warns = append(warns, fmt.Sprintf("preflight runs of %s: %v", repo, err))
 			continue
 		}

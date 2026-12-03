@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/ghapi/fake"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/text"
@@ -242,6 +243,16 @@ func TestPreflightOnTheRow(t *testing.T) {
 	}
 	if !strings.Contains(card, "preflight is still running on c0ffee1") {
 		t.Errorf("card:\n%s", card)
+	}
+
+	// a repo without the workflow is no warning; another failure is
+	gh.Fail["file_runs"] = &ghapi.Error{Status: 404, Message: "Not Found"}
+	if _, warns, err := w.Refresh(context.Background(), gh, nil, prs, nil); err != nil || len(warns) != 0 {
+		t.Errorf("404: %v %v", err, warns)
+	}
+	gh.Fail["file_runs"] = &ghapi.Error{Status: 502, Message: "Bad Gateway"}
+	if _, warns, err := w.Refresh(context.Background(), gh, nil, prs, nil); err != nil || len(warns) != 1 {
+		t.Errorf("502: %v %v", err, warns)
 	}
 
 	// off: no read at all
