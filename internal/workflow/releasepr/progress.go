@@ -89,7 +89,8 @@ func PhaseIndex(phase string) int {
 }
 
 // stepPhases maps a step's name, by prefix, to the phase it belongs to.
-// Anything unmatched is setup. The names are the release job's, as its
+// Anything unmatched belongs to the phase of the step before it (setup
+// before the first named step). The names are the release job's, as its
 // workflow file writes them; the match is a prefix so a wording tweak
 // after the first words does not lose the phase.
 var stepPhases = []struct{ prefix, phase string }{
@@ -106,14 +107,21 @@ var stepPhases = []struct{ prefix, phase string }{
 }
 
 // StepPhase is the phase a step name belongs to.
-func StepPhase(name string) string {
+func StepPhase(name string) string { return stepPhaseAfter(name, PhaseSetup) }
+
+// stepPhaseAfter is the phase of a step that follows a step in phase
+// prev: the phase its name names, else prev. A step no prefix names
+// (a token, a role, a gate) is part of what runs around it, so one
+// between verify and the outcome never sends the rail back to setup,
+// and a failure there is not "at setup".
+func stepPhaseAfter(name, prev string) string {
 	n := strings.ToLower(strings.TrimSpace(name))
 	for _, sp := range stepPhases {
 		if strings.HasPrefix(n, sp.prefix) {
 			return sp.phase
 		}
 	}
-	return PhaseSetup
+	return prev
 }
 
 // Step is one step of the release job, with its phase.
@@ -1200,8 +1208,10 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 		p.RunID, p.RunAttempt, p.RunURL = run.ID, run.RunAttempt, run.HTMLURL
 		if t.job != nil {
 			p.RunAttempt = t.job.RunAttempt
+			phase := PhaseSetup
 			for _, s := range t.job.Steps {
-				p.Steps = append(p.Steps, Step{Name: s.Name, Phase: StepPhase(s.Name), Status: s.Status, Conclusion: s.Conclusion, StartedAt: s.StartedAt, CompletedAt: s.CompletedAt})
+				phase = stepPhaseAfter(s.Name, phase)
+				p.Steps = append(p.Steps, Step{Name: s.Name, Phase: phase, Status: s.Status, Conclusion: s.Conclusion, StartedAt: s.StartedAt, CompletedAt: s.CompletedAt})
 			}
 		}
 	}
