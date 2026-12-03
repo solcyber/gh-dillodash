@@ -1,5 +1,51 @@
 # Changelog
 
+## [2.16.0] — 2026-12-03
+
+"Your turn" reads as one table: every row's chip starts in the same
+cell, whatever kinds the section mixes.
+
+### Changed
+
+- **The "your turn" chips share one column.** The section mixes kinds,
+  and each kind kept its own columns: a release's or a deploy's chip sat
+  after a repo column, a review's right after its number, so
+  `needs approval` and `awaiting review` zig-zagged down the section.
+  The section is laid out as a table of its own now. No row in it has a
+  repo column; each names its repo in its number (`web-portal#91`,
+  `web-portal:release` for an environment, `acme/web-portal#91` when the
+  repos span owners), the way a pull request's row already did, so every
+  chip starts in the same cell. The hint line names the row the same
+  way. As before, a view of one repo leaves that repo out.
+- **A row that drops its repo column names its repo in its number.** In
+  a view of several repos, a release, deploy, run or promotion row on a
+  narrow screen showed a bare `#412`; it shows `infra#412`. A number too
+  long for its column is cut in its repo (`web-po…#91`), never in the
+  number, for pull requests and issues too; a long environment name is
+  cut after the whole repo (`infra:production-e…`).
+- **A long repo name shows whole on a wide screen.** The repo column grew
+  to 24 cells at most, so a long name was cut even at 200 columns. It
+  grows to 32 from 160 columns.
+- **`re-review it`.** The hint for a re-review was cut at 199 columns
+  ("it changed since you appr…"); the `re-review` chip already says the
+  PR changed.
+
+### Fixed
+
+- **A review in "your turn" keeps its chip on a narrow screen.** At 80
+  columns the review row dropped its `awaiting review` chip while every
+  other row there kept its own. It keeps it now, and its title is cut
+  instead.
+- **An approved PR is not stuck while its required checks run.** A
+  required check that runs after every approval held the PR at
+  `approved · stuck` ("blocked: required check … is still running") for
+  the few minutes it ran. While running required checks are all that
+  holds it back, the PR reads as approved and the CI column shows the
+  check spinning; it counts as stuck once one has run 30 minutes. A
+  failed or missing check, a lacking review, a check whose start is not
+  known, or a check list too long to have been read whole still counts
+  at once.
+
 ## [2.15.0] — 2026-12-03
 
 A branch that lives on, such as `main`, can be watched for a red run, and

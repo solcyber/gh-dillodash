@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // BranchRules is what a base branch asks of a PR before it merges, as
@@ -23,14 +24,29 @@ type BranchRules struct {
 // unknown or nothing they ask for is missing (the block is something
 // else: a deployment, a signature, a conversation).
 func BlockedWhy(pr *PR, rules BranchRules) string {
+	why, _ := blocked(pr, rules)
+	return why
+}
+
+// BlockedState is BlockedWhy and, when all a blocked PR waits for is
+// required checks still running (none failed, every one read and none
+// missing, no review lacking), the earliest start among them; zero
+// otherwise, or when a running check's start is not known (a commit
+// status carries none).
+func BlockedState(pr *PR, rules BranchRules) (why string, runningSince time.Time) {
+	return blocked(pr, rules)
+}
+
+func blocked(pr *PR, rules BranchRules) (string, time.Time) {
 	if pr == nil || !rules.Known {
-		return ""
+		return "", time.Time{}
 	}
 	var ro *Rollup
 	if c := pr.Commits.Last(); c != nil {
 		ro = c.Rollup
 	}
-	state := map[string]string{} // check name -> failed | running | passed
+	state := map[string]string{}      // check name -> failed | running | passed
+	started := map[string]time.Time{} // a running check's earliest start (zero: not known)
 	// a check is called missing only when the whole list of checks was
 	// read: with no rollup at all (a token that can't see it, a query
 	// that didn't ask) or a list past its page, absence proves nothing
@@ -57,6 +73,15 @@ func BlockedWhy(pr *PR, rules BranchRules) string {
 					st = "passed"
 				default:
 					st = "failed"
+				}
+			}
+			if st == "running" {
+				if t := c.StartedAt; c.Typename != "StatusContext" && !t.IsZero() {
+					if s, ok := started[name]; !ok || (!s.IsZero() && t.Before(s)) {
+						started[name] = t
+					}
+				} else {
+					started[name] = time.Time{} // a start not known
 				}
 			}
 			// two runs of one name (two workflows, two events, a re-run)
@@ -99,20 +124,44 @@ func BlockedWhy(pr *PR, rules BranchRules) string {
 		}
 		return "required checks " + quote(names)
 	}
+	var since time.Time // all it waits for is a running check: the earliest start
+	// past the page of checks read, an absent required check may be the
+	// one missing: then nothing says the running ones are all it waits for
+	if whole && len(failed) == 0 && len(running) > 0 && len(missing) == 0 {
+		for _, name := range running {
+			t := started[name]
+			if t.IsZero() {
+				since = time.Time{}
+				break
+			}
+			if since.IsZero() || t.Before(since) {
+				since = t
+			}
+		}
+	}
 	switch {
 	case len(failed) > 0:
-		return check(failed) + " failed"
+		return check(failed) + " failed", time.Time{}
 	case len(running) > 0:
-		if len(running) == 1 {
-			return check(running) + " is still running"
+		if !since.IsZero() && reviewWhy(pr, rules, whole) != "" {
+			since = time.Time{} // a review is lacking too
 		}
-		return check(running) + " are still running"
+		if len(running) == 1 {
+			return check(running) + " is still running", since
+		}
+		return check(running) + " are still running", since
 	case len(missing) > 0:
 		if len(missing) == 1 {
-			return check(missing) + " hasn't reported"
+			return check(missing) + " hasn't reported", time.Time{}
 		}
-		return check(missing) + " haven't reported"
+		return check(missing) + " haven't reported", time.Time{}
 	}
+	return reviewWhy(pr, rules, whole), time.Time{}
+}
+
+// reviewWhy is the review the branch's rules ask for and the PR lacks,
+// "" when none is.
+func reviewWhy(pr *PR, rules BranchRules, whole bool) string {
 	// the reviews, by GitHub's own verdict where it gives one: once it
 	// says approved, no review is the block, whatever else is
 	approved, changes := false, ""

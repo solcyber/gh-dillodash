@@ -349,32 +349,87 @@ func (m *Model) numText(row workflow.Row) string {
 // listLayout computes column widths per row kind for this frame. When
 // the title would get under 24 cells, columns drop in order.
 func (m *Model) listLayout(w int) map[string]workflow.Layout {
+	return m.layoutOf(w, m.rows, 0)
+}
+
+// pinLayout lays out the "your turn" section as a table of its own: its
+// rows mix kinds (a release, a deploy, a review), so no row keeps a repo
+// column; each names its repo in the number column ("repo#N"), and every
+// row's chip starts in the same cell. narrowest is the least room any of
+// its rows gets (beside its key's chip): it sizes the number column, one
+// width for every row, so the chips stay in one column.
+func (m *Model) pinLayout(w, narrowest int) map[string]workflow.Layout {
+	var pins []workflow.Row
+	for _, r := range m.rows {
+		if r.Kind != "header" && pinned(r) {
+			pins = append(pins, r)
+		}
+	}
+	return m.layoutOf(w, pins, pinNumCap(narrowest))
+}
+
+// pinNumText is a your-turn row's number: the core's "repo#N", or a
+// workflow row's own number with its repo folded in, where where would
+// name it.
+func (m *Model) pinNumText(r workflow.Row) string {
+	if rk, ok := m.wf.RowKinds()[r.Kind]; ok && rk.NumText != nil {
+		return m.foldRef(r.Ident().Repo, rk.NumText(r))
+	}
+	return m.numText(r)
+}
+
+// pinNumCap is the widest a your-turn row's number grows in w cells: the
+// repo it names takes the repo column's place, but a narrow row still
+// needs its chip whole.
+func pinNumCap(w int) int {
+	switch {
+	case w >= 120:
+		return 24
+	case w >= 50:
+		return 18
+	}
+	return 12
+}
+
+// layoutOf lays out rows in w cells; pinCap > 0 lays them out as the
+// "your turn" table, its number column at most pinCap cells.
+func (m *Model) layoutOf(w int, rows []workflow.Row, pinCap int) map[string]workflow.Layout {
+	pin := pinCap > 0
 	lay := map[string]workflow.Layout{}
 	byKind := map[string][]workflow.Row{}
+	numText := m.numText
+	if pin {
+		numText = m.pinNumText
+	}
 	numW := 0
-	for _, r := range m.rows {
+	for _, r := range rows {
 		if r.Kind == "header" {
 			continue
 		}
 		byKind[r.Kind] = append(byKind[r.Kind], r)
-		if n := text.Width(m.numText(r)); n > numW {
+		if n := text.Width(numText(r)); n > numW {
 			numW = n
 		}
 	}
 	if numW < 2 {
 		numW = 2
 	}
-	if m.multi || m.multiOwner {
-		numW = min(numW, 18) // a long repo#N is clipped from the left, keeping #N
+	switch {
+	case pin:
+		// the table has no repo column to pay for: a longer repo#N,
+		// clipped in its repo, keeping #N
+		numW = min(numW, pinCap)
+	case m.multi || m.multiOwner:
+		numW = min(numW, 18) // a long repo#N is clipped in its repo, keeping #N
 	}
 	repoW := 0
 	if m.multi {
-		for _, r := range m.rows {
+		for _, r := range rows {
 			if p, ok := r.Item.(*model.PR); ok && text.Width(p.Repo.Name) > repoW {
 				repoW = text.Width(p.Repo.Name)
 			}
 		}
-		repoW = min(24, repoW)
+		repoW = min(workflow.RepoCap(w), repoW)
 	}
 	maxw := func(items []workflow.Row, f func(workflow.Row) string, cap int) int {
 		n := 0
@@ -421,7 +476,13 @@ func (m *Model) listLayout(w int) map[string]workflow.Layout {
 			"author": workflow.AuthorW(m, maxw(prs, author, 14)),
 			"age":    3,
 		}
-		lay["pr"] = fit(cols, w, numW, "diff", "age", "author", "ci", "chip")
+		drop := []string{"diff", "age", "author", "ci", "chip"}
+		if pin {
+			// a your-turn row keeps its chip (what waits on you) like
+			// every other kind's; its title is clipped instead
+			drop = drop[:len(drop)-1]
+		}
+		lay["pr"] = fit(cols, w, numW, drop...)
 	}
 	if iss := byKind["issue"]; len(iss) > 0 {
 		cols := workflow.Layout{
@@ -444,9 +505,32 @@ func (m *Model) listLayout(w int) map[string]workflow.Layout {
 		lay["issue"] = fit(cols, w, numW, "age", "author", "count", "chip")
 	}
 	for kind, rk := range m.wf.RowKinds() {
-		if items := byKind[kind]; len(items) > 0 && rk.Layout != nil {
-			lay[kind] = rk.Layout(m, items, w, numW, repoW)
+		items := byKind[kind]
+		if len(items) == 0 || rk.Layout == nil {
+			continue
 		}
+		cols := rk.Layout(m, items, w, numW, repoW)
+		if rw, ok := cols["repo"]; ok && pin {
+			// laid out again as if the repo column's room were spare,
+			// so no column drops for a repo column the table won't draw
+			cols = rk.Layout(m, items, w+rw+1, numW, repoW)
+			delete(cols, "repo")
+		}
+		if _, ok := cols["repo"]; !ok && rk.NumText != nil {
+			// no repo column (the your-turn table, or a list too narrow
+			// for one): the number names a repo where would name, never
+			// a bare #N
+			for _, r := range items {
+				if repo := r.Ident().Repo; repo.Name != "" && m.namesRepo(repo) {
+					cols[workflow.FoldRepo] = 0
+					if m.multiOwner {
+						cols[workflow.FoldOwner] = 0
+					}
+					break
+				}
+			}
+		}
+		lay[kind] = cols
 	}
 	return lay
 }
@@ -569,7 +653,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		if g := glyphs.G(icon); g != "" {
 			segs = append(segs, text.S(g+" ", "icon."+icon))
 		}
-		segs = append(segs, text.S(text.Pad(text.EllipLeft(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num")))
+		segs = append(segs, text.S(text.Pad(text.EllipRef(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num")))
 		if cw, ok := L["chip"]; ok {
 			segs = append(segs, text.MarkFirst(text.PadSegs(scenes.GlintChip(label, style, pos, ambient, mono), cw), text.ColChip)...)
 			segs = append(segs, text.S(" ", "text"))
@@ -633,7 +717,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		if g := glyphs.G("issue"); g != "" {
 			segs = append(segs, text.S(g+" ", "icon.issue"))
 		}
-		segs = append(segs, text.S(text.Pad(text.EllipLeft(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num.issue")))
+		segs = append(segs, text.S(text.Pad(text.EllipRef(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num.issue")))
 		if cw, ok := L["chip"]; ok {
 			segs = append(segs, text.MarkFirst(text.PadSegs(scenes.Chip(m.issueLabel(row, cw-2), "chip.label"), cw), text.ColChip)...)
 			segs = append(segs, text.S(" ", "text"))
