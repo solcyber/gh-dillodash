@@ -240,6 +240,9 @@ type Client interface {
 	// index, which can lag a run that just finished), or with headSHA ""
 	// its newest runs.
 	WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error)
+	// WorkflowBranchRuns is one page (1-based, 100 a page) of a workflow
+	// file's runs on one branch (GitHub's head branch), newest first.
+	WorkflowBranchRuns(ctx context.Context, repo model.Repo, file, branch string, page int) ([]model.WorkflowRun, error)
 	// RunJobs is a run's jobs with their steps (the latest attempt).
 	RunJobs(ctx context.Context, repo model.Repo, runID int64) ([]model.WorkflowJob, error)
 

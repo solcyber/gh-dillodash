@@ -433,6 +433,14 @@ type WorkflowRun struct {
 	// PullRequests is the PRs whose head the run ran on, as GitHub lists
 	// them (a pull_request run; usually empty for a push or a dispatch).
 	PullRequests []RunPR `json:"pull_requests"`
+	// HeadRepository is the repo the run's head commit came from: another
+	// repo for a pull request from a fork.
+	HeadRepository RunRepo `json:"head_repository"`
+}
+
+// RunRepo is the repo a workflow run names ("owner/name").
+type RunRepo struct {
+	FullName string `json:"full_name"`
 }
 
 // RunPR is a PR a workflow run lists: its number is all the rows use.

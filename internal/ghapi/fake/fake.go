@@ -896,6 +896,28 @@ func (f *Client) WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, he
 	return out[lo:min(len(out), lo+100)], nil
 }
 
+// WorkflowBranchRuns is FileRuns["owner/name:file"] whose HeadBranch is
+// branch, newest first, one page of 100.
+func (f *Client) WorkflowBranchRuns(ctx context.Context, repo model.Repo, file, branch string, page int) ([]model.WorkflowRun, error) {
+	if err := f.fail("branch_runs"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []model.WorkflowRun
+	for _, r := range f.FileRuns[repo.String()+":"+file] {
+		if r.HeadBranch == branch {
+			out = append(out, r)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	lo := (max(1, page) - 1) * 100
+	if lo >= len(out) {
+		return nil, nil
+	}
+	return out[lo:min(len(out), lo+100)], nil
+}
+
 // WorkflowFileRuns is FileRuns["owner/name:file"] narrowed to the event
 // and to runs created at or after since, newest first and at most one
 // page of 50, as the real listing answers.

@@ -79,7 +79,10 @@ refuse_conflicting = true              # a PR that conflicts with its base is re
   refresh reads the workflow's newest 100 runs once per repo, the repos
   side by side. A repo whose listed heads all passed is not read again
   (a pass is permanent), and a repo without the workflow is asked once
-  per session. The plans card gives the verdict on the head. While preflight
+  per session. The repos the last refresh read are read again beside the
+  list, so a steady refresh does not wait for the list before it sends
+  them; a repo that gains its first unpassed head is read once the list
+  is in. The plans card gives the verdict on the head. While preflight
   is not green, `A` explains (`preflight is still running on <sha> — the
   validator refuses /approve until it passes`, `preflight failed on
   <sha> — fix and push`) and posts nothing. When the verdict is not known
