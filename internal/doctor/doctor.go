@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -332,9 +333,11 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 		on("deployments", false, "")
 	}
 	if fr := cfg.FailedRuns; fr != nil {
-		var repos []model.Repo
+		var repos []model.Repo // each once: two workflows in one repo name it once
 		for _, f := range fr.Follow {
-			repos = append(repos, f.Repo)
+			if !slices.ContainsFunc(repos, func(r model.Repo) bool { return strings.EqualFold(r.String(), f.Repo.String()) }) {
+				repos = append(repos, f.Repo)
+			}
 		}
 		on("failed_runs", true, fmt.Sprintf("  %s in %s; read every %ds",
 			plural(len(fr.Follow), "workflow"), joinRepos(repos), fr.EverySecs))
