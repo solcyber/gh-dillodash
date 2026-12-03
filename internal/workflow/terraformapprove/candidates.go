@@ -691,6 +691,15 @@ func PlanVerdicts(pr *model.PR, bot string) map[string]Verdict {
 			}
 		}
 		if len(worst) == 0 {
+			// none disruptive: an unclassified member is the fail-safe
+			// reading, never a non-disruptive one's
+			for _, v := range member {
+				if v.Unclassified {
+					worst = append(worst, v)
+				}
+			}
+		}
+		if len(worst) == 0 {
 			worst = member
 		}
 		if len(worst) > 0 {

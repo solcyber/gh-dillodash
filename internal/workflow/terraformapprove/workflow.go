@@ -458,6 +458,12 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	outside := ""
 	verdict, hasVerdict := PlanVerdicts(pr, digestBot(w.cfg))[cand.PlanID]
 	disruptive := hasVerdict && IsDisruptive(verdict)
+	if hasVerdict && verdict.Unclassified && !cand.Ceremony && w.window != nil {
+		// the dispatcher reads a failed classification as disruptive and
+		// not revertible: so does the queue-or-now question
+		verdict = Verdict{Verdict: UnclassifiedVerdict + " (fail-safe: disruptive · NOT revertible)", Unclassified: true}
+		disruptive = true
+	}
 	reasonPrompt := func(extra string) (string, bool) {
 		return app.Prompt(fmt.Sprintf("Why can't this wait for the window? The reason goes on the PR%s "+
 			"(at least %d characters, no double quotes); Esc cancels:", extra, cfg.OutsideWindowMinReason),
@@ -547,7 +553,7 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	// the confirm says so, and what (the window cases said it above).
 	switch {
 	case cand.Applied || strings.Contains(note, "\nWindow:"):
-	case hasVerdict && verdict.Unclassified:
+	case hasVerdict && verdict.Unclassified && outside == "":
 		// no verdict to route on: the dispatcher classifies it again,
 		// and reads a failure as an attended night
 		note += "\nWindow: " + UnclassifiedVerdict + " — the dispatcher classifies again (fail-safe: an attended night)."

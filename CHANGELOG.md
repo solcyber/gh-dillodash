@@ -73,9 +73,12 @@
 - **A plan whose window classification failed no longer "applies at
   once".** A digest's unbolded `Window (…): classification unavailable`
   line was read as no verdict, so `A`'s confirm said the plan applies at
-  once. The card now shows `classification unavailable`, and the confirm
+  once. The card now shows `classification unavailable`. With the
+  maintenance window on, `A` treats it as disruptive and not revertible
+  (queue, or apply now with `--outside-window`); without it, the confirm
   says the dispatcher classifies it again (fail-safe: an attended
-  night).
+  night). A plan-set with an unclassified member and no disruptive one
+  reads unclassified.
 - **A release whose deploy is still waiting no longer reads released.**
   The release job's `## Release merged; the deploy is WAITING: no deploy
   run has started yet` and `… the deploy run is still running` comments

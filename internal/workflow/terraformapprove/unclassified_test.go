@@ -10,10 +10,12 @@ import (
 const unclassifiedLine = "Window (routing live): classification unavailable for this plan; the dispatcher treats it as disruptive and not revertible."
 
 // TestUnclassifiedPlan: a digest whose window classification failed is
-// not "Applies at once": the confirm says the dispatcher classifies it
-// again, and that its fail-safe is an attended night.
+// not "Applies at once": with no window of dillodash's own, the confirm
+// says the dispatcher classifies it again, and that its fail-safe is an
+// attended night.
 func TestUnclassifiedPlan(t *testing.T) {
 	cfg := testCfg()
+	cfg.MaintenanceWindow = nil
 	pr := noWindowPR(unclassifiedLine)
 	v, ok := PlanVerdicts(pr, "")[idA]
 	check(t, "read as unclassified", ok && v.Unclassified && v.Verdict == UnclassifiedVerdict)

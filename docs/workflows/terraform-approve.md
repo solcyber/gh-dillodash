@@ -126,9 +126,13 @@ https://github.com/<owner>/<repo>/actions/runs/<run id>
   advisory.
 - An unbolded `Window (<note>): classification unavailable …` line means
   the plan bot could not classify the plan. The card shows
-  `classification unavailable`, and `A`'s confirm says the dispatcher
-  classifies it again (fail-safe: an attended night) instead of
-  "Applies at once".
+  `classification unavailable`. With the maintenance window workflow on,
+  `A` reads it the dispatcher's fail-safe way, disruptive and not
+  revertible: it asks queue or apply now (`--outside-window`), like any
+  such plan. Without it, the confirm says the dispatcher classifies it
+  again (fail-safe: an attended night) instead of "Applies at once". A
+  plan-set with no disruptive member and an unclassified one reads
+  unclassified.
 - A repo that applies on approval, with no maintenance window, writes
   `Window: **n/a (apply on approval)**` (or `**n/a**`), or leaves the line
   out. Either way the plan is never disruptive: `A` posts a plain
