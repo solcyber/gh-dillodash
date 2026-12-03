@@ -61,9 +61,22 @@ type CIFallback struct {
 // route); err is only ever a rate limit from the Actions call, which
 // must back the whole refresh off rather than silently disable CI.
 func (f *CIFallback) Annotate(ctx context.Context, now time.Time, prs []*model.PR, fetch RunsFunc) (clusters []model.CICluster, warn string, err error) {
+	clusters, warn, live, err := f.AnnotatePart(ctx, now, prs, fetch)
+	if err != nil {
+		return nil, "", err
+	}
+	f.Prune(live)
+	return clusters, warn, nil
+}
+
+// AnnotatePart is Annotate for one part of a refresh's PRs (the list's,
+// or one workflow's, each read as soon as it is known): it leaves the
+// cache whole and returns the head shas it used, for the refresh to
+// Prune once with every part's.
+func (f *CIFallback) AnnotatePart(ctx context.Context, now time.Time, prs []*model.PR, fetch RunsFunc) (clusters []model.CICluster, warn string, live map[string]bool, err error) {
 	clusters = make([]model.CICluster, len(prs))
 	warns := make([]string, len(prs))
-	live := map[string]bool{}
+	live = map[string]bool{}
 	bySHA := map[string][]int{} // head sha -> indexes needing the Actions route
 	var order []string
 	for i, pr := range prs {
@@ -101,7 +114,7 @@ func (f *CIFallback) Annotate(ctx context.Context, now time.Time, prs []*model.P
 		})
 	}
 	if err := g.Wait(); err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	for _, w := range warns {
 		if w != "" {
@@ -109,8 +122,7 @@ func (f *CIFallback) Annotate(ctx context.Context, now time.Time, prs []*model.P
 			break
 		}
 	}
-	f.Prune(live)
-	return clusters, warn, nil
+	return clusters, warn, live, nil
 }
 
 // Lookup is the Actions-route cluster for one PR, from the cache when it

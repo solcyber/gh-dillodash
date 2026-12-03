@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
@@ -12,6 +13,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
 	"github.com/solcyber/gh-dillodash/internal/model"
+	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
 
 // unitPR finds the staging PR number in a unit's subject: a merge commit
@@ -26,7 +28,14 @@ func (w *Workflow) stageSummary(ctx context.Context, gh ghapi.Client, repo model
 	if prod == "" || stage == "" {
 		return row, nil
 	}
-	var compare ghapi.CompareResult
+	// the compare (when the pair moved) and both tag reads side by side;
+	// the first error in that order wins
+	var (
+		compare          ghapi.CompareResult
+		goTags, holdTags []string
+		errs             [3]error
+		wg               sync.WaitGroup
+	)
 	w.stageMu.Lock()
 	cached, ok := w.stageCache[repo]
 	w.stageMu.Unlock()
@@ -36,28 +45,43 @@ func (w *Workflow) stageSummary(ctx context.Context, gh ghapi.Client, repo model
 	case ok && cached.prod == prod && cached.stage == stage:
 		compare = cached.compare
 	default:
-		c, err := gh.Compare(ctx, repo, w.cfg.ProductionBranch, w.cfg.StagingBranch)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer workflow.Recover(&errs[0])
+			c, err := gh.Compare(ctx, repo, w.cfg.ProductionBranch, w.cfg.StagingBranch)
+			if err != nil {
+				errs[0] = err
+				return
+			}
+			compare = c
+			// the compare reads the branches, which may have moved since
+			// the oids were read: kept under those oids only when its head
+			// is the staging oid (else the next refresh asks again, an ETag
+			// 304 when nothing moved)
+			if n := len(c.Commits); n > 0 && c.Commits[n-1].SHA == stage {
+				w.stageMu.Lock()
+				w.stageCache[repo] = stageCached{prod: prod, stage: stage, compare: c}
+				w.stageMu.Unlock()
+			}
+		}()
+	}
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		defer workflow.Recover(&errs[1])
+		goTags, errs[1] = gh.TagRefs(ctx, repo, w.cfg.GoTagPrefix)
+	}()
+	go func() {
+		defer wg.Done()
+		defer workflow.Recover(&errs[2])
+		holdTags, errs[2] = gh.TagRefs(ctx, repo, w.cfg.HoldTagPrefix)
+	}()
+	wg.Wait()
+	for _, err := range errs {
 		if err != nil {
 			return row, err
 		}
-		compare = c
-		// the compare reads the branches, which may have moved since the
-		// oids were read: kept under those oids only when its head is the
-		// staging oid (else the next refresh asks again, an ETag 304 when
-		// nothing moved)
-		if n := len(c.Commits); n > 0 && c.Commits[n-1].SHA == stage {
-			w.stageMu.Lock()
-			w.stageCache[repo] = stageCached{prod: prod, stage: stage, compare: c}
-			w.stageMu.Unlock()
-		}
-	}
-	goTags, err := gh.TagRefs(ctx, repo, w.cfg.GoTagPrefix)
-	if err != nil {
-		return row, err
-	}
-	holdTags, err := gh.TagRefs(ctx, repo, w.cfg.HoldTagPrefix)
-	if err != nil {
-		return row, err
 	}
 	u := StageUnits(compare, goTags, holdTags, w.cfg.GoTagPrefix, w.cfg.HoldTagPrefix)
 	if n, ok := GoPastCut(compare, goTags, w.cfg.GoTagPrefix, cut); ok {

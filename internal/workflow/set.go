@@ -140,6 +140,8 @@ type Refreshing struct {
 	gh     ghapi.Client
 	repos  []model.Repo
 	runs   []*wfRun // by Items index; nil until started
+	// continued: Continue set off the workflows that read the list
+	continued bool
 	// limited is set by the first workflow to meet a rate limit: the
 	// others are canceled, and a workflow that ends after it gives no
 	// state (it would only show the wall), as one skipped would
@@ -214,8 +216,45 @@ func (r *Refreshing) Abort() {
 	}
 }
 
-// Finish runs the workflows Start left (side by side, with the list),
-// waits for all of them, and annotates in workflow order, one at a time
+// Continue sets off the workflows Start left, which read the list (side
+// by side). Finish calls it when nothing did; it runs once.
+func (r *Refreshing) Continue(prs []*model.PR, issues []*model.Issue) {
+	if r.s == nil || r.continued {
+		return
+	}
+	r.continued = true
+	for i, w := range r.s.Items {
+		if r.runs[i] == nil {
+			r.runs[i] = r.start(w, prs, issues)
+		}
+	}
+}
+
+// Await waits for one started workflow's Refresh and returns its state,
+// before Finish annotates anything: ok is false when Finish gives it
+// none (not enabled or not started, it panicked, or it ended after
+// another workflow met a rate limit). The refresh reads a workflow's
+// own PRs' CI with it, as soon as that workflow is done.
+func (r *Refreshing) Await(name string) (State, bool) {
+	if r.s == nil {
+		return nil, false
+	}
+	for i, w := range r.s.Items {
+		if w.Name() != name || r.runs[i] == nil {
+			continue
+		}
+		run := r.runs[i]
+		<-run.done
+		if run.panic != nil || (run.late && !ghapi.IsRateLimit(run.err)) {
+			return nil, false // Finish gives it no state either
+		}
+		return run.st, true
+	}
+	return nil, false
+}
+
+// Finish runs the workflows Start left (side by side, with the list)
+// unless Continue did, waits for all of them, and annotates in workflow order, one at a time
 // (Annotate writes the PRs' Ext maps). States are keyed by name; the
 // first rate limit met is returned, and a workflow that ended after it
 // has no state (the last one stays on screen). A workflow that panicked
@@ -227,11 +266,7 @@ func (r *Refreshing) Finish(prs []*model.PR, issues []*model.Issue) (map[string]
 	if r.s == nil {
 		return states, nil, nil
 	}
-	for i, w := range r.s.Items {
-		if r.runs[i] == nil {
-			r.runs[i] = r.start(w, prs, issues)
-		}
-	}
+	r.Continue(prs, issues)
 	var warns []string
 	var limit error
 	for i, w := range r.s.Items {
