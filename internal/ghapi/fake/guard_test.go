@@ -82,7 +82,7 @@ func TestWithAllowedReposRefusesEveryWrite(t *testing.T) {
 func TestWithAllowedReposCoversEveryWrite(t *testing.T) {
 	reads := map[string]bool{
 		"Whoami": true, "TeamMember": true, "ListOpen": true, "ListRequested": true, "LastRate": true, "PRDetail": true, "PRHead": true,
-		"IssueDetail": true, "AssignableUsers": true, "PRComments": true, "IssuesWithLabel": true,
+		"IssueDetail": true, "FindNumber": true, "AssignableUsers": true, "PRComments": true, "IssuesWithLabel": true,
 		"WaitingRuns": true, "RepoWaitingRuns": true, "PendingDeployments": true, "Deployments": true, "DeploymentStatuses": true, "JobLogs": true,
 		"WorkflowRuns": true, "WorkflowFileRuns": true, "WorkflowHeadRuns": true, "RunJobs": true, "PRFiles": true, "PRDiff": true,
 		"Compare": true, "TagRefs": true, "MergedSince": true, "BranchRules": true, "ListRequestedOrgs": true, "OrgRepos": true, "Rulesets": true, "Environments": true, "FileContents": true, "DirFiles": true,

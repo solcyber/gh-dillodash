@@ -341,13 +341,19 @@ func (v *View) Draw(c *canvas.Canvas, h, w int, f Frame) {
 	// title row: Dwarf Fortress's status line
 	dwarves, goblins, ruins, statues, merchants := v.Counts()
 	sep := glyphs.G("sep")
-	title := []text.Seg{
-		text.S(" Fortress of "+city.Name, "strong"),
-		text.S("  "+f.Season+"  ", "muted"),
-		text.S(fmt.Sprintf("%d dwarves %s %d goblins %s %d ruins %s %d statues %s %d merchants",
-			dwarves, sep, goblins, sep, ruins, sep, statues, sep, merchants), "faint"),
+	// a narrow screen loses whole tallies from the right, never letters
+	title := [][]text.Seg{
+		{text.S(" Fortress of "+city.Name, "strong")},
+		{text.S("  "+f.Season, "muted")},
+		{text.S(fmt.Sprintf("  %d dwarves", dwarves), "faint")},
 	}
-	c.PutSegs(1, 0, title, w, false, false)
+	for _, n := range []struct {
+		n    int
+		what string
+	}{{goblins, "goblins"}, {ruins, "ruins"}, {statues, "statues"}, {merchants, "merchants"}} {
+		title = append(title, []text.Seg{text.S(fmt.Sprintf(" %s %d %s", sep, n.n, n.what), "faint")})
+	}
+	c.PutSegs(1, 0, text.FitFields(title, w-1), w, false, false)
 	// terrain
 	for vr := 0; vr < mh; vr++ {
 		mr := vt + vr
@@ -444,9 +450,15 @@ func (v *View) Draw(c *canvas.Canvas, h, w int, f Frame) {
 	if len(logs) > 3 {
 		logs = logs[len(logs)-3:]
 	}
+	logW := min(60, mw-LegendW-2)
+	if logW < 16 {
+		logs = nil // no room beside the legend for a readable line
+	}
 	for i, e := range logs {
-		c.PutSegs(top+i, x0, []text.Seg{text.S(" "+e.When+" ", "faint"), text.S(e.Msg+" ", "text")},
-			x0+min(60, mw-LegendW-2), false, false)
+		// a message wider than the room left of the legend ends on an
+		// ellipsis, not cut mid-word under it
+		c.PutSegs(top+i, x0, text.EllipSegs([]text.Seg{text.S(" "+e.When+" ", "faint"), text.S(e.Msg, "text")}, logW),
+			x0+logW, false, false)
 	}
 	v.drawPanels(c, h, w, f)
 }

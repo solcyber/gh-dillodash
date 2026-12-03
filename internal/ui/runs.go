@@ -76,7 +76,25 @@ func runState(r model.WorkflowRun) string {
 
 // runLabel is a run's line in the menu.
 func runLabel(t workflow.RunTarget) string {
-	return fmt.Sprintf("%s · %s · run %d in %s — %s", text.Ellip(text.OrQ(t.Run.Name), 30), runState(t.Run), t.Run.ID, t.Repo.Name, t.Why)
+	return fmt.Sprintf("%s · %s · %s in %s — %s", text.Ellip(text.OrQ(t.Run.Name), 30), runState(t.Run), runNum(t.Run), t.Repo.Name, t.Why)
+}
+
+// runNum names a run as its row and the Actions page do: "#412", its
+// number in its workflow; "run 7101" (the id in its URL) only when
+// GitHub sent no number.
+func runNum(r model.WorkflowRun) string {
+	if r.RunNumber > 0 {
+		return fmt.Sprintf("#%d", r.RunNumber)
+	}
+	return fmt.Sprintf("run %d", r.ID)
+}
+
+// runName is a run in a sentence: "deploy #412".
+func runName(r model.WorkflowRun) string {
+	if r.Name == "" {
+		return runNum(r)
+	}
+	return r.Name + " " + runNum(r)
 }
 
 // Run actions, in the menu's order.
@@ -159,7 +177,7 @@ func (m *Model) doRuns(app *lockedApp, act bool) {
 		app.Notice("canceled")
 		return
 	}
-	what := fmt.Sprintf("run %d (%s) in %s", t.Run.ID, text.OrQ(t.Run.Name), t.Repo)
+	what := fmt.Sprintf("%s in %s", runName(t.Run), t.Repo)
 	if m.writeRefused(app, t.Repo, acts[i]+" of "+what) {
 		return
 	}
@@ -246,14 +264,14 @@ func (m *Model) rejectRun(app *lockedApp, t workflow.RunTarget, what string) {
 // runLogs shows one job's log in $PAGER: the failed job when there is
 // exactly one, else the person picks.
 func (m *Model) runLogs(app *lockedApp, t workflow.RunTarget) {
-	app.Flash(fmt.Sprintf("reading the jobs of run %d...", t.Run.ID))
+	app.Flash(fmt.Sprintf("reading the jobs of %s...", runName(t.Run)))
 	jobs, err := m.gh.RunJobs(m.ctx, t.Repo, t.Run.ID)
 	if err != nil {
-		app.Fail(fmt.Sprintf("couldn't read the jobs of run %d: %s", t.Run.ID, err))
+		app.Fail(fmt.Sprintf("couldn't read the jobs of %s: %s", runName(t.Run), err))
 		return
 	}
 	if len(jobs) == 0 {
-		app.Notice(fmt.Sprintf("run %d has no jobs yet", t.Run.ID))
+		app.Notice(fmt.Sprintf("%s has no jobs yet", runName(t.Run)))
 		return
 	}
 	// failed jobs first
@@ -274,7 +292,7 @@ func (m *Model) runLogs(app *lockedApp, t workflow.RunTarget) {
 			}
 			labels[i] = fmt.Sprintf("%s · %s", text.Ellip(text.OrQ(j.Name), 50), st)
 		}
-		i := app.Pick(fmt.Sprintf("which job of run %d?", t.Run.ID), labels)
+		i := app.Pick(fmt.Sprintf("which job of %s?", runName(t.Run)), labels)
 		if i < 0 || i >= len(jobs) {
 			app.Notice("canceled")
 			return

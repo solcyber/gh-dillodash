@@ -76,7 +76,7 @@ func TestRunsKey(t *testing.T) {
 	if len(got) != 3 || got[0].Op != "rerun_failed" || got[0].RunID != 11 || got[1].Op != "rerun" || got[2].Op != "cancel_run" || got[2].RunID != 12 {
 		t.Fatalf("run actions: %+v (status %q)", got, h.m.status)
 	}
-	if len(asked) != 3 || !strings.HasPrefix(asked[2], "cancel the run: run 12 (deploy) in acme/infra as alice?") {
+	if len(asked) != 3 || !strings.HasPrefix(asked[2], "cancel the run: deploy run 12 in acme/infra as alice?") {
 		t.Errorf("each asks first: %q", asked)
 	}
 
@@ -90,7 +90,7 @@ func TestRunsKey(t *testing.T) {
 	if len(h.gh.DeployApprovals) != 0 {
 		t.Error("x never approves")
 	}
-	if !strings.Contains(asked[len(asked)-1], "reject prod of run 13") {
+	if !strings.Contains(asked[len(asked)-1], "reject prod of release run 13") {
 		t.Errorf("the reject confirm: %q", asked[len(asked)-1])
 	}
 

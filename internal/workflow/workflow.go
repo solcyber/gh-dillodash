@@ -95,8 +95,11 @@ type RowKind struct {
 	// Open handles Enter on the row; false lets the core open the item.
 	Open func(app App, row Row) bool
 	// Browse, when set, says the row has nothing to open in the dashboard
-	// (a branch, not a PR): the key bar offers o with this label ("compare")
-	// instead of Enter, and the hint line says o opens it on GitHub.
+	// (a branch or a run, not a PR): the key bar offers o with this label
+	// ("compare", "run") instead of Enter, and the hint line says o opens
+	// it on GitHub. Enter, unless Open takes it (a deployment's and the
+	// stage row's explain themselves), opens it on GitHub too; with no
+	// browser on the host it shows the whole URL and copies nothing.
 	Browse string
 	// Title is the row's plain title (the core renders rows through Segs
 	// and does not read it; a workflow may use it for its own rows).

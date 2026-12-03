@@ -3,6 +3,7 @@ package widgets
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/solcyber/gh-dillodash/internal/canvas"
 	"github.com/solcyber/gh-dillodash/internal/fx"
@@ -202,15 +203,37 @@ func (p *Pick) Draw(c *canvas.Canvas, f *fx.Fx) {
 		head = Wrap(p.Title, bw-4)
 		borderTitle = ""
 	}
-	room := max(1, min(n, h-8-len(head)))
-	p.room = room
+	// an entry wider than the box wraps at its words, its continuation
+	// under its description (a label's text after the gap that ends its
+	// command), so no line is cut mid-word
+	labW := max(1, bw-4-1)
+	lines := func(i int) []string { return wrapEntry(p.Labels[i], labW) }
+	budget := max(1, h-8-len(head))
 	if p.sel < p.first {
 		p.first = p.sel
-	} else if p.sel >= p.first+room {
-		p.first = p.sel - room + 1
 	}
+	used := func(a, b int) int { // the lines entries a..b take
+		u := 0
+		for i := a; i <= b && i < n; i++ {
+			u += len(lines(i))
+		}
+		return u
+	}
+	for p.first < p.sel && used(p.first, p.sel) > budget {
+		p.first++
+	}
+	room, rows := 0, 0
+	for i := p.first; i < n; i++ {
+		l := len(lines(i))
+		if room > 0 && rows+l > budget {
+			break
+		}
+		room++
+		rows += l
+	}
+	p.room = max(1, room)
 	shown := p.Labels[min(n, p.first):min(n, p.first+room)]
-	full := room + 4 + len(head)
+	full := rows + 4 + len(head)
 	if len(head) > 0 {
 		full++
 	}
@@ -234,10 +257,8 @@ func (p *Pick) Draw(c *canvas.Canvas, f *fx.Fx) {
 	if len(head) > 0 {
 		top++
 	}
-	for i, lab := range shown {
-		if top+i > last {
-			break
-		}
+	y := top
+	for i := range shown {
 		idx := p.first + i
 		isSel := idx == p.sel
 		num := "  "
@@ -251,18 +272,62 @@ func (p *Pick) Draw(c *canvas.Canvas, f *fx.Fx) {
 		mark, ls := " ", "menu.item"
 		if isSel {
 			mark, ls = glyphs.G("sel"), "bright"
-			c.Fill(top+i, left-1, left+iw+1, "text", true, false)
 		}
-		c.PutSegs(top+i, left-1, []text.Seg{
-			text.S(mark, gut), text.S(num, "faint"), text.S(lab, ls),
-		}, left+iw+1, isSel, false)
+		for k, ln := range lines(idx) {
+			if y > last {
+				break
+			}
+			if isSel {
+				c.Fill(y, left-1, left+iw+1, "text", true, false)
+			}
+			lead := []text.Seg{text.S(mark, gut), text.S(num, "faint")}
+			if k > 0 {
+				lead = []text.Seg{text.S(" ", gut), text.S("  ", "faint")}
+			}
+			c.PutSegs(y, left-1, append(lead, text.S(ln, ls)), left+iw+1, isSel, false)
+			y++
+		}
 	}
+	room = rows
 	sep := glyphs.G("sep")
 	hint := fmt.Sprintf("j/k move %s Enter picks %s 1-9 jump %s Esc cancels", sep, sep, sep)
-	if n > room {
+	if len(shown) < n {
 		hint += fmt.Sprintf("  (%d-%d of %d)", p.first+1, p.first+len(shown), n)
 	}
 	if top+room+1 <= last {
 		c.PutSegs(top+room+1, left, []text.Seg{text.S(hint, "menu.hint")}, left+iw, false, false)
 	}
+}
+
+// wrapEntry wraps a menu entry to width cells: whole words, and the
+// lines after the first indented to its description, the text after the
+// first run of two or more spaces ("/attend (not now)      you're
+// already..."), when that column leaves room; one line when it fits.
+func wrapEntry(label string, width int) []string {
+	if text.Width(label) <= width {
+		return []string{label}
+	}
+	indent := 0
+	if i := strings.Index(label, "  "); i > 0 {
+		j := i
+		for j < len(label) && label[j] == ' ' {
+			j++
+		}
+		if col := text.Width(label[:j]); col <= width/2 {
+			indent = col
+		}
+	}
+	first := Wrap(label, width)
+	if indent == 0 || len(first) < 2 {
+		return first
+	}
+	// the first line as Wrap made it, the rest rewrapped under the
+	// description
+	head := first[0]
+	rest := strings.TrimSpace(strings.TrimPrefix(label, head))
+	out := []string{head}
+	for _, l := range Wrap(rest, width-indent) {
+		out = append(out, strings.Repeat(" ", indent)+l)
+	}
+	return out
 }

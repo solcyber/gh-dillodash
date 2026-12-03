@@ -19,7 +19,43 @@ const (
 	Bold Attr = 1 << iota
 	Underline
 	Reverse
+	// The column marks: a list row marks where its chip, its author and
+	// its title start, and the list lines each up across a section's
+	// rows (one grid per section). They draw nothing.
+	ColChip
+	ColWho
+	ColTitle
 )
+
+// Cols is every column mark.
+const Cols = ColChip | ColWho | ColTitle
+
+// Mark is seg marked as the start of column a.
+func Mark(seg Seg, a Attr) Seg {
+	seg.Extra |= a
+	return seg
+}
+
+// MarkFirst marks the first of segs (a chip's left cap) as the start of
+// column a; segs is changed in place and returned.
+func MarkFirst(segs []Seg, a Attr) []Seg {
+	if len(segs) > 0 {
+		segs[0].Extra |= a
+	}
+	return segs
+}
+
+// ColAt is the cell column where the first segment marked a starts, or
+// -1, and that segment's index.
+func ColAt(segs []Seg, a Attr) (x, i int) {
+	for k, s := range segs {
+		if s.Extra&a != 0 {
+			return x, k
+		}
+		x += Width(s.Text)
+	}
+	return -1, -1
+}
 
 // Seg is a run of text drawn in the named style, with optional extra
 // attributes. Style names are resolved by the theme package.
@@ -301,25 +337,104 @@ func clipLeft(s string, cols int) string {
 }
 
 // EllipSegs clips segments to width cells and, when something was cut,
-// ends them in the ellipsis so the cut is visible.
+// ends them in the ellipsis so the cut is visible. A chip (a run that
+// opens and closes on a "cap:" segment) shows whole or not at all: a cut
+// that falls inside one drops it, and the ellipsis follows what came
+// before it.
 func EllipSegs(segs []Seg, width int) []Seg {
 	if SegsWidth(segs) <= width {
 		return segs
 	}
-	more := Ellipsis
-	if ASCIIOnly {
-		more = "..."
-	}
+	more := ellipsis()
 	mw := Width(more)
 	if width <= mw {
 		return ClipSegs(segs, width)
 	}
-	out := ClipSegs(segs, width-mw)
-	style := "text"
-	if len(out) > 0 {
-		style = out[len(out)-1].Style
+	room := width - mw
+	var out []Seg
+	used, i := 0, 0
+	open := -1 // the index in out of an open chip's left cap
+	for ; i < len(segs); i++ {
+		w := Width(segs[i].Text)
+		if used+w > room {
+			break
+		}
+		if isCap(segs[i].Style) {
+			if open >= 0 && out[open].Style == segs[i].Style {
+				open = -1
+			} else if open < 0 {
+				open = len(out)
+			}
+		}
+		out = append(out, segs[i])
+		used += w
 	}
-	return append(out, Seg{Text: more, Style: style})
+	switch {
+	case open >= 0: // the cut falls inside a chip: it goes whole
+		out = out[:open]
+	case isCap(segs[i].Style): // a left cap with no room for its label
+	default:
+		out = append(out, ClipSegs(segs[i:], room-used)...)
+	}
+	return append(out, Seg{Text: more, Style: lastStyle(out)})
+}
+
+// capPrefix marks a chip's edge segment (scenes.Chip).
+const capPrefix = "cap:"
+
+func isCap(style string) bool { return strings.HasPrefix(style, capPrefix) }
+
+func lastStyle(segs []Seg) string {
+	if len(segs) > 0 {
+		return segs[len(segs)-1].Style
+	}
+	return "text"
+}
+
+func ellipsis() string {
+	if ASCIIOnly {
+		return "..."
+	}
+	return Ellipsis
+}
+
+// Fields splits a row of segments into its fields: a field starts at a
+// segment whose text begins with two spaces (the gap the rows put
+// between their parts), so "  #20", "  attending: @alice" and a chip
+// led by its "  " gap are each one.
+func Fields(segs []Seg) [][]Seg {
+	var out [][]Seg
+	for _, s := range segs {
+		if len(out) == 0 || strings.HasPrefix(s.Text, "  ") {
+			out = append(out, nil)
+		}
+		out[len(out)-1] = append(out[len(out)-1], s)
+	}
+	return out
+}
+
+// FitFields joins the fields that fit in cols cells. Fields are in
+// priority order, the most important first: whole fields go from the
+// end until the rest fits, so a narrow row loses its least important
+// parts and never a word's letters. The first field alone too wide is
+// cut with EllipSegs.
+func FitFields(fields [][]Seg, cols int) []Seg {
+	n := len(fields)
+	width := func(k int) int {
+		w := 0
+		for _, f := range fields[:k] {
+			w += SegsWidth(f)
+		}
+		return w
+	}
+	for n > 1 && width(n) > cols {
+		n--
+	}
+	var out []Seg
+	for _, f := range fields[:n] {
+		out = append(out, f...)
+	}
+	return EllipSegs(out, cols)
 }
 
 // Pad clips s to cols cells and pads it with spaces to exactly cols.

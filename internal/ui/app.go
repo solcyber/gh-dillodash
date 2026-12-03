@@ -499,6 +499,8 @@ func doNav(m *Model, k widgets.Key, page int, _ *lockedApp) tea.Cmd {
 	}
 	switch m.view {
 	case ViewList:
+		from := m.selected
+		defer m.cursorMoved(from)
 		switch {
 		case top:
 			m.selected = 0
@@ -562,8 +564,25 @@ func doOpen(m *Model, _ widgets.Key, _ int, app *lockedApp) tea.Cmd {
 		return nil
 	}
 	m.cursorPlaced = true // the row you opened is where you are
-	if rk, has := m.wf.RowKinds()[row.Kind]; has && rk.Open != nil && rk.Open(m, row) {
-		return nil
+	if rk, has := m.wf.RowKinds()[row.Kind]; has {
+		if rk.Open != nil && rk.Open(m, row) {
+			return nil
+		}
+		if rk.Browse != "" {
+			// nothing to open here (a run, a deployment, the stage
+			// branch): Enter opens it on GitHub, as o does; with no
+			// browser it says the whole URL instead of copying it, which
+			// Enter never asked for (y copies)
+			url := m.currentURL()
+			switch {
+			case url == "":
+			case m.openURL(url):
+				m.ok("opened " + url)
+			default:
+				m.notice(fmt.Sprintf("%s — no browser on this host to open the %s; y copies the URL, e shows it whole", url, rk.Browse))
+			}
+			return nil
+		}
 	}
 	m.detailFrom = ViewList
 	switch v := row.Item.(type) {
