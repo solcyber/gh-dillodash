@@ -80,7 +80,7 @@ func (c *GitHub) PRDetail(ctx context.Context, repo model.Repo, number int) (*mo
 		return nil, err
 	}
 	if node.PullRequest == nil {
-		return nil, &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return nil, &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	node.PullRequest.Repo = repo
 	return node.PullRequest, nil
@@ -104,7 +104,7 @@ func (c *GitHub) PRHead(ctx context.Context, repo model.Repo, number int) (oid, 
 		return "", "", err
 	}
 	if node.PullRequest == nil {
-		return "", "", &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return "", "", &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	return node.PullRequest.HeadRefOid, node.PullRequest.State, nil
 }
@@ -124,7 +124,7 @@ func (c *GitHub) IssueDetail(ctx context.Context, repo model.Repo, number int) (
 		return nil, err
 	}
 	if node.Issue == nil {
-		return nil, &Error{Message: fmt.Sprintf("#%d is not an issue in %s", number, repo)}
+		return nil, &Error{Message: fmt.Sprintf("#%d is not an issue in %s", number, repo), NotFound: true}
 	}
 	node.Issue.Repo = repo
 	return node.Issue, nil
@@ -164,7 +164,7 @@ func (c *GitHub) PRComments(ctx context.Context, repo model.Repo, number int) ([
 		return nil, err
 	}
 	if node.PullRequest == nil {
-		return nil, &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return nil, &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	return node.PullRequest.Comments.Nodes, nil
 }

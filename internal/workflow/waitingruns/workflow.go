@@ -658,7 +658,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 	return map[string]workflow.RowKind{
 		RowRun: {
 			Icon:   "shield",
-			Browse: "run",
+			Browse: "run", // Enter opens it on GitHub, as o does
 			Layout: w.layout,
 			Author: func(r workflow.Row) string {
 				if it, ok := r.Item.(*Item); ok {
@@ -673,14 +673,6 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 					return ""
 				}
 				return runURL(app, it)
-			},
-			Open: func(app workflow.App, row workflow.Row) bool {
-				it, ok := row.Item.(*Item)
-				if !ok {
-					return false
-				}
-				app.Notice(it.where() + " is an Actions run, not a PR — " + runURL(app, it) + " — o opens it; D approves it")
-				return true
 			},
 			NumText: func(row workflow.Row) string {
 				if it, ok := row.Item.(*Item); ok {

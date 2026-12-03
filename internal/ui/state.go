@@ -388,6 +388,16 @@ func (m *Model) setStatus(msg string) {
 	}
 }
 
+// cursorMoved: the list cursor left row was. A message about that row
+// ("run 7101 has no jobs yet") no longer applies, so it goes and the
+// hint line says what the new row waits on; a spinner (an action still
+// running) and an error stay.
+func (m *Model) cursorMoved(was int) {
+	if m.selected != was && m.status != "" && m.statusKind != "spin" {
+		m.status = ""
+	}
+}
+
 // ackText is the status the instant a modal is answered while an
 // action runs; the action's own Flash, OK, Notice or Fail replaces it.
 const ackText = "working..."

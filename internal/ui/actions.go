@@ -528,7 +528,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 	}
 	lines := make([]string, len(mine))
 	for i, w := range mine {
-		lines[i] = fmt.Sprintf("%s (%s, run %d)", w.EnvName, text.Ellip(text.OrQ(w.Run.Name), 40), w.Run.ID)
+		lines[i] = fmt.Sprintf("%s (%s %s)", w.EnvName, text.Ellip(text.OrQ(w.Run.Name), 40), runNum(w.Run))
 	}
 	if !app.Confirm(fmt.Sprintf("%sapprove %s of %s on merge %s as %s?\n%s", early, plural(len(mine), "deployment"), where, model.ShortSHA(sha), m.me, strings.Join(lines, "\n"))) {
 		app.Notice("deployment approval canceled")
@@ -660,6 +660,9 @@ func (m *Model) doGoto(app *lockedApp) {
 	}
 	repo := m.repos[0]
 	var listed *model.PR
+	// a bare number nothing lists is tried in every followed repo, in
+	// the config's order
+	tries := append([]model.Repo(nil), m.repos...)
 	if mm[1] == "" {
 		// a bare number: whatever the list shows under it, in any repo
 		// (a release row is not in the reviews repo); several ask which
@@ -678,6 +681,9 @@ func (m *Model) doGoto(app *lockedApp) {
 				return
 			}
 			repo, listed = cands[i], prs[i]
+		}
+		if len(cands) > 0 {
+			tries = []model.Repo{repo}
 		}
 	}
 	if mm[1] != "" {
@@ -700,6 +706,7 @@ func (m *Model) doGoto(app *lockedApp) {
 			app.Notice(fmt.Sprintf("go to: no repo named %q in the config", mm[1]))
 			return
 		}
+		tries = []model.Repo{repo}
 	}
 	m.mu.Lock()
 	if p, i := m.listedCopy(model.Ident{Repo: repo, Number: n}); p != nil || i != nil {
@@ -713,6 +720,22 @@ func (m *Model) doGoto(app *lockedApp) {
 		return
 	}
 	m.mu.Unlock()
+	for _, repo := range tries {
+		if m.gotoIn(app, repo, n, listed) {
+			return
+		}
+	}
+	// the PR, then the issue, in every repo tried: none has #n
+	names := make([]string, len(tries))
+	for i, r := range tries {
+		names[i] = r.String()
+	}
+	app.Notice(fmt.Sprintf("no PR or issue #%d in %s", n, strings.Join(names, ", ")))
+}
+
+// gotoIn opens #n in repo, the PR first, then the issue; false when the
+// repo has neither (a failure is reported, and counts as done).
+func (m *Model) gotoIn(app *lockedApp, repo model.Repo, n int, listed *model.PR) bool {
 	app.Flash(fmt.Sprintf("opening %s...", m.where(repo, n)))
 	started := fx.Now()
 	pr, err := m.fetchPRDetail(m.ctx, repo, n, listed)
@@ -722,22 +745,26 @@ func (m *Model) doGoto(app *lockedApp) {
 		m.dcache.put(pr.Ident(), pr, started)
 		m.showDetail(pr, "pr", started, listed)
 		m.mu.Unlock()
-		return
+		return true
 	}
-	if e, ok := ghapi.AsError(err); ok && e.IsRateLimit() {
+	if !ghapi.IsNotFound(err) {
 		app.Fail(fmt.Sprintf("couldn't open %s: %s", m.where(repo, n), err))
-		return
+		return true
 	}
-	iss, err2 := m.gh.IssueDetail(m.ctx, repo, n)
-	if err2 != nil {
-		app.Fail(fmt.Sprintf("%s: %s", m.where(repo, n), err2))
-		return
+	iss, err := m.gh.IssueDetail(m.ctx, repo, n)
+	if err != nil {
+		if ghapi.IsNotFound(err) {
+			return false
+		}
+		app.Fail(fmt.Sprintf("couldn't open %s: %s", m.where(repo, n), err))
+		return true
 	}
 	iss.Repo = repo
 	m.mu.Lock()
 	m.openSeq++
 	m.showDetail(iss, "issue", started, nil)
 	m.mu.Unlock()
+	return true
 }
 
 // listedNumbered is the repos whose list rows carry #n (a PR or an

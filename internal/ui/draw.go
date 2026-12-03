@@ -620,7 +620,7 @@ func (m *Model) drawStatus(c *canvas.Canvas, h, w int) {
 		if len(segs) == 0 {
 			return
 		}
-		c.PutSegs(h-2, 0, text.EllipSegs(segs, max(0, w-1)), w, false, false)
+		c.PutSegs(h-2, 0, ellipStatus(segs, max(0, w-1)), w, false, false)
 		return
 	}
 	if reveal, ok := m.fx.T("toast"); ok { // types itself in
@@ -631,7 +631,25 @@ func (m *Model) drawStatus(c *canvas.Canvas, h, w int) {
 		x = max(0, fx.ShakeDX(shake))
 	}
 	// a message wider than the line ends in an ellipsis: e shows it whole
-	c.PutSegs(h-2, x, text.EllipSegs(segs, max(0, w-1-x)), w, false, false)
+	c.PutSegs(h-2, x, ellipStatus(segs, max(0, w-1-x)), w, false, false)
+}
+
+// ellipStatus fits a status line in width with EllipSegs, but a URL is
+// shown whole or not at all: one cut mid-way reads as another address.
+// The cut moves back to the space before it (e shows the line whole).
+func ellipStatus(segs []text.Seg, width int) []text.Seg {
+	out := text.EllipSegs(segs, width)
+	if text.SegsWidth(segs) <= width || len(out) == 0 {
+		return out
+	}
+	full := text.SegsText(out)
+	body := strings.TrimSuffix(full, out[len(out)-1].Text)
+	i := strings.LastIndex(body, " ")
+	if i < 0 || !strings.Contains(body[i+1:], "://") && !strings.HasPrefix(body[i+1:], "http") {
+		return out
+	}
+	more := out[len(out)-1]
+	return append(text.ClipSegs(segs, text.Width(body[:i+1])), more)
 }
 
 // drawMessage is the e overlay: the last status or error message in

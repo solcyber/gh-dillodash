@@ -286,7 +286,14 @@ func (m *Model) barFor(view string) []barItem {
 				label = l
 			}
 		}
-		add(barItem{k.Ch, label, max(1, k.Priority), actsKey(k.Ch)})
+		prio := max(1, k.Priority)
+		if view == "issue" {
+			// a workflow offers a key on an issue only where it is the
+			// issue's point (W on a night's manifest): it leads the bar and
+			// the hint, and is the last act a short bar drops
+			prio = 1
+		}
+		add(barItem{k.Ch, label, prio, actsKey(k.Ch)})
 	}
 	for i := range bindings {
 		b := &bindings[i]

@@ -759,13 +759,20 @@ func (w *Workflow) DoWindow(app workflow.App) {
 		}
 		labels = append(labels, fmt.Sprintf("%-22s %s", t, why))
 	}
-	labels = append(labels, fmt.Sprintf("open manifest #%d", info.Issue))
+	// open manifest #N, unless it is what is open already
+	onManifest := false
+	if is, ok := app.Detail().(*model.Issue); ok && is != nil && app.CurrentView() != "list" && is.Number == info.Issue {
+		onManifest = is.Repo.IsZero() || is.Repo == w.manifestRepo(app.Repos())
+	}
+	if !onManifest {
+		labels = append(labels, fmt.Sprintf("open manifest #%d", info.Issue))
+	}
 	title := fmt.Sprintf("window %s %s, manifest #%d: %s", night, local.T(w.cfg.Start), info.Issue, AttendanceText(info, w.cfg))
 	if w.cfg.Team != "" {
 		title += fmt.Sprintf(" (commands count only from @%s)", w.cfg.Team)
 	}
 	i := app.Pick(title, labels)
-	if i < 0 || i > len(cmds) {
+	if i < 0 || i >= len(labels) {
 		app.Notice("window: nothing posted")
 		return
 	}

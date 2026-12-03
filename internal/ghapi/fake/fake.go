@@ -442,7 +442,7 @@ func (f *Client) PRDetail(ctx context.Context, repo model.Repo, number int) (*mo
 	defer f.mu.Unlock()
 	p, ok := f.PRs[model.Ident{Repo: repo, Number: number}]
 	if !ok {
-		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	// a copy, as the real client's every read is a new object: the
 	// caller enriches its answer, and two reads run side by side
@@ -470,7 +470,7 @@ func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (strin
 		if f.AnyHead != "" {
 			return f.AnyHead, "OPEN", nil
 		}
-		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
+		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	return p.HeadRefOid, p.State, nil
 }
@@ -484,7 +484,7 @@ func (f *Client) IssueDetail(ctx context.Context, repo model.Repo, number int) (
 	defer f.mu.Unlock()
 	i, ok := f.Issues[model.Ident{Repo: repo, Number: number}]
 	if !ok {
-		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not an issue in %s", number, repo)}
+		return nil, &ghapi.Error{Message: fmt.Sprintf("#%d is not an issue in %s", number, repo), NotFound: true}
 	}
 	c := *i // a new object per read, as the real client's
 	if c.Repo.IsZero() {

@@ -499,6 +499,8 @@ func doNav(m *Model, k widgets.Key, page int, _ *lockedApp) tea.Cmd {
 	}
 	switch m.view {
 	case ViewList:
+		from := m.selected
+		defer m.cursorMoved(from)
 		switch {
 		case top:
 			m.selected = 0
@@ -562,8 +564,16 @@ func doOpen(m *Model, _ widgets.Key, _ int, app *lockedApp) tea.Cmd {
 		return nil
 	}
 	m.cursorPlaced = true // the row you opened is where you are
-	if rk, has := m.wf.RowKinds()[row.Kind]; has && rk.Open != nil && rk.Open(m, row) {
-		return nil
+	if rk, has := m.wf.RowKinds()[row.Kind]; has {
+		if rk.Open != nil && rk.Open(m, row) {
+			return nil
+		}
+		if rk.Browse != "" {
+			// nothing to open here (an Actions run): Enter opens it on
+			// GitHub, as o does
+			m.openInBrowser()
+			return nil
+		}
 	}
 	m.detailFrom = ViewList
 	switch v := row.Item.(type) {

@@ -86,7 +86,7 @@ func TestGotoEdgeCases(t *testing.T) {
 	for _, tc := range []struct{ typed, want string }{
 		{"nowhere#7", `no repo named "nowhere"`},
 		{"abc", "is not a number"},
-		{"999", "infra#999"}, // the first repo is the default
+		{"999", "no PR or issue #999 in acme/infra, acme/web-portal"}, // every followed repo is tried
 	} {
 		h.m.tp.Prompt = func(string, workflow.PromptOpts) (string, bool) { return tc.typed, true }
 		h.key(':')
