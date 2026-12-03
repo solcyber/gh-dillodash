@@ -778,7 +778,7 @@ func (m *Model) startFilter(app *lockedApp) {
 	m.filterFrom, m.filterHad = m.anchor()
 	m.filtering = true
 	m.mu.Unlock()
-	out, ok := app.Prompt("filter (words match #number, title, author, labels; Enter keeps, Esc restores):", workflow.PromptOpts{
+	out, ok := app.Prompt("filter #number, title, author, labels (Enter keeps, Esc restores):", workflow.PromptOpts{
 		Initial: before,
 		OnChange: func(t string) { // on the UI goroutine, lock held
 			m.filter = t

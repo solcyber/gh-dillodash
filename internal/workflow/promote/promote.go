@@ -1000,7 +1000,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	}
 	if ww, ok := L["where"]; ok {
 		lbl, st := w.whereChip(c)
-		segs = append(segs, text.PadSegs(text.ClipSegs(scenes.Chip(lbl, st), ww), ww)...)
+		segs = append(segs, text.MarkFirst(text.PadSegs(text.ClipSegs(scenes.Chip(lbl, st), ww), ww), text.ColChip)...)
 		segs = append(segs, text.S(" ", "text"))
 	}
 	if dw, ok := L["deploy"]; ok {
@@ -1020,7 +1020,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		} else if cfg := app.Config(); cfg != nil && cfg.Bots.IsBot(a) {
 			st = "author.bot"
 		}
-		segs = append(segs, text.S(text.Pad(text.Ellip(a, aw), aw)+" ", st))
+		segs = append(segs, text.Mark(text.S(text.Pad(text.Ellip(a, aw), aw)+" ", st), text.ColWho))
 	}
 	if aw, ok := L["age"]; ok {
 		age, st := clock.ShortAge(c.Since(), app.Now())
@@ -1031,7 +1031,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		tstyle = "title.attn"
 	}
 	room := width - 3 - text.SegsWidth(segs)
-	return append(segs, text.S(text.Ellip(c.Title(), room), tstyle))
+	return append(segs, text.Mark(text.S(text.Ellip(c.Title(), room), tstyle), text.ColTitle))
 }
 
 // HelpRows are the workflow's help lines.

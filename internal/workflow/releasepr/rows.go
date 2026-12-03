@@ -499,7 +499,7 @@ func (w *Workflow) releaseSegs(app workflow.App, row workflow.Row, L workflow.La
 		segs = append(segs, text.S(text.Pad(text.Ellip(pr.Repo.Name, rw), rw)+" ", "stack"))
 	}
 	mono := theme.Current() == theme.Mono
-	segs = append(segs, text.PadSegs(scenes.GlintChip(label, LabelStyle(label), pos, fx.Ambient, mono), L["chip"])...)
+	segs = append(segs, text.MarkFirst(text.PadSegs(scenes.GlintChip(label, LabelStyle(label), pos, fx.Ambient, mono), L["chip"]), text.ColChip)...)
 	segs = append(segs, text.S(" ", "text"))
 	if kw, ok := L["kind"]; ok {
 		kc := w.kindChip(app, pr, pos, false)
@@ -516,7 +516,7 @@ func (w *Workflow) releaseSegs(app workflow.App, row workflow.Row, L workflow.La
 	}
 	if aw, ok := L["author"]; ok {
 		a := text.OrQ(pr.Author.Login)
-		segs = append(segs, text.S(text.Pad(text.Ellip(a, aw), aw)+" ", authorStyle(app, a)))
+		segs = append(segs, text.Mark(text.S(text.Pad(text.Ellip(a, aw), aw)+" ", authorStyle(app, a)), text.ColWho))
 	}
 	if aw, ok := L["age"]; ok {
 		age, st := clock.ShortAge(pr.UpdatedAt, app.Now())
@@ -541,7 +541,7 @@ func (w *Workflow) releaseSegs(app workflow.App, row workflow.Row, L workflow.La
 	room := width - 3 - text.SegsWidth(segs)
 	sw := min(text.Width(suffix), max(0, room-16))
 	ww := min(text.Width(waiting), max(0, room-sw-16))
-	segs = append(segs, text.S(text.Ellip(pr.Title, room-sw-ww), tstyle))
+	segs = append(segs, text.Mark(text.S(text.Ellip(pr.Title, room-sw-ww), tstyle), text.ColTitle))
 	if waiting != "" && ww > 0 {
 		segs = append(segs, text.S(text.Ellip(waiting, ww), "muted"))
 	}

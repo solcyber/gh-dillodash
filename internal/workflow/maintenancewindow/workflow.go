@@ -461,7 +461,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 				segs = append(segs, text.S(g+" ", "icon.queued"))
 			}
 			segs = append(segs, text.S(text.Pad(model.Ref(pr.Repo, pr.Number, app.MultiRepo()), L["num"])+" ", "num"))
-			segs = append(segs, text.PadSegs(scenes.Chip(status, cstyle), L["chip"])...)
+			segs = append(segs, text.MarkFirst(text.PadSegs(scenes.Chip(status, cstyle), L["chip"]), text.ColChip)...)
 			segs = append(segs, text.S(" ", "text"))
 			if sw, ok := L["stack"]; ok {
 				segs = append(segs, text.S(text.Pad(text.Ellip(stackOf(pr), sw), sw)+" ", "stack"))
@@ -474,7 +474,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 				segs = append(segs, text.S(text.Pad(revText(pr), rw)+" ", style))
 			}
 			room := width - 3 - text.SegsWidth(segs)
-			return append(segs, text.S(text.Ellip(pr.Title, room), "title"))
+			return append(segs, text.Mark(text.S(text.Ellip(pr.Title, room), "title"), text.ColTitle))
 		},
 		Title: func(row workflow.Row) string {
 			if pr, ok := row.Item.(*model.PR); ok {
@@ -534,13 +534,15 @@ func (w *Workflow) NightSegs(app workflow.App, night string, now time.Time) []te
 		}
 	}
 	start, until := ReleaseSpan(info, night, w.cfg)
-	segs := []text.Seg{text.S(fmt.Sprintf("  #%d", info.Issue), "faint")}
+	// the manifest's number goes last: a narrow header drops whole
+	// fields from the end, and what to do outranks where it is posted
+	issue := text.S(fmt.Sprintf("  #%d", info.Issue), "faint")
+	var segs []text.Seg
 	if MissedFreeze(info, night, now, w.cfg) {
-		// the action first: nothing runs tonight, and a narrow screen
-		// clips from the right
+		// the action first: nothing runs tonight
 		segs = append(segs, text.S("  ", "text"))
 		segs = append(segs, scenes.Chip(glyphs.G("warn")+" missed freeze", "chip.act")...)
-		return append(segs, text.S("  "+w.cfg.MissedHint(), "sum.attn"))
+		return append(segs, text.S("  "+w.cfg.MissedHint(), "sum.attn"), issue)
 	}
 	if c := Closing(info, night, now, w.cfg); c != "" {
 		segs = append(segs, text.S("  "+c, "sum.info"))
@@ -579,7 +581,7 @@ func (w *Workflow) NightSegs(app workflow.App, night string, now time.Time) []te
 			segs = append(segs, text.S("  nobody attending: not-revertible items roll", "sum.attn"))
 		}
 	}
-	return segs
+	return append(segs, issue)
 }
 
 // nightDay is the weekday of a night ("2026-10-21") and whether it is an
