@@ -262,7 +262,7 @@ type PR struct {
 	BlockedWhy string `json:"-"`
 	// BlockedRunningSince is set when all a blocked PR waits for is
 	// required checks still running: the earliest start among them
-	// (BlockedRunningSince); zero otherwise.
+	// (BlockedState); zero otherwise.
 	BlockedRunningSince time.Time `json:"-"`
 
 	// Ext carries per-workflow annotations, keyed by workflow name.

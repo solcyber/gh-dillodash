@@ -494,7 +494,7 @@ func (w *Workflow) releaseSegs(app workflow.App, row workflow.Row, L workflow.La
 	if f := app.Fx(); f != nil {
 		numStyle = scenes.NumStyle(f, fmt.Sprintf("%s#%d", pr.Repo.Name, pr.Number), "num")
 	}
-	segs = append(segs, text.S(workflow.NumCell(L, pr.Repo.Name, fmt.Sprintf("#%d", pr.Number))+" ", numStyle))
+	segs = append(segs, text.S(workflow.NumCell(L, pr.Repo, fmt.Sprintf("#%d", pr.Number))+" ", numStyle))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(pr.Repo.Name, rw), rw)+" ", "stack"))
 	}
@@ -560,7 +560,7 @@ func (w *Workflow) stageSegs(_ workflow.App, row workflow.Row, L workflow.Layout
 	if g := glyphs.G("stage"); g != "" {
 		segs = append(segs, text.S(g+" ", "icon.queued"))
 	}
-	segs = append(segs, text.S(workflow.NumCell(L, s.Repo.Name, "stage")+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, s.Repo, "stage")+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(s.Repo.Name, rw), rw)+" ", "stack"))
 	}

@@ -3,16 +3,21 @@ package workflow
 import (
 	"strings"
 
+	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/text"
 )
 
 // FoldRepo marks a layout with no repo column of its own, though its rows
-// have a repo: the "your turn" table, or a list narrow enough to drop the
-// column. Such a row names its repo in the number column ("repo#N",
-// "repo:env") so it never shows a bare "#N" in a view of several repos.
-// The dashboard sets it once a kind's Layout has returned; it is a flag,
-// not a width.
-const FoldRepo = "repo#"
+// name a repo the dashboard would name for a PR (a view of several repos,
+// or a repo other than the one reviewed): the "your turn" table, or a list
+// narrow enough to drop the column. Such a row names its repo in the
+// number column ("repo#N", "repo:env"), never a bare "#N". FoldOwner adds
+// the owner, when the repos span owners. The dashboard sets them once a
+// kind's Layout has returned; they are flags, not widths.
+const (
+	FoldRepo  = "repo#"
+	FoldOwner = "owner/repo#"
+)
 
 // Fold is a row's number with its repo in front: "repo#N" for a number,
 // "repo:name" for a name (an environment, a branch).
@@ -29,10 +34,14 @@ func Fold(repo, num string) string {
 // NumCell is a row's number column, padded to L["num"]: num alone beside
 // the row's repo column, or Fold(repo, num) when the layout folds the
 // repo in, clipped from the repo's end so the number survives.
-func NumCell(L Layout, repo, num string) string {
+func NumCell(L Layout, repo model.Repo, num string) string {
 	w := L["num"]
-	if _, ok := L[FoldRepo]; ok && repo != "" {
-		return text.Pad(text.EllipRef(Fold(repo, num), w), w)
+	if _, ok := L[FoldRepo]; ok && repo.Name != "" {
+		name := repo.Name
+		if _, ok := L[FoldOwner]; ok {
+			name = repo.String()
+		}
+		return text.Pad(text.EllipRef(Fold(name, num), w), w)
 	}
 	return text.Pad(text.Ellip(num, w), w)
 }

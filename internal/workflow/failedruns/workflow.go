@@ -600,7 +600,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	}
 	now := app.Now()
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("fail"), 1)+" ", "ci.fail")}
-	segs = append(segs, text.S(workflow.NumCell(L, it.Repo.Name, it.Num())+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, it.Repo, it.Num())+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}

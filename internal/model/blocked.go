@@ -28,13 +28,13 @@ func BlockedWhy(pr *PR, rules BranchRules) string {
 	return why
 }
 
-// BlockedRunningSince is, when all a blocked PR waits for is required
-// checks still running (none failed or missing, no review lacking), the
-// earliest start among them; zero otherwise, or when a running check's
-// start is not known (a commit status carries none).
-func BlockedRunningSince(pr *PR, rules BranchRules) time.Time {
-	_, since := blocked(pr, rules)
-	return since
+// BlockedState is BlockedWhy and, when all a blocked PR waits for is
+// required checks still running (none failed, every one read and none
+// missing, no review lacking), the earliest start among them; zero
+// otherwise, or when a running check's start is not known (a commit
+// status carries none).
+func BlockedState(pr *PR, rules BranchRules) (why string, runningSince time.Time) {
+	return blocked(pr, rules)
 }
 
 func blocked(pr *PR, rules BranchRules) (string, time.Time) {
@@ -125,7 +125,9 @@ func blocked(pr *PR, rules BranchRules) (string, time.Time) {
 		return "required checks " + quote(names)
 	}
 	var since time.Time // all it waits for is a running check: the earliest start
-	if len(failed) == 0 && len(running) > 0 && len(missing) == 0 {
+	// past the page of checks read, an absent required check may be the
+	// one missing: then nothing says the running ones are all it waits for
+	if whole && len(failed) == 0 && len(running) > 0 && len(missing) == 0 {
 		for _, name := range running {
 			t := started[name]
 			if t.IsZero() {

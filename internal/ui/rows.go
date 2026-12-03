@@ -369,10 +369,11 @@ func (m *Model) pinLayout(w, narrowest int) map[string]workflow.Layout {
 }
 
 // pinNumText is a your-turn row's number: the core's "repo#N", or a
-// workflow row's own number with its repo folded in.
+// workflow row's own number with its repo folded in, where where would
+// name it.
 func (m *Model) pinNumText(r workflow.Row) string {
 	if rk, ok := m.wf.RowKinds()[r.Kind]; ok && rk.NumText != nil {
-		return workflow.Fold(r.Ident().Repo.Name, rk.NumText(r))
+		return m.foldRef(r.Ident().Repo, rk.NumText(r))
 	}
 	return m.numText(r)
 }
@@ -515,10 +516,19 @@ func (m *Model) layoutOf(w int, rows []workflow.Row, pinCap int) map[string]work
 			cols = rk.Layout(m, items, w+rw+1, numW, repoW)
 			delete(cols, "repo")
 		}
-		if _, ok := cols["repo"]; !ok && rk.NumText != nil && (pin || m.multi || m.multiOwner) {
+		if _, ok := cols["repo"]; !ok && rk.NumText != nil {
 			// no repo column (the your-turn table, or a list too narrow
-			// for one): the number names the repo, never a bare #N
-			cols[workflow.FoldRepo] = 0
+			// for one): the number names a repo where would name, never
+			// a bare #N
+			for _, r := range items {
+				if repo := r.Ident().Repo; repo.Name != "" && m.namesRepo(repo) {
+					cols[workflow.FoldRepo] = 0
+					if m.multiOwner {
+						cols[workflow.FoldOwner] = 0
+					}
+					break
+				}
+			}
 		}
 		lay[kind] = cols
 	}

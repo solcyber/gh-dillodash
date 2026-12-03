@@ -523,7 +523,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	}
 	now := app.Now()
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("release"), 1)+" ", "icon.queued")}
-	segs = append(segs, text.S(workflow.NumCell(L, it.Repo.Name, it.Env)+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, it.Repo, it.Env)+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}

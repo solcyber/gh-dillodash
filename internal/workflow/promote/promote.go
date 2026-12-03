@@ -994,7 +994,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		return nil
 	}
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("branch"), 1)+" ", "icon.queued")}
-	segs = append(segs, text.S(workflow.NumCell(L, c.Repo.Name, fmt.Sprintf("#%d", c.Number()))+" ", "num"))
+	segs = append(segs, text.S(workflow.NumCell(L, c.Repo, fmt.Sprintf("#%d", c.Number()))+" ", "num"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(c.Repo.Name, rw), rw)+" ", "stack"))
 	}

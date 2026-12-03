@@ -13,7 +13,7 @@ func runAt(name, status, conclusion string, at time.Time) CheckContext {
 	return c
 }
 
-// TestBlockedRunningSince: set only when all a blocked PR waits for is
+// TestBlockedRunningSince: BlockedState's start is set only when all a blocked PR waits for is
 // required checks running whose starts are known; anything else it
 // lacks (a failed or missing check, a review) leaves it zero.
 func TestBlockedRunningSince(t *testing.T) {
@@ -32,11 +32,12 @@ func TestBlockedRunningSince(t *testing.T) {
 		"start unknown":   {rules, rollup(0, run("build", "COMPLETED", "SUCCESS"), run("gate", "IN_PROGRESS", "")), "APPROVED", time.Time{}},
 		"a status":        {BranchRules{Known: true, RequiredChecks: []string{"gate"}}, rollup(0, CheckContext{Typename: "StatusContext", Context: "gate", State: "PENDING"}), "APPROVED", time.Time{}},
 		"review lacking":  {BranchRules{Known: true, RequiredChecks: []string{"gate"}, Approvals: 1}, rollup(0, runAt("gate", "IN_PROGRESS", "", t0)), "REVIEW_REQUIRED", time.Time{}},
+		"past the page":   {rules, rollup(80, run("build", "COMPLETED", "SUCCESS"), runAt("gate", "IN_PROGRESS", "", t0)), "APPROVED", time.Time{}},
 		"all green":       {rules, rollup(0, run("build", "COMPLETED", "SUCCESS"), run("gate", "COMPLETED", "SUCCESS")), "APPROVED", time.Time{}},
 	} {
 		pr := &PR{ReviewDecision: tc.decision}
 		pr.Commits = NewCommits(Commit{Rollup: tc.rollup})
-		if got := BlockedRunningSince(pr, tc.rules); !got.Equal(tc.want) {
+		if _, got := BlockedState(pr, tc.rules); !got.Equal(tc.want) {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
 	}
