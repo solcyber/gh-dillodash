@@ -1,9 +1,25 @@
 # Changelog
 
-## [Unreleased]
+## [2.13.0] — 2026-12-03
+
+Fast and quiet. A dashboard you are not watching costs next to nothing, a
+refresh asks GitHub for a third less, and a narrow terminal loses whole
+words, never letters.
 
 ### Changed
 
+- **A dashboard you are not watching costs next to nothing.** The header
+  clock's hundredths held every frame at 30 a second, so a dashboard left
+  open used about a fifth of a CPU core all day. They now run while the
+  terminal has focus (or never reports it) and a key came within
+  `idle_after_secs`; away or idle, the clock shows whole seconds at the
+  same width and the dashboard wakes once a second. Focus or a key brings
+  the hundredths back on the next frame.
+- **A frame costs 2.5x less to draw** (240x70: list 2.14 → 0.84 ms,
+  detail 2.07 → 0.89 ms, help 3.42 → 1.30 ms). Text is split only at
+  grapheme boundaries, with a fast path for plain ASCII, and each style's
+  escape codes are worked out once instead of styling every run again on
+  every frame.
 - **A refresh asks GitHub for much less, and your turn is not held up.**
   Counted on a test dashboard of two review repos, eight requested repos and
   their organization, four promote repos, release PRs and waiting runs:
