@@ -621,6 +621,11 @@ func (c *GitHub) graphql(ctx context.Context, query string, variables map[string
 	payload := map[string]any{"query": query, "variables": variables}
 	body, hdrs, err := c.do(ctx, http.MethodPost, rawURL, payload, acceptJSON)
 	if err != nil {
+		status := 0
+		if e, ok := AsError(err); ok {
+			status = e.Status
+		}
+		c.usage.recordGQLFail(ctx, query, status, IsRateLimit(err))
 		return nil, nil, err
 	}
 	var out struct {
@@ -644,6 +649,7 @@ func (c *GitHub) graphql(ctx context.Context, query string, variables map[string
 				e.RetryAt, _ = retryAt(http.StatusTooManyRequests, e0.Message, hdrs, clock.Now())
 			}
 		}
+		c.usage.recordGQLFail(ctx, query, http.StatusOK, !e.RetryAt.IsZero())
 		return nil, out.Errors, e
 	}
 	cost := 1 // a mutation, or a query GitHub did not price
