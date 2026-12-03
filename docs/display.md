@@ -18,6 +18,10 @@ next window), **failed**, or **done**.
   reviews), each ending with its key and what that key does
   (`D approve prod`). Each row also stands in its own section. With
   nothing to do, one line says so, and what is running or waiting instead.
+  The section is one table whatever kinds it mixes: every row names its
+  repo in its number (`web-portal#91`, `web-portal:release` for an
+  environment) instead of a repo column, so every row's chip starts in
+  the same cell. A long repo name is cut, never the number.
 - **The cursor** starts on the head of the section and follows it
   until you press a key that moves it or opens a row. After that it stays
   where you put it, except:

@@ -78,7 +78,7 @@ func (m *Model) prTurn(pr *model.PR) workflow.Turn {
 		// clear stops it
 		return workflow.Others("its reviewers")
 	case needsYou && label == model.LabelReReview:
-		return workflow.You("↵", "re-review it (it changed since you approved)", "review", workflow.PrioReview)
+		return workflow.You("↵", "re-review it", "review", workflow.PrioReview) // the chip says it changed
 	case needsYou:
 		return workflow.You("↵", "review it", "review", workflow.PrioReview)
 	case label == model.LabelApprovedMe:

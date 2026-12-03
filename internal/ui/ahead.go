@@ -146,7 +146,8 @@ func readBlocked(ctx context.Context, gh ghapi.Client, prs []*model.PR) map[bloc
 func applyBlocked(prs []*model.PR, rules map[blockedBranch]model.BranchRules) {
 	for _, pr := range prs {
 		if strings.EqualFold(pr.MergeStateStatus, "BLOCKED") {
-			pr.BlockedWhy = model.BlockedWhy(pr, rules[blockedBranch{pr.Repo, pr.BaseRefName}])
+			r := rules[blockedBranch{pr.Repo, pr.BaseRefName}]
+			pr.BlockedWhy, pr.BlockedRunningSince = model.BlockedState(pr, r)
 		}
 	}
 }

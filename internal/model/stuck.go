@@ -3,6 +3,9 @@ package model
 import (
 	"fmt"
 	"strings"
+	"time"
+
+	"github.com/solcyber/gh-dillodash/internal/clock"
 )
 
 // StuckKind names why an approved PR will not turn into a merge by itself.
@@ -24,6 +27,12 @@ const (
 	// than review (a required check that never reported, a rule).
 	StuckBlocked StuckKind = "blocked"
 )
+
+// ChecksPatience is how long a required check may run before the PR it
+// holds back counts as stuck. Until then the block is the ordinary wait
+// after a push or an approval (the CI column shows the check spinning),
+// not something for anyone to clear.
+const ChecksPatience = 30 * time.Minute
 
 // Stuck is an approved PR's reason to be looked at again.
 type Stuck struct {
@@ -125,6 +134,8 @@ func StuckOf(pr, listed *PR, me string) Stuck {
 			reason = "blocked: " + f.why // the required one, by name
 		}
 		return Stuck{Kind: StuckRed, Reason: reason, HeadSHA: f.head}
+	case f.mergeState == "BLOCKED" && !f.runningSince.IsZero() && clock.Now().Sub(f.runningSince) < ChecksPatience:
+		return Stuck{} // its required checks are running: a wait, not a block
 	case f.mergeState == "BLOCKED":
 		reason := "blocked: a required check or rule has not passed"
 		if f.why != "" {
@@ -141,6 +152,7 @@ type stuckInput struct {
 	red                         bool
 	ahead                       int
 	why                         string // BlockedWhy, when the rules were read
+	runningSince                time.Time
 }
 
 // stuckFields reads pr, falling back to listed for what pr lacks.
@@ -148,7 +160,7 @@ func stuckFields(pr, listed *PR) stuckInput {
 	in := stuckInput{
 		head: pr.HeadRefOid, mergeable: pr.Mergeable, mergeState: pr.MergeStateStatus,
 		opinions: pr.Opinions.Nodes, latest: pr.LatestReviews.Nodes, ahead: pr.ApprovalAhead,
-		why: pr.BlockedWhy,
+		why: pr.BlockedWhy, runningSince: pr.BlockedRunningSince,
 	}
 	rollupOf := func(p *PR) *Rollup {
 		if c := p.Commits.Last(); c != nil {
@@ -176,7 +188,7 @@ func stuckFields(pr, listed *PR) stuckInput {
 				in.ahead = listed.ApprovalAhead
 			}
 			if in.why == "" {
-				in.why = listed.BlockedWhy
+				in.why, in.runningSince = listed.BlockedWhy, listed.BlockedRunningSince
 			}
 			if ro == nil {
 				ro = rollupOf(listed)
