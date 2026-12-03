@@ -153,6 +153,18 @@ func (t *table) str(key, def string) string {
 	return s
 }
 
+// atLeastOne is int for a minimum reason length: 0 would let an empty
+// reason through the command's own grammar, so it is raised to 1 with a
+// warning.
+func (t *table) atLeastOne(key string, def int) int {
+	n := t.int(key, def)
+	if n < 1 {
+		t.warnf(key, "must be at least 1 (0 lets an empty reason through), using 1")
+		return 1
+	}
+	return n
+}
+
 // int reads an integer; non-negative unless allowNeg.
 func (t *table) int(key string, def int) int {
 	v, ok := t.get(key)
@@ -698,7 +710,7 @@ func (p *parser) parseTerraformApprove(wt *table, cfg *Config) {
 	w.ApproveCommand = t.nonEmpty("approve_command", w.ApproveCommand)
 	w.ConfirmDestroysFlag = t.nonEmpty("confirm_destroys_flag", w.ConfirmDestroysFlag)
 	w.OutsideWindowFlag = t.nonEmpty("outside_window_flag", w.OutsideWindowFlag)
-	w.OutsideWindowMinReason = t.int("outside_window_min_reason", w.OutsideWindowMinReason)
+	w.OutsideWindowMinReason = t.atLeastOne("outside_window_min_reason", w.OutsideWindowMinReason)
 
 	if raw, ok := t.get("ceremony_window"); ok {
 		m, isTable := raw.(map[string]any)
@@ -882,7 +894,7 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.HoldTagPrefix = t.nonEmpty("hold_tag_prefix", w.HoldTagPrefix)
 	w.ListOtherPRs = t.boolean("list_other_prs", w.ListOtherPRs)
 	w.ReleaseNowCommand = t.nonEmpty("release_now_command", w.ReleaseNowCommand)
-	w.ReleaseNowMinReason = t.int("release_now_min_reason", w.ReleaseNowMinReason)
+	w.ReleaseNowMinReason = t.atLeastOne("release_now_min_reason", w.ReleaseNowMinReason)
 	w.ReleaseNowDispatch, w.ReleaseNowCommentOnly = t.dispatchMode("release_now_dispatch", w.ReleaseNowDispatch, w.ReleaseNowCommentOnly)
 	w.ReleaseNowDispatchEvent = t.nonEmpty("release_now_dispatch_event", w.ReleaseNowDispatchEvent)
 	w.ApplyWorkflow = strings.TrimSpace(t.str("apply_workflow", w.ApplyWorkflow))

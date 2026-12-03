@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -435,33 +436,50 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	name := fmt.Sprintf("%s%d", o.prefix, n)
 	flip := ""
 	if c.Tag != "" {
-		flip = fmt.Sprintf(" (deletes %s%d first)", o.other, n)
+		flip = fmt.Sprintf(" (then deletes %s%d)", o.other, n)
 	}
 	if !app.Confirm(fmt.Sprintf("tag %s on %s as %s?%s", name, short(sha), app.Me(), flip)) {
 		app.Notice("canceled")
 		return
 	}
 	app.Flash(fmt.Sprintf("tagging %s...", name))
-	if c.Tag != "" {
-		if err := gh.DeleteRef(ctx, c.Repo, fmt.Sprintf("tags/%s%d", o.other, n)); err != nil {
-			var e *ghapi.Error
-			if !errors.As(err, &e) || e.Status != 422 && e.Status != 404 {
-				app.Fail(fmt.Sprintf("deleting %s%d failed: %s", o.other, n, err))
-				return
-			}
-		}
-	}
+	// the new tag first, then the old one goes: a unit carrying both
+	// reads held (hold wins over go wherever the cut is computed), so a
+	// failure between the two writes leaves it held, never untagged
 	if err := gh.CreateTag(ctx, c.Repo, name, msg, sha); err != nil {
 		var e *ghapi.Error
-		if errors.As(err, &e) && e.Status == 422 {
-			// the tag is there already: the automation (or someone
-			// else) tagged the unit meanwhile; say what it is now
-			app.Notice(fmt.Sprintf("%s already exists — %s", name, w.currentTag(app, c)))
+		if !errors.As(err, &e) || e.Status != 422 {
+			app.Fail(fmt.Sprintf("tagging %s failed: %s — the unit keeps its tags as they were", name, err))
+			return
+		}
+		// the tag is there already. A flip that stopped after its first
+		// write left the old tag beside it: finish by deleting that.
+		// Otherwise the automation (or someone else) tagged the unit
+		// meanwhile: say what it carries now.
+		old := fmt.Sprintf("%s%d", o.other, n)
+		found, rerr := w.tagsOf(app, c)
+		if c.Tag == "" || rerr != nil || !slices.Contains(found, old) {
+			app.Notice(fmt.Sprintf("%s already exists — %s", name, describeTags(n, found, rerr)))
 			app.Refresh(true)
 			return
 		}
-		app.Fail(fmt.Sprintf("tagging %s failed: %s", name, err))
-		return
+	}
+	if c.Tag != "" {
+		old := fmt.Sprintf("%s%d", o.other, n)
+		if err := gh.DeleteRef(ctx, c.Repo, "tags/"+old); err != nil {
+			var e *ghapi.Error
+			if !errors.As(err, &e) || e.Status != 422 && e.Status != 404 {
+				// both tags read held: what a flip to hold wanted, and
+				// what a flip to go has not reached yet
+				next := "the stray " + old + " changes nothing"
+				if o.kind == "go" {
+					next = "P again finishes the flip"
+				}
+				app.Fail(fmt.Sprintf("tagged %s, but deleting %s failed: %s — the unit carries both tags, which reads held; %s", name, old, err, next))
+				app.Refresh(true)
+				return
+			}
+		}
 	}
 	done := fmt.Sprintf("tagged %s", name)
 	if o.kind == "go" {
@@ -472,15 +490,28 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	app.Refresh(true)
 }
 
-// currentTag re-reads a unit's tags after a tag write found one there
-// already: "#N is tagged hold/N now", or what could not be read.
-func (w *Workflow) currentTag(app workflow.App, c *Change) string {
+// describeTags says which of a unit's tags exist now.
+func describeTags(n int, found []string, err error) string {
+	if err != nil {
+		return fmt.Sprintf("couldn't re-read #%d's tags (%s); r refreshes", n, err)
+	}
+	switch len(found) {
+	case 0:
+		return fmt.Sprintf("#%d has no go or hold tag now; r refreshes", n)
+	case 1:
+		return fmt.Sprintf("#%d is tagged %s now; nothing changed", n, found[0])
+	}
+	return fmt.Sprintf("#%d carries both %s now, which reads held", n, strings.Join(found, " and "))
+}
+
+// tagsOf re-reads which of the unit's go and hold tags exist.
+func (w *Workflow) tagsOf(app workflow.App, c *Change) ([]string, error) {
 	n := c.Promo.Number
 	var found []string
 	for _, prefix := range []string{w.cfg.GoTagPrefix, w.cfg.HoldTagPrefix} {
 		tags, err := app.GH().TagRefs(app.Context(), c.Repo, prefix)
 		if err != nil {
-			return fmt.Sprintf("couldn't re-read #%d's tags (%s); r refreshes", n, err)
+			return nil, err
 		}
 		want := fmt.Sprintf("%s%d", prefix, n)
 		for _, t := range tags {
@@ -489,13 +520,7 @@ func (w *Workflow) currentTag(app workflow.App, c *Change) string {
 			}
 		}
 	}
-	switch len(found) {
-	case 0:
-		return fmt.Sprintf("#%d has no go or hold tag now; r refreshes", n)
-	case 1:
-		return fmt.Sprintf("#%d is tagged %s now; nothing changed", n, found[0])
-	}
-	return fmt.Sprintf("#%d carries both %s now; one of them has to go", n, strings.Join(found, " and "))
+	return found, nil
 }
 
 // releaseNote is the last hop for a go unit: the unit ahead of it

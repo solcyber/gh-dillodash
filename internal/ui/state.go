@@ -465,13 +465,16 @@ func (m *Model) launch() {
 
 func seed() uint64 { return uint64(time.Now().UnixNano()) }
 
-// localApproved: approved via 'a' this session, for the PR's current head.
+// localApproved: approved via A this session, for the PR's current head.
+// Both heads must be known: an approval recorded without one, or a row
+// whose head isn't loaded, stands for no head at all (GitHub's own
+// review state, read each refresh, still counts).
 func (m *Model) localApproved(pr *model.PR) bool {
 	head, ok := m.approvedByMe[pr.Ident()]
 	if !ok {
 		return false
 	}
-	return head == "" || pr.HeadRefOid == "" || pr.HeadRefOid == head
+	return head != "" && pr.HeadRefOid != "" && pr.HeadRefOid == head
 }
 
 func (m *Model) iApproved(pr *model.PR) bool {

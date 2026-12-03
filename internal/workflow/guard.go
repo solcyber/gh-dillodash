@@ -14,16 +14,48 @@ import (
 // The membership answers of this session, per team and login: a team's
 // members do not change under a running dashboard often enough to read
 // them before every command, and a refused post costs a live release
-// minutes. Errors are not remembered.
+// minutes. Errors are not remembered (a rate-limited read is an error,
+// not "can't read the team"), and "not a member" is kept only for
+// notMemberTTL, so a person added to the team mid-session needs no
+// restart.
 var (
 	memberMu    sync.Mutex
-	memberCache = map[string]ghapi.TeamMembership{}
+	memberCache = map[string]memberAnswer{}
 )
+
+type memberAnswer struct {
+	m  ghapi.TeamMembership
+	at time.Time
+}
+
+// notMemberTTL is how long a "not a member" answer stands.
+const notMemberTTL = 10 * time.Minute
+
+// cachedMember is the session's answer for key, if it still stands.
+func cachedMember(key string, now time.Time) (ghapi.TeamMembership, bool) {
+	memberMu.Lock()
+	defer memberMu.Unlock()
+	a, ok := memberCache[key]
+	if !ok {
+		return ghapi.TeamMembership{}, false
+	}
+	if a.m.Readable && !a.m.Member && now.Sub(a.at) > notMemberTTL {
+		delete(memberCache, key)
+		return ghapi.TeamMembership{}, false
+	}
+	return a.m, true
+}
+
+func rememberMember(key string, m ghapi.TeamMembership, now time.Time) {
+	memberMu.Lock()
+	memberCache[key] = memberAnswer{m: m, at: now}
+	memberMu.Unlock()
+}
 
 // ResetMembershipCache forgets the session's membership answers (tests).
 func ResetMembershipCache() {
 	memberMu.Lock()
-	memberCache = map[string]ghapi.TeamMembership{}
+	memberCache = map[string]memberAnswer{}
 	memberMu.Unlock()
 }
 
@@ -65,9 +97,7 @@ func PostGuard(app App, what string) bool {
 	team := cfg.GitHub.ApproversTeam
 	org, slug, _ := strings.Cut(team, "/")
 	key := strings.ToLower(team + " " + me)
-	memberMu.Lock()
-	m, ok := memberCache[key]
-	memberMu.Unlock()
+	m, ok := cachedMember(key, app.Now())
 	if !ok {
 		var err error
 		m, err = app.GH().TeamMember(app.Context(), org, slug, me)
@@ -79,9 +109,7 @@ func PostGuard(app App, what string) bool {
 			app.Notice(fmt.Sprintf("couldn't check %s is in @%s (%s) — posting %s anyway", me, team, err, what))
 			return true
 		}
-		memberMu.Lock()
-		memberCache[key] = m
-		memberMu.Unlock()
+		rememberMember(key, m, app.Now())
 	}
 	switch {
 	case !m.Readable && cfg.GitHub.ApproversTeamStrict:
@@ -108,20 +136,15 @@ func WarmMembership(app App) {
 	}
 	team, me := cfg.GitHub.ApproversTeam, app.Me()
 	key := strings.ToLower(team + " " + me)
-	memberMu.Lock()
-	_, ok := memberCache[key]
-	memberMu.Unlock()
-	if ok {
+	if _, ok := cachedMember(key, app.Now()); ok {
 		return
 	}
 	org, slug, _ := strings.Cut(team, "/")
-	gh, ctx := app.GH(), app.Context()
+	gh, ctx, now := app.GH(), app.Context(), app.Now
 	go func() {
 		defer func() { _ = recover() }()
 		if m, err := gh.TeamMember(ctx, org, slug, me); err == nil {
-			memberMu.Lock()
-			memberCache[key] = m
-			memberMu.Unlock()
+			rememberMember(key, m, now())
 		}
 	}()
 }
@@ -163,6 +186,7 @@ type headRead struct {
 	done  chan struct{}
 	start time.Time
 	oid   string
+	state string
 	err   error
 }
 
@@ -228,7 +252,7 @@ func readHead(app App, pr *model.PR) *headRead {
 				r.err = fmt.Errorf("head read failed: %v", p)
 			}
 		}()
-		r.oid, _, r.err = gh.PRHead(ctx, pr.Repo, pr.Number)
+		r.oid, r.state, r.err = gh.PRHead(ctx, pr.Repo, pr.Number)
 	}()
 	return r
 }
@@ -258,15 +282,63 @@ func HeadStill(app App, pr *model.PR, what string) bool {
 	return true
 }
 
+// HeadStillForCommand is HeadStill for a command that is not pinned to a
+// commit (/release-now): the bot acts on whatever the head is when it
+// reads the command, so the head is read after the answer (never a
+// primed read), and a read that fails refuses instead of allowing — an
+// unpinned command on an unchecked head could release code nobody
+// reviewed. A PR that merged or closed meanwhile refuses too: the
+// command would name a release that can no longer go.
+func HeadStillForCommand(app App, pr *model.PR, what string) bool {
+	if pr == nil {
+		return true
+	}
+	ForgetHead(pr)
+	if pr.HeadRefOid == "" {
+		app.Notice(fmt.Sprintf("%s not posted: %s#%d's head isn't loaded — r reloads it, then try again", what, pr.Repo.Name, pr.Number))
+		return false
+	}
+	r := readHead(app, pr)
+	<-r.done
+	if r.err != nil || r.oid == "" {
+		why := "no head came back"
+		if r.err != nil {
+			why = r.err.Error()
+		}
+		app.Notice(fmt.Sprintf("%s not posted: couldn't re-read %s#%d's head (%s), and it isn't pinned to the commit you read — try again", what, pr.Repo.Name, pr.Number, why))
+		return false
+	}
+	if model.ShaMoved(pr.HeadRefOid, r.oid) {
+		app.Notice(fmt.Sprintf("%s not posted: %s#%d moved from %s to %s since you read it — r reloads it, then look again",
+			what, pr.Repo.Name, pr.Number, model.ShortSHA(pr.HeadRefOid), model.ShortSHA(r.oid)))
+		app.Refresh(true)
+		return false
+	}
+	if r.state != "" && !strings.EqualFold(r.state, "OPEN") {
+		app.Notice(fmt.Sprintf("%s not posted: %s#%d is %s now — r reloads it", what, pr.Repo.Name, pr.Number, strings.ToLower(r.state)))
+		app.Refresh(true)
+		return false
+	}
+	return true
+}
+
+// postWindow is how far before a post's start a comment may be dated and
+// still be that post, found by the re-read after an ambiguous failure:
+// wide, because GitHub's clock and this one can differ by minutes (a
+// laptop just out of sleep), and calling a landed command "NOT posted"
+// invites the same command twice.
+const postWindow = 10 * time.Minute
+
 // Post posts body on repo#number as a comment and returns its id. When
 // the post fails ambiguously (ghapi.Ambiguous: it may have landed), it
 // re-reads the thread for a comment by this login with exactly body,
-// posted in the last ten minutes: found, the post counts as done (err
-// nil). unsure is true when the re-read itself failed, so the caller
+// dated no earlier than postWindow before the post's start: found, the
+// post counts as done (err nil). unsure is true when the re-read itself failed, so the caller
 // says "may have posted" and refreshes instead of "NOT posted", which
 // would invite a second post of the same command.
 func Post(app App, repo model.Repo, number int, body string) (id int64, unsure bool, err error) {
 	app.Flash(fmt.Sprintf("posting %s on %s#%d...", postWhat(body), repo.Name, number))
+	start := app.Now()
 	id, err = app.GH().PostComment(app.Context(), repo, number, body)
 	if err == nil || !ghapi.Ambiguous(err) {
 		return id, false, err
@@ -279,7 +351,7 @@ func Post(app App, repo model.Repo, number int, body string) (id int64, unsure b
 		}
 		comments = is.Comments.Nodes
 	}
-	since := app.Now().Add(-10 * time.Minute)
+	since := start.Add(-postWindow)
 	want := strings.TrimSpace(body)
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]

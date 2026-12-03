@@ -29,6 +29,10 @@ func setWorld(t *testing.T, extra ...*model.PR) (*Workflow, *wftest.App, []*mode
 		makeRelease(relOpts{number: 212, repo: portal, head: "a212a212"}),
 		makeRelease(relOpts{number: 64, repo: migrations, head: "d064d064"}),
 	}
+	app.Fake.HeadReads = map[model.Ident]string{}
+	for _, r := range append(append([]*model.PR{}, rels...), extra...) {
+		app.Fake.HeadReads[r.Ident()] = r.HeadRefOid
+	}
 	st := &State{w: w, Releases: append(append([]*model.PR{}, rels...), extra...)}
 	st.index()
 	app.SetState(Name, st)
@@ -255,7 +259,7 @@ func TestSetHeadMoved(t *testing.T) {
 	if len(app.Fake.CommentsPosted) != 0 {
 		t.Fatalf("a moved head stops NOW: %v", app.Fake.CommentsPosted)
 	}
-	if !logHas(app, "fail", "web-portal#212: its head moved") {
+	if !logHas(app, "notice", "web-portal#212 moved from a212a21 to ffff000") {
 		t.Errorf("status names the moved head: %q", app.Log)
 	}
 	for _, n := range app.Fake.Approvals {

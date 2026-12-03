@@ -26,6 +26,11 @@ var (
 	dispatchFindFor   = 90 * time.Second
 	dispatchFollowFor = 45 * time.Minute
 	dispatchPollEvery = 10 * time.Second
+	// dispatchLookBack is how far back the follower reads runs (the ones
+	// there before the dispatch are skipped by id); dispatchNarrow is the
+	// window when the runs already there could not be read.
+	dispatchLookBack = 10 * time.Minute
+	dispatchNarrow   = 30 * time.Second
 )
 
 // dispatchLabel is an entry's line in the menu.
@@ -123,6 +128,34 @@ func (m *Model) doDispatch(app *lockedApp) {
 		q += "\n" + d.Confirm
 	}
 	workflow.WarmMembership(app)
+	// the follower looks from a while back and skips the runs that were
+	// there before this dispatch: the local clock may be off from
+	// GitHub's by more than a few seconds, and a run started a minute ago
+	// by the same login is not this one. The runs already there are read
+	// while the confirm is up; if that read fails, the follower falls
+	// back to a narrow window.
+	since := app.Now().Add(-dispatchLookBack)
+	var snap chan map[int64]bool
+	if d.Kind() != "event" {
+		snap = make(chan map[int64]bool, 1)
+		go func() {
+			defer func() {
+				if recover() != nil {
+					snap <- nil
+				}
+			}()
+			runs, err := m.gh.WorkflowFileRuns(ghapi.WithSource(m.ctx, "dispatch-follow"), d.Repo, d.Workflow, "workflow_dispatch", since)
+			if err != nil {
+				snap <- nil
+				return
+			}
+			ids := map[int64]bool{}
+			for _, r := range runs {
+				ids[r.ID] = true
+			}
+			snap <- ids
+		}()
+	}
 	if !app.Confirm(fmt.Sprintf("%s\nsend that as %s?", q, m.me)) {
 		app.Notice("canceled")
 		return
@@ -131,12 +164,31 @@ func (m *Model) doDispatch(app *lockedApp) {
 		return
 	}
 	app.Flash(fmt.Sprintf("sending %s...", d.Name))
-	since := app.Now().Add(-5 * time.Second)
+	var before map[int64]bool
+	if snap != nil {
+		// the snapshot must be taken before the dispatch, or it could
+		// hold the dispatch's own run
+		if before = <-snap; before == nil {
+			since = app.Now().Add(-dispatchNarrow)
+		}
+	}
 	var err error
 	if d.Kind() == "event" {
 		err = m.gh.Dispatch(m.ctx, d.Repo, d.Event, values)
 	} else {
 		err = m.gh.DispatchWorkflow(m.ctx, d.Repo, d.Workflow, d.Ref, values)
+	}
+	if err != nil && ghapi.Ambiguous(err) {
+		// it may have landed (a timeout after the request went out):
+		// "NOT dispatched" would invite a second run of the same thing
+		if d.Kind() == "event" {
+			app.Fail(fmt.Sprintf("%s may have fired (%s) — check %s's Actions before sending it again", d.Name, err, d.Repo))
+			app.RefreshSoon(30 * time.Second)
+			return
+		}
+		app.Fail(fmt.Sprintf("%s may have been dispatched (%s) — looking for its run; don't send it again until this says", d.Name, err))
+		go m.followDispatch(app, d, since, before)
+		return
 	}
 	if err != nil {
 		perm := "Actions: Read and write"
@@ -156,13 +208,13 @@ func (m *Model) doDispatch(app *lockedApp) {
 		return
 	}
 	app.OK(fmt.Sprintf("dispatched %s on %s@%s — looking for its run...", d.Workflow, d.Repo, d.Ref))
-	go m.followDispatch(app, d, since)
+	go m.followDispatch(app, d, since, before)
 }
 
 // followDispatch finds the run a dispatch started (the newest
 // workflow_dispatch run of the file by the viewer since the dispatch)
 // and says on the status line how it goes, until it completes.
-func (m *Model) followDispatch(app *lockedApp, d config.DispatchConfig, since time.Time) {
+func (m *Model) followDispatch(app *lockedApp, d config.DispatchConfig, since time.Time, before map[int64]bool) {
 	defer func() { _ = recover() }() // a broken follow never takes the dashboard down
 	var run *model.WorkflowRun
 	deadline := time.Now().Add(dispatchFindFor)
@@ -179,6 +231,9 @@ func (m *Model) followDispatch(app *lockedApp, d config.DispatchConfig, since ti
 			if err == nil {
 				for i := range runs {
 					r := runs[i]
+					if before[r.ID] {
+						continue // there before the dispatch
+					}
 					if strings.EqualFold(r.Actor.Login, m.me) && (run == nil || r.CreatedAt.After(run.CreatedAt)) {
 						run = &r
 					}
