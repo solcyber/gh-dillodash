@@ -188,13 +188,23 @@ destroys N ≥ 1 resources, and the reason has at least
 |---|---|
 | `**/approve refused:** …`, `**/approve not routed:** …`, `**/approve not dispatched:** …` | `/approve REFUSED — see the reply` on that plan; the refusal never gets the command highlight |
 | `## Apply SUCCESS`, `## Apply SUCCESS (ceremony)`, `## Window apply VERIFIED` | applied (a ceremony's apply reports with the `(ceremony)` suffix) |
-| `## Apply FAILURE`, `## Apply SKIPPED`, `## Apply CANCELLED`, `## Plan-set INCOMPLETE`, `## Ceremony FAILED`, `## Ceremony NOT RUN` | what happened, and that re-posting the same `/approve` resumes. A report that names <code>Approved: \`&lt;id&gt;\`</code> is pinned to that id |
-| `## Apply REFUSED — saved plan is stale` | push to re-plan |
-| `## Window apply FAILED verification … AUTO-REVERTED` / `… NOT reverted` | reverted, or a human is paged |
-| `**Apply refused — …**`, `**Ceremony refused: …**`, `**Window item refused before apply (P0):**`, `**Dropped from the maintenance-window queue (night of …):**` | pinned to the newest `/approve` before them |
+| `## Apply FAILURE`, `## Apply SKIPPED`, `## Apply CANCELLED`, `## Plan-set INCOMPLETE`, `## Ceremony FAILED` | what happened, and that re-posting the same `/approve` resumes. A report that names <code>Approved: \`&lt;id&gt;\`</code> is pinned to that id |
+| `## Ceremony NOT RUN` | a gate refused it: read the comment before approving again |
+| `**Apply refused: the policy rails on `main` deny this plan …**`, and the report `## Apply REFUSED — the policy rails on main` whose verdict line reads `DENY` | `refused: the policy rails deny this plan`. Next: merge a policy-input change in a PR of its own, then re-plan this one. `A` still posts (when the PR body was the cause, restoring it and approving again works), but the confirm says the same plan is denied again otherwise |
+| `**Apply refused: the policy rails on `main` could not be evaluated …**`, and that report with any other verdict line, or none | `refused: the policy rails could not be evaluated`. Transient: re-posting the same `/approve` retries it |
+| `## Apply REFUSED — saved plan is stale` | push to re-plan. `A` posts nothing: the same plan is refused the same way |
+| `## Window apply FAILED verification … AUTO-REVERTED` | reverted: fix the change and push for a new plan. `A` posts nothing: the reverted plan is never approved again |
+| `## Window apply FAILED verification … NOT reverted` | a human is paged. `A` posts nothing: re-run nothing until live state is known |
+| `**Apply refused — …**`, `**Apply refused: …**`, `**Ceremony refused: …**`, `**Window item refused before apply (P0):**`, `**Dropped from the maintenance-window queue (night of …):**` | pinned to the newest `/approve` before them; read the refusal before approving again |
 | `Auto-generated apply-log entry` (anywhere in a comment) | a bot bookkeeping comment; never read as a digest |
 
-A newer `/approve` or success clears an older failure.
+A newer `/approve` or success clears an older failure. The `A` confirm
+names the next step the last outcome asks for, and only a transient one
+(a failed or skipped apply, an incomplete plan-set, a failed ceremony, a
+rails check that could not run) says re-posting resumes it. When the same
+plan cannot get past its outcome (stale, auto-reverted, paged), the key
+bar reads `/approve: re-plan first` (or `paged, re-run nothing`) and `A`
+says why instead of posting.
 
 **The apply gate.** A commit status with context `gate_context` (default
 `terraform/apply-gate`) in state success whose description starts with one

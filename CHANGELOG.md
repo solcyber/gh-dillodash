@@ -35,6 +35,27 @@
 - **The blocked line is the line that matched.** A release body that
   quoted the blocked text earlier in a sentence showed that sentence
   instead of the gate line.
+## Unreleased
+
+### Fixed
+
+- **A plan the policy rails refused reads refused.** The apply
+  workflow's `**Apply refused: the policy rails on main deny this plan**`
+  and `… could not be evaluated` comments, and its `## Apply REFUSED —
+  the policy rails on main` report, were missed, so the plan card kept
+  reading `/approve posted`. The card now reads `refused: the policy
+  rails deny this plan` (or `could not be evaluated`).
+
+### Changed
+
+- **`A` says what the last outcome asks for, not always "re-posting
+  resumes it".** Only a transient outcome (a failed or skipped apply, an
+  incomplete plan-set, a failed ceremony, a rails check that could not
+  run) says re-posting the same `/approve` resumes it. A rails deny says
+  to merge the policy-input change on its own and re-plan. A stale or
+  auto-reverted plan, or a failed verification that paged a human, is
+  not posted again: the key bar reads `/approve: re-plan first` (or
+  `paged, re-run nothing`) and `A` says what to do instead.
 
 ## [2.11.1] — 2026-12-01
 

@@ -15,6 +15,7 @@ package terraformapprove
 
 import (
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/solcyber/gh-dillodash/internal/config"
@@ -64,43 +65,88 @@ var (
 	CeremonyWindowRE = regexp.MustCompile(`(?m)^Window: (?:\*\*)?([a-z-]+)(?:\*\*)?:`)
 )
 
-// Outcome is an apply report heading that is NOT a success, and the label
-// it reads as. Re-posting the same /approve resumes a failed set.
+// What re-posting the same approve does after an outcome (Outcome.Retry).
+const (
+	// RetryResume: the cause was transient or fixed by hand; re-posting
+	// the same approve resumes (or retries) it.
+	RetryResume = "resume"
+	// RetryRead: it depends on the cause the comment names; read it
+	// before posting again.
+	RetryRead = "read"
+	// RetryReplan: the same plan is refused the same way; only a new
+	// plan (a push, or the plan workflow re-run) moves it.
+	RetryReplan = "re-plan"
+	// RetryPaged: a human is paged; nothing is re-run until live state is
+	// known.
+	RetryPaged = "paged"
+)
+
+// Outcome is an apply report heading that is NOT a success, the label
+// it reads as, the next step ({cmd} is the approve command) and what
+// re-posting the same approve does.
 type Outcome struct {
 	Re    *regexp.Regexp
 	Label string
+	Next  string
+	Retry string
 }
+
+// NextFor is the outcome's next step with the approve command filled in.
+func NextFor(next, cmd string) string { return strings.ReplaceAll(next, "{cmd}", cmd) }
+
+// The next steps the outcomes share.
+const (
+	nextResume      = "re-posting the same {cmd} resumes it"
+	nextRailsDeny   = "if this PR changes a policy input, merge that change in a PR of its own, then re-plan this one; re-posting the same {cmd} is denied the same way unless the PR body was the cause"
+	nextRailsError  = "transient: once the cause the run log names is fixed (or later), re-posting the same {cmd} retries it"
+	nextReadRefusal = "read the refusal; post {cmd} again only once its cause is fixed"
+)
 
 // ApplyOutcomes are the apply workflow's non-success headings, in
 // priority order; the first that matches a comment wins.
 var ApplyOutcomes = []Outcome{
 	{regexp.MustCompile(`(?m)^## Window apply FAILED verification .*AUTO-REVERTED`),
-		"apply AUTO-REVERTED in the window — re-plan before approving again"},
+		"apply AUTO-REVERTED in the window — re-plan before approving again",
+		"fix the change and push for a new plan; never {cmd} the reverted plan again (it was applied once and is stale)", RetryReplan},
 	{regexp.MustCompile(`(?m)^## Window apply FAILED verification .*NOT reverted`),
-		"window apply FAILED verification, NOT reverted — a human is paged"},
+		"window apply FAILED verification, NOT reverted — a human is paged",
+		"a human is paged: re-run nothing until live state is known", RetryPaged},
+	// the policy rails' report: the verdict line it carries tells a deny
+	// from a rail that could not be evaluated (no verdict line: the step
+	// failed before it reached one)
+	{regexp.MustCompile(`(?ms)^## Apply REFUSED — the policy rails on main.*^Policy rails from main \([^)\n]*\): DENY\b`),
+		"refused: the policy rails deny this plan", nextRailsDeny, RetryRead},
+	{regexp.MustCompile(`(?m)^## Apply REFUSED — the policy rails on main`),
+		"refused: the policy rails could not be evaluated", nextRailsError, RetryResume},
+	{regexp.MustCompile("(?m)^\\*\\*Apply refused: the policy rails on `?main`? deny this plan"),
+		"refused: the policy rails deny this plan", nextRailsDeny, RetryRead},
+	{regexp.MustCompile("(?m)^\\*\\*Apply refused: the policy rails on `?main`? could not be evaluated"),
+		"refused: the policy rails could not be evaluated", nextRailsError, RetryResume},
 	{regexp.MustCompile(`(?m)^## Apply REFUSED — saved plan is stale`),
-		"apply REFUSED: saved plan is stale — push to re-plan"},
+		"apply REFUSED: saved plan is stale — push to re-plan",
+		"push or re-run the plan workflow, then {cmd} the new plan; re-posting this plan is refused the same way", RetryReplan},
 	{regexp.MustCompile(`(?m)^## Apply FAILURE`),
-		"apply FAILED — read the comment; re-post the same /approve to resume"},
+		"apply FAILED — read the comment; re-post the same /approve to resume", nextResume, RetryResume},
 	{regexp.MustCompile(`(?m)^## Apply (SKIPPED|CANCELLED)`),
-		"apply did not run — read the comment; re-post the same /approve to resume"},
+		"apply did not run — read the comment; re-post the same /approve to resume", nextResume, RetryResume},
 	{regexp.MustCompile(`(?m)^## Plan-set INCOMPLETE`),
-		"plan-set INCOMPLETE — fix the cause, re-post the same /approve to resume"},
+		"plan-set INCOMPLETE — fix the cause, re-post the same /approve to resume", "fix the cause; then " + nextResume, RetryResume},
 	{regexp.MustCompile(`(?m)^## Ceremony FAILED`),
-		"ceremony FAILED — re-post the same /approve to re-run (idempotent)"},
+		"ceremony FAILED — re-post the same /approve to re-run (idempotent)", "re-posting the same {cmd} re-runs it (idempotent)", RetryResume},
 	{regexp.MustCompile(`(?m)^## Ceremony NOT RUN`),
-		"ceremony NOT RUN — a gate refused; see the comment"},
+		"ceremony NOT RUN — a gate refused; see the comment", "a gate refused it: " + nextReadRefusal, RetryRead},
 }
 
 var (
 	// ApplyRefusedRE is what turns an approval down after it was
 	// dispatched or queued: the apply workflow's "**Apply refused — ...**"
-	// / "**Apply refused (maintenance window):**", its ceremony
+	// / "**Apply refused (maintenance window):**" / "**Apply refused:
+	// ...**" (the policy rails' are outcomes of their own), its ceremony
 	// re-validation "**Ceremony refused: ...**", window mode's "**Window
 	// item refused before apply (P0):**" and the cutoff freeze's
 	// "**Dropped from the maintenance-window queue (night of ...):**".
 	// They name no id, so they attribute to the newest /approve before them.
-	ApplyRefusedRE = regexp.MustCompile(`(?m)^\*\*(Apply refused[ (—-]|Ceremony refused[ :]|Window item refused before apply|Dropped from the maintenance-window queue)`)
+	ApplyRefusedRE = regexp.MustCompile(`(?m)^\*\*(Apply refused[ (—:-]|Ceremony refused[ :]|Window item refused before apply|Dropped from the maintenance-window queue)`)
 	// ApprovedIDRE is the "Approved: `<id>`" line an outcome report carries.
 	ApprovedIDRE = regexp.MustCompile("Approved: `([0-9a-f]{64})`")
 	// NotADigestRE marks the apply workflow's own reports, which carry

@@ -40,6 +40,11 @@ type Candidate struct {
 	Approved bool   // an /approve of this id is on the thread
 	Applied  bool   // an apply SUCCESS / window VERIFIED names this id
 	Outcome  string // the newest non-success outcome after the last /approve, or ""
+	// Next is the outcome's next step and Retry what re-posting the same
+	// approve does (RetryResume, RetryRead, RetryReplan, RetryPaged);
+	// both "" without an outcome.
+	Next  string
+	Retry string
 	// Set marks the synthetic plan-set candidate of a multi-stack PR.
 	Set      bool
 	Members  []SetMember
@@ -78,6 +83,8 @@ const HeadPlanRuns = "head_plan_runs"
 type event struct {
 	idx   int
 	label string
+	next  string // the outcome's next step, the command filled in
+	retry string
 }
 
 // refusalLabel is a refusal's first line as an outcome label: "apply
@@ -134,7 +141,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		body := c.Body
 		if m := cmdRE.FindStringSubmatch(body); m != nil {
 			approved[m[1]] = true
-			events[m[1]] = event{idx, ""}
+			events[m[1]] = event{idx: idx}
 			lastApprove = m[1]
 			continue
 		}
@@ -142,14 +149,14 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 			// everything below is the bot's: outcomes, refusals, digests
 			continue
 		}
-		outcome := ""
-		for _, o := range ApplyOutcomes {
-			if o.Re.MatchString(body) {
-				outcome = o.Label
+		var outcome *Outcome
+		for i := range ApplyOutcomes {
+			if ApplyOutcomes[i].Re.MatchString(body) {
+				outcome = &ApplyOutcomes[i]
 				break
 			}
 		}
-		if outcome != "" {
+		if outcome != nil {
 			target := lastApprove
 			for _, re := range []*regexp.Regexp{PlanIDRE, CeremonyIDRE, ApprovedIDRE} {
 				if m := re.FindStringSubmatch(body); m != nil {
@@ -158,12 +165,12 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 				}
 			}
 			if target != "" {
-				events[target] = event{idx, outcome}
+				events[target] = event{idx, outcome.Label, NextFor(outcome.Next, cfg.ApproveCommand), outcome.Retry}
 			}
 			continue
 		}
 		if ApplyRefusedRE.MatchString(body) && lastApprove != "" {
-			events[lastApprove] = event{idx, refusalLabel(body)}
+			events[lastApprove] = event{idx, refusalLabel(body), NextFor(nextReadRefusal, cfg.ApproveCommand), RetryRead}
 			continue
 		}
 		mID := PlanIDRE.FindStringSubmatch(body)
@@ -171,12 +178,12 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		// post-apply verification: applied, like SUCCESS.
 		if mID != nil && (strings.Contains(body, "Apply SUCCESS") || strings.Contains(body, "Window apply VERIFIED")) {
 			applied[mID[1]] = true
-			events[mID[1]] = event{idx, ""}
+			events[mID[1]] = event{idx: idx}
 			continue
 		}
 		if mCID := CeremonyIDRE.FindStringSubmatch(body); mCID != nil && strings.Contains(body, "Apply SUCCESS (ceremony)") {
 			applied[mCID[1]] = true
-			events[mCID[1]] = event{idx, ""}
+			events[mCID[1]] = event{idx: idx}
 			continue
 		}
 		mCer := CeremonyDigestRE.FindStringSubmatch(body)
@@ -323,8 +330,8 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 		}
 		cand.Approved = cand.PlanID != "" && approved[cand.PlanID]
 		cand.Applied = cand.PlanID != "" && applied[cand.PlanID]
-		if ev, ok := events[cand.PlanID]; ok && cand.PlanID != "" && !cand.Applied {
-			cand.Outcome = ev.label
+		if ev, ok := events[cand.PlanID]; ok && cand.PlanID != "" && !cand.Applied && ev.label != "" {
+			cand.Outcome, cand.Next, cand.Retry = ev.label, ev.next, ev.retry
 		}
 	}
 	// Multi-stack PRs: with more than one change-bearing stack the set id
@@ -372,9 +379,9 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 				fails = append(fails, ev)
 			}
 		}
-		setOutcome := ""
+		var setOutcome event
 		if hasSet && setEv.label != "" {
-			setOutcome = setEv.label
+			setOutcome = setEv
 		} else if len(fails) > 0 {
 			sort.Slice(fails, func(i, j int) bool {
 				if fails[i].idx != fails[j].idx {
@@ -382,7 +389,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 				}
 				return fails[i].label < fails[j].label
 			})
-			setOutcome = fails[len(fails)-1].label
+			setOutcome = fails[len(fails)-1]
 		}
 		set := Candidate{
 			Stack:    fmt.Sprintf("plan-set (%d stacks)", len(pset.Members)),
@@ -397,7 +404,7 @@ func ExtractPlanCandidates(pr *model.PR, cfg *config.TerraformApproveConfig) []C
 			Progress: [2]int{nApplied, len(memberIDs)},
 		}
 		if !allApplied {
-			set.Outcome = setOutcome
+			set.Outcome, set.Next, set.Retry = setOutcome.label, setOutcome.next, setOutcome.retry
 		}
 		out = append(out, set)
 	}
