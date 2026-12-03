@@ -387,7 +387,8 @@ and stops the rest when one does not verify. dillodash then:
   - `**Resumed:** …` after a crash clears the hold: the release reads
     `queued in lane` again, even before the label follows;
   - ``**Waiting:** <release> … is `deploy_pending` …``: `queued in lane`,
-    `waiting behind <release> (deploy pending)`.
+    `waiting behind <release> (deploy pending)`, until that release has
+    its verdict.
 
 Leave `server_lane` off unless the manifest repo runs such a lane:
 without it the set's NOW is not offered, and a NOW on one release asks

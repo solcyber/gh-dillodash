@@ -1026,6 +1026,7 @@ type laneWord struct {
 	kind    string // "held", "resumed", "waiting"
 	cause   string // held: the lane's cause, its first clause; waiting: what it waits behind
 	resumes bool   // held by a crash, and the lane resumes it with no new command
+	at      time.Time
 }
 
 // laneWordOf is the newest lane word a bot posted at or after since, or
@@ -1053,10 +1054,36 @@ func (w *Workflow) laneWordOf(comments []model.Comment, since time.Time) *laneWo
 			lw.resumes = strings.HasPrefix(lw.cause, "the release lane crashed") && strings.Contains(c.Body, "with no new")
 		}
 		if lw != nil {
+			lw.at = c.CreatedAt
 			out, at = lw, c.CreatedAt
 		}
 	}
 	return out
+}
+
+// laneItemRE is a lane item id: rel:<owner/>repo#N.
+var laneItemRE = regexp.MustCompile(`^rel:(?:[\w.-]+/)?([\w.-]+)#(\d+)$`)
+
+// settledSince reports whether the release a lane item id names is
+// followed here and has an outcome other than a waiting deploy since at
+// (a label-only ending has no time and counts). w.mu is held by the
+// caller.
+func (w *Workflow) settledSince(id string, at time.Time) bool {
+	m := laneItemRE.FindStringSubmatch(id)
+	if m == nil {
+		return false
+	}
+	n, _ := strconv.Atoi(m[2])
+	for _, t := range w.progress {
+		if t.number != n || !strings.EqualFold(t.repo.Name, m[1]) {
+			continue
+		}
+		p := t.cur
+		if p.Terminal && p.Phase != PhasePending && (p.Since.IsZero() || !p.Since.Before(at)) {
+			return true
+		}
+	}
+	return false
 }
 
 // laneCause is a hold's cause, its first clause: up to ", so this
@@ -1311,7 +1338,8 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 			switch {
 			case resumed:
 				p.Detail = "the release lane resumed it after its crash; it starts at its turn"
-			case word != nil && word.kind == "waiting":
+			case word != nil && word.kind == "waiting" && !w.settledSince(word.cause, word.at):
+				// until the one ahead has its verdict
 				p.Detail = "waiting behind " + word.cause + " (deploy pending)"
 			}
 			return p

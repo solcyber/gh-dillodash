@@ -101,12 +101,14 @@
   lane crashed` and is the lane's turn, so nothing urges a second
   `/release-now`; the lane's `Resumed` comment puts it back in the
   queue. A release waiting behind one whose deploy is pending reads
-  `waiting behind … (deploy pending)`.
-- **A plan made for an older head no longer looks live in the list.**
-  In the list, a digest's staleness rested on the head commit's date, so
-  a commit made before the digest but pushed after it left the old plan
+  `waiting behind … (deploy pending)` until that one has its verdict.
+- **A plan made for an older head no longer looks live.** A digest's
+  staleness rested on the head commit's date (in the list always, and on
+  the card and `A` whenever the head's plan runs could not be read), so a
+  commit made before the digest but pushed after it left the old plan
   looking live. When the plan-set trailer (which records the head each
-  plan run planned) names the plan, its head sha now decides.
+  plan run planned) names the plan, its head sha now decides, in the
+  list, on the card and for `A`.
 
 ## [2.11.1] — 2026-12-01
 
