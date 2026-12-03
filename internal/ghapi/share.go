@@ -142,9 +142,15 @@ func (e leaderCancelled) Unwrap() error { return e.err }
 // getCached is a conditional GET: If-None-Match with the last ETag the
 // URL answered, and the remembered body on a 304.
 func (c *GitHub) getCached(ctx context.Context, rawURL, accept string) ([]byte, error) {
+	return c.getCachedIn(ctx, &c.etags, rawURL, accept)
+}
+
+// getCachedIn is getCached through the given ETag cache. Every cache
+// is in memory only: nothing a GET answered is written to disk.
+func (c *GitHub) getCachedIn(ctx context.Context, etags *etagCache, rawURL, accept string) ([]byte, error) {
 	key := accept + " " + rawURL
 	var hdr map[string]string
-	prev, ok := c.etags.get(key)
+	prev, ok := etags.get(key)
 	if ok {
 		hdr = map[string]string{"If-None-Match": prev.etag}
 	}
@@ -156,7 +162,7 @@ func (c *GitHub) getCached(ctx context.Context, rawURL, accept string) ([]byte, 
 		return nil, err
 	}
 	if h != nil {
-		c.etags.put(key, h.Get("ETag"), body)
+		etags.put(key, h.Get("ETag"), body)
 	}
 	return body, nil
 }

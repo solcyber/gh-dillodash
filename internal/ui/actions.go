@@ -548,7 +548,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 		}
 		done++
 	}
-	m.deployCache.Forget(sha)
+	m.deployCache.Forget(repo, sha)
 	if len(failed) > 0 {
 		app.Fail(fmt.Sprintf("approved %d of %d; failed: %s", done, len(mine), strings.Join(failed, "; ")))
 	} else {

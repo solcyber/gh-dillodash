@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +50,7 @@ type CIFallback struct {
 	Recheck time.Duration
 
 	mu       sync.Mutex
-	cache    map[string]ciEntry    // head sha -> entry
+	cache    map[string]ciEntry    // ciKey(repo, head sha) -> entry
 	disabled map[model.Repo]string // repo -> why the Actions route is off
 }
 
@@ -71,13 +72,13 @@ func (f *CIFallback) Annotate(ctx context.Context, now time.Time, prs []*model.P
 
 // AnnotatePart is Annotate for one part of a refresh's PRs (the list's,
 // or one workflow's, each read as soon as it is known): it leaves the
-// cache whole and returns the head shas it used, for the refresh to
+// cache whole and returns the heads it used (CIKey), for the refresh to
 // Prune once with every part's.
 func (f *CIFallback) AnnotatePart(ctx context.Context, now time.Time, prs []*model.PR, fetch RunsFunc) (clusters []model.CICluster, warn string, live map[string]bool, err error) {
 	clusters = make([]model.CICluster, len(prs))
 	warns := make([]string, len(prs))
 	live = map[string]bool{}
-	bySHA := map[string][]int{} // head sha -> indexes needing the Actions route
+	bySHA := map[string][]int{} // CIKey -> indexes needing the Actions route
 	var order []string
 	for i, pr := range prs {
 		if c, ok := model.ClusterCI(pr); ok {
@@ -89,11 +90,12 @@ func (f *CIFallback) AnnotatePart(ctx context.Context, now time.Time, prs []*mod
 			clusters[i], warns[i] = model.CIUnknownCluster(), CINotVisible
 			continue
 		}
-		live[sha] = true
-		if _, seen := bySHA[sha]; !seen {
-			order = append(order, sha)
+		key := CIKey(pr.Repo, sha)
+		live[key] = true
+		if _, seen := bySHA[key]; !seen {
+			order = append(order, key)
 		}
-		bySHA[sha] = append(bySHA[sha], i)
+		bySHA[key] = append(bySHA[key], i)
 	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(ciWorkers)
@@ -137,7 +139,7 @@ func (f *CIFallback) Lookup(ctx context.Context, now time.Time, pr *model.PR, fe
 		f.mu.Unlock()
 		return model.CIUnknownCluster(), why, nil
 	}
-	cached, ok := f.cache[sha]
+	cached, ok := f.cache[CIKey(pr.Repo, sha)]
 	f.mu.Unlock()
 	recheck := f.Recheck
 	if recheck <= 0 {
@@ -180,7 +182,7 @@ func (f *CIFallback) Lookup(ctx context.Context, now time.Time, pr *model.PR, fe
 	if f.cache == nil {
 		f.cache = map[string]ciEntry{}
 	}
-	f.cache[sha] = entry
+	f.cache[CIKey(pr.Repo, sha)] = entry
 	f.mu.Unlock()
 	return entry.cluster, "", nil
 }
@@ -216,21 +218,18 @@ func clusterRuns(runs []model.WorkflowRun, now time.Time) ciEntry {
 	}
 }
 
-// Prune drops cached SHAs no live PR points at once the cache has grown
-// past four times the live set.
+// CIKey keys a head in the cache: by repo too, so one sha in two repos
+// (a fork, a mirror) is two entries.
+func CIKey(repo model.Repo, sha string) string { return repo.String() + "@" + sha }
+
+// Prune drops every cached head no PR in view points at (live, by
+// CIKey): the cache holds what the dashboard shows, no more.
 func (f *CIFallback) Prune(live map[string]bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	n := len(live)
-	if n < 1 {
-		n = 1
-	}
-	if len(f.cache) <= 4*n {
-		return
-	}
-	for sha := range f.cache {
-		if !live[sha] {
-			delete(f.cache, sha)
+	for key := range f.cache {
+		if !live[key] {
+			delete(f.cache, key)
 		}
 	}
 }
@@ -267,11 +266,15 @@ func (f *CIFallback) Disabled(repo model.Repo) string {
 	return f.disabled[repo]
 }
 
-// Cached reports whether sha has a cached cluster and when it was
-// fetched.
+// Cached reports whether sha (in any repo) has a cached cluster and
+// when it was fetched.
 func (f *CIFallback) Cached(sha string) (model.CICluster, time.Time, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	e, ok := f.cache[sha]
-	return e.cluster, e.at, ok
+	for key, e := range f.cache {
+		if strings.HasSuffix(key, "@"+sha) {
+			return e.cluster, e.at, true
+		}
+	}
+	return model.CICluster{}, time.Time{}, false
 }

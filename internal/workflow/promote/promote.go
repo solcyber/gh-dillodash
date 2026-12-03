@@ -320,10 +320,12 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 		return rs, nil, err
 	}
 	var limit error
+	askedPairs := map[string]bool{}
 	in.Contains = func(sha, head string) bool {
 		if sha == "" || head == "" || limit != nil {
 			return false
 		}
+		askedPairs[ancestryKey(repo, sha, head)] = true
 		if v, hit := w.ancestryOf(repo, sha, head); hit {
 			return v
 		}
@@ -350,6 +352,7 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 	changes, released := Locate(in)
 	if limit == nil {
 		w.pruneCommits(repo, asked)
+		w.pruneAncestry(repo, askedPairs)
 	}
 	if limit != nil {
 		return rs, nil, limit
@@ -507,17 +510,36 @@ func (w *Workflow) pruneCommits(repo model.Repo, asked map[string]bool) {
 	}
 }
 
+// ancestryKey keys an ancestry answer by repo and both commits.
+func ancestryKey(repo model.Repo, sha, head string) string {
+	return repo.String() + "|" + sha + "|" + head
+}
+
 func (w *Workflow) ancestryOf(repo model.Repo, sha, head string) (bool, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	v, hit := w.ancestry[repo.String()+"|"+sha+"|"+head]
+	v, hit := w.ancestry[ancestryKey(repo, sha, head)]
 	return v, hit
 }
 
 func (w *Workflow) noteAncestry(repo model.Repo, sha, head string, v bool) {
 	w.mu.Lock()
-	w.ancestry[repo.String()+"|"+sha+"|"+head] = v
+	w.ancestry[ancestryKey(repo, sha, head)] = v
 	w.mu.Unlock()
+}
+
+// pruneAncestry keeps only the answers a repo's Locate asked for this
+// refresh: the rest are about PRs that left the lookback (an answer
+// never changes, so one asked again is read again only if it went).
+func (w *Workflow) pruneAncestry(repo model.Repo, asked map[string]bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	prefix := repo.String() + "|"
+	for k := range w.ancestry {
+		if strings.HasPrefix(k, prefix) && !asked[k] {
+			delete(w.ancestry, k)
+		}
+	}
 }
 
 // firstErr is the first non-nil error.

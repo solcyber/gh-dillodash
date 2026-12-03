@@ -66,6 +66,18 @@ func (a *aheadCache) read(ctx context.Context, gh ghapi.Client, prs []*model.PR,
 		}()
 	}
 	wg.Wait()
+	// the cache keeps the pairs in view, no more
+	inView := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		inView[k] = true
+	}
+	a.mu.Lock()
+	for k := range a.n {
+		if !inView[k] {
+			delete(a.n, k)
+		}
+	}
+	a.mu.Unlock()
 	return keys
 }
 

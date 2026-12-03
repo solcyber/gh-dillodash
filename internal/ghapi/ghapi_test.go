@@ -159,9 +159,11 @@ func TestBackoff(t *testing.T) {
 func (f *CIFallback) age(sha string, d time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if e, ok := f.cache[sha]; ok {
-		e.at = e.at.Add(-d)
-		f.cache[sha] = e
+	for key, e := range f.cache { // keyed by repo too (CIKey)
+		if strings.HasSuffix(key, "@"+sha) {
+			e.at = e.at.Add(-d)
+			f.cache[key] = e
+		}
 	}
 }
 

@@ -401,13 +401,13 @@ func TestRefreshBudget(t *testing.T) {
 		t.Errorf("the list is not the fixture's: %d PRs", len(h.m.allPRs))
 	}
 
-	wantFirst := budget{graphql: 15, rest: 55, reads: map[string]int{
-		"list": 1, "requested": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
+	wantFirst := budget{graphql: 14, rest: 55, reads: map[string]int{
+		"list": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
 		"compare": 5, "tags": 10, "pr_commits": 4, "repo_waiting_runs": 3, "workflow_runs": 33,
 	}}
-	wantSteady := budget{graphql: 15, rest: 26, reads: map[string]int{
-		"list": 1, "requested": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
-		"compare": 5, "tags": 10, "repo_waiting_runs": 3, "workflow_runs": 8,
+	wantSteady := budget{graphql: 14, rest: 22, reads: map[string]int{
+		"list": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
+		"compare": 5, "tags": 10, "repo_waiting_runs": 3, "workflow_runs": 4,
 	}}
 	check := func(what string, got, want budget) {
 		if got.graphql != want.graphql || got.rest != want.rest || !maps.Equal(got.reads, want.reads) {

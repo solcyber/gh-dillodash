@@ -468,11 +468,30 @@ type Cache struct {
 	// NoRunnerAfter is Options' (the release config's
 	// no_runner_after_secs): past it, Fetch reads a quiet run's jobs.
 	NoRunnerAfter time.Duration
+	// SettledFor is how long a settled deploy (done, failed, canceled)
+	// is trusted before Fetch reads it again; never less than
+	// settledFor. The refresh sets it past its own interval, so a steady
+	// refresh does not read a finished deploy again every time.
+	SettledFor time.Duration
 
 	mu    sync.Mutex
-	items map[string]cached
+	items map[string]cached // by Key
 	jobs  JobsMemo
 }
+
+// settledFor is the least a settled deploy is trusted.
+const settledFor = 2 * time.Minute
+
+// SettledFor is a refresh interval's settled-deploy trust: the
+// interval and a minute (the next refresh lands a little after the
+// interval), never less than settledFor.
+func SettledFor(refresh time.Duration) time.Duration {
+	return max(settledFor, refresh+time.Minute)
+}
+
+// Key keys a commit in the cache: by repo too, so one sha in two repos
+// is two entries.
+func Key(repo model.Repo, sha string) string { return repo.String() + "@" + sha }
 
 // JobsMemo keeps the last jobs read of each quiet run, so a long deploy
 // that has its runner is not read again on every poll: a run whose
@@ -549,9 +568,9 @@ type cached struct {
 func (c *Cache) Fetch(ctx context.Context, gh ghapi.Client, repo model.Repo, sha string, fresh bool, now time.Time) (State, error) {
 	if c != nil && !fresh {
 		c.mu.Lock()
-		hit, ok := c.items[sha]
+		hit, ok := c.items[Key(repo, sha)]
 		c.mu.Unlock()
-		if ok && (hit.state.Phase == "done" || hit.state.Phase == "failed" || hit.state.Phase == "cancelled") && now.Sub(hit.at) < 2*time.Minute {
+		if ok && (hit.state.Phase == "done" || hit.state.Phase == "failed" || hit.state.Phase == "cancelled") && now.Sub(hit.at) < max(c.SettledFor, settledFor) {
 			return hit.state, nil
 		}
 	}
@@ -598,20 +617,55 @@ func (c *Cache) Fetch(ctx context.Context, gh ghapi.Client, repo model.Repo, sha
 		if c.items == nil {
 			c.items = map[string]cached{}
 		}
-		c.items[sha] = cached{now, st}
+		c.items[Key(repo, sha)] = cached{now, st}
 		c.mu.Unlock()
 	}
 	return st, nil
 }
 
-// Forget drops a sha from the cache (after an approval).
-func (c *Cache) Forget(sha string) {
+// Forget drops a commit from the cache (after an approval).
+func (c *Cache) Forget(repo model.Repo, sha string) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
-	delete(c.items, sha)
+	delete(c.items, Key(repo, sha))
 	c.mu.Unlock()
+}
+
+// Prune keeps only the commits in view (by Key): a refresh prunes to
+// the deploys it shows.
+func (c *Cache) Prune(keep map[string]bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.items {
+		if !keep[k] {
+			delete(c.items, k)
+		}
+	}
+}
+
+// Reset forgets every cached deploy (the manual refresh).
+func (c *Cache) Reset() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.items = nil
+	c.mu.Unlock()
+}
+
+// Len is how many commits the cache holds.
+func (c *Cache) Len() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.items)
 }
 
 // TokenHint names the permission a 403 points at.

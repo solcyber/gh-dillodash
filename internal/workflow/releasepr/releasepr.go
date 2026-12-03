@@ -314,7 +314,10 @@ type Workflow struct {
 	enrolled []model.Repo
 }
 
-var _ workflow.Workflow = (*Workflow)(nil)
+var (
+	_ workflow.Workflow = (*Workflow)(nil)
+	_ workflow.Flusher  = (*Workflow)(nil)
+)
 
 func init() {
 	workflow.Register(Name, func(ctx *workflow.Context) (workflow.Workflow, error) {
@@ -370,8 +373,13 @@ func New(ctx *workflow.Context) *Workflow {
 	w.deploy.NoRunnerAfter = time.Duration(cfg.NoRunnerAfterSecs) * time.Second
 	w.deploy.IsBot = ctx.Config.Bots.IsBot
 	w.deploy.AutoGrace = deploys.GraceOf(cfg.DeployAutoGraceSecs)
+	w.deploy.SettledFor = deploys.SettledFor(time.Duration(ctx.Config.Display.RefreshSecs) * time.Second)
 	return w
 }
+
+// Flush forgets the settled deploys (workflow.Flusher): r reads them
+// again (a re-run reopens one).
+func (w *Workflow) Flush() { w.deploy.Reset() }
 
 // ReleaseNowRE is the grammar of a release-now comment: the command, a
 // space, and a double-quoted reason of at least minLen characters with
@@ -617,6 +625,14 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		}()
 	}
 	dg.Wait()
+	// the cache keeps the merged releases in view, no more
+	inView := map[string]bool{}
+	for _, pr := range st.Releases {
+		if pr.State == "MERGED" && MergeSHA(pr) != "" {
+			inView[deploys.Key(pr.Repo, MergeSHA(pr))] = true
+		}
+	}
+	w.deploy.Prune(inView)
 	for i, pr := range st.Releases {
 		if pr.State != "MERGED" || MergeSHA(pr) == "" {
 			continue

@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/deploys"
 	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -169,7 +171,10 @@ func (m *Model) refresh(again bool) {
 			defer workflow.Recover(&err)
 			results, err = gh.ListOpen(ctx, repos)
 		}()
-		if len(requested) > 0 {
+		// the requested repos' own search only when the org search
+		// doesn't cover them all (or came back cut short: below)
+		orgsCover := ownersCovered(requested, orgs)
+		if len(requested) > 0 && !orgsCover {
 			lists.Add(1)
 			go func() {
 				defer lists.Done()
@@ -196,6 +201,14 @@ func (m *Model) refresh(again bool) {
 			}()
 		}
 		lists.Wait()
+		if len(requested) > 0 && orgsCover && (og.Capped || (ogErr != nil && !ghapi.IsRateLimit(ogErr))) {
+			// the org search left PRs out (it hit its page) or failed:
+			// the requested repos are read on their own after all
+			func() {
+				defer workflow.Recover(&rqErr)
+				rq, rqErr = gh.ListRequested(ctx, requested)
+			}()
+		}
 		if err != nil {
 			out.err = err.Error()
 			if e, ok := ghapi.AsError(err); ok && e.IsRateLimit() {
@@ -471,6 +484,54 @@ func ciLand(ci *ghapi.CIFallback, parts []ciPart, out *refreshResult) (string, e
 	return warn, nil
 }
 
+// ownersCovered reports whether every requested repo's owner is one of
+// the requested orgs: the org search then finds their PRs too, and the
+// requested repos need no search of their own.
+func ownersCovered(requested []model.Repo, orgs []string) bool {
+	if len(orgs) == 0 {
+		return false
+	}
+	for _, r := range requested {
+		if !slices.ContainsFunc(orgs, func(o string) bool { return strings.EqualFold(o, r.Owner) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// pruneInView keeps the session's per-PR memory to what is in view (the
+// list, the workflows' PRs, the open detail): the approvals given here
+// and the deploys D read.
+func (m *Model) pruneInView(states map[string]workflow.State) {
+	ids := map[model.Ident]bool{}
+	deps := map[string]bool{}
+	note := func(p *model.PR) {
+		if p == nil {
+			return
+		}
+		ids[p.Ident()] = true
+		if sha := mergeSHA(p); sha != "" {
+			deps[deploys.Key(m.repoOf(p), sha)] = true
+		}
+	}
+	for _, p := range m.allPRs {
+		note(p)
+	}
+	for _, p := range m.wf.CIPRs(states) {
+		note(p)
+	}
+	if p, ok := m.detail.(*model.PR); ok {
+		note(p)
+	}
+	note(m.detailListed)
+	for id := range m.approvedByMe {
+		if !ids[id] {
+			delete(m.approvedByMe, id)
+		}
+	}
+	m.deployCache.Prune(deps)
+}
+
 // fetchPRDetail is the detail query plus the workflows' enrichment; the
 // PR carries its repo. A free function so the worker needs no model.
 func fetchPRDetail(ctx context.Context, gh ghapi.Client, wf *workflow.Set, repo model.Repo, number int, listed *model.PR) (*model.PR, error) {
@@ -521,6 +582,7 @@ func (m *Model) applyRefresh(out *refreshResult) {
 		m.listOnly, m.listOnlyErr = false, ""
 		m.allPRs = out.allPRs
 		m.issues = out.issues
+		m.pruneInView(out.wfStates)
 		m.prunePending(out.started) // refilter lays the rest over the rows
 		if !out.keepCI {
 			m.ciClusters = out.ci

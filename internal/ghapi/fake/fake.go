@@ -61,8 +61,10 @@ type Client struct {
 	Rate *model.RateLimit
 
 	// Requested are ListRequested's PRs (the ones in the asked repos are
-	// served; Repo must be set).
-	Requested []*model.PR
+	// served; Repo must be set). OrgsCapped makes ListRequestedOrgs say
+	// its search hit its page (Capped), as a busy organization's does.
+	Requested  []*model.PR
+	OrgsCapped bool
 	// OpenInto are ListOpenInto's PRs (the ones in the asked repos whose
 	// base is the asked branch and that are not drafts are served).
 	OpenInto []*model.PR
@@ -346,7 +348,7 @@ func (f *Client) ListRequestedOrgs(ctx context.Context, orgs []string, skip []mo
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out ghapi.ListResult
+	out := ghapi.ListResult{Capped: f.OrgsCapped}
 next:
 	for _, p := range f.Requested {
 		for _, r := range skip {

@@ -199,6 +199,7 @@ func (c *GitHub) runSearches(ctx context.Context, searches []string, what string
 			out.PRs = append(out.PRs, &p)
 		}
 		if s.IssueCount > len(s.Nodes) {
+			out.Capped = true
 			out.Notes = append(out.Notes, fmt.Sprintf("%s: showing %d of %d PRs for %q", what, len(s.Nodes), s.IssueCount, strings.Fields(searches[i])[3]))
 		}
 	}

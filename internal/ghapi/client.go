@@ -39,6 +39,9 @@ type ListResult struct {
 	// Notes are warnings for the warn line: issues hidden by the token's
 	// permissions, or more open than one page shows.
 	Notes []string
+	// Capped: a search matched more PRs than its page holds (some were
+	// not read).
+	Capped bool
 	// Err is set when the repo itself was not visible (a typo, or a
 	// fine-grained PAT still pending org approval).
 	Err error
@@ -319,8 +322,11 @@ type GitHub struct {
 	lastRate    atomic.Pointer[model.RateLimit]
 	// slots caps the requests in flight (maxInFlight); nil: no cap
 	slots chan struct{}
-	// etags remembers REST GETs for conditional requests
-	etags etagCache
+	// etags remembers REST GETs for conditional requests; discovery
+	// keeps its own (a discovery's reads of every repo in an
+	// organization must not push the refresh's out)
+	etags     etagCache
+	discEtags etagCache
 	// usage counts requests by source (nil: not counted)
 	usage *Usage
 }
