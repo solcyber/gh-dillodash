@@ -309,6 +309,9 @@ type MaintenanceWindowConfig struct {
 	AppliedLabel   string // the conductor's label on a verified release
 	FailedLabel    string // and on a failed one
 	PendingLabel   string // and on one merged whose deploy waits on an environment approval
+	// RevertedLabel is the label on a release that failed verification
+	// and was reverted at the runtime.
+	RevertedLabel  string
 	ManifestLabel  string
 	ManifestTitle  string // contains {night}
 	ConductorBot   string
@@ -609,6 +612,7 @@ func DefaultMaintenanceWindow() *MaintenanceWindowConfig {
 		AppliedLabel:   "window:applied",
 		FailedLabel:    "window:failed",
 		PendingLabel:   "window:pending",
+		RevertedLabel:  "window:reverted",
 		ManifestLabel:  "window-manifest",
 		ManifestTitle:  "Window {night}",
 		ConductorBot:   "github-actions",

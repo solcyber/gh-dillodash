@@ -221,7 +221,7 @@ poll_secs = 0
 	wantMW := &MaintenanceWindowConfig{
 		ManifestRepo: repo("acme/ops"), Timezone: "Europe/London", TZLabel: "UK",
 		Cutoff: clock.HM{H: 20}, ReleaseFrom: clock.HM{H: 21, M: 59}, Start: clock.HM{H: 22}, End: clock.HM{H: 22, M: 30},
-		QueuedLabel: "q", ScheduledLabel: "s", RolledLabel: "r", AppliedLabel: "a", FailedLabel: "f", PendingLabel: "p", ManifestLabel: "m", ManifestTitle: "Night {night}",
+		QueuedLabel: "q", ScheduledLabel: "s", RolledLabel: "r", AppliedLabel: "a", FailedLabel: "f", PendingLabel: "p", RevertedLabel: "window:reverted", ManifestLabel: "m", ManifestTitle: "Night {night}",
 		ConductorBot: "infra-bot", Team: "acme/sre", AttendCommand: "/here", ReleaseCommand: "/go", CancelCommand: "/stop",
 		MissedFreezeMarker: "NO FREEZE", MissedFreezeGraceMins: 10, AttendedDays: []time.Weekday{time.Tuesday, time.Thursday}, MissedFreezeHint: "run it by hand", LateSkip: &clock.HM{H: 22, M: 10}, Closer: &clock.HM{H: 22, M: 45},
 	}
