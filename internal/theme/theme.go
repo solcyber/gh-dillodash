@@ -473,6 +473,9 @@ func Setup(profile colorprofile.Profile, mono bool) Tier {
 	current = t
 	cache = map[cacheKey]lipgloss.Style{}
 	mu.Unlock()
+	runMu.Lock()
+	runCache = map[runKey]runWrap{}
+	runMu.Unlock()
 	return t
 }
 
@@ -666,6 +669,75 @@ func Style(name string, sel, band bool) lipgloss.Style {
 	cache[key] = st
 	mu.Unlock()
 	return st
+}
+
+// runKey caches the escape codes around a run of text in one style.
+type runKey struct {
+	name      string
+	extra     text.Attr
+	sel, band bool
+	tier      Tier
+}
+
+var (
+	runMu    sync.RWMutex
+	runCache = map[runKey]runWrap{}
+)
+
+// RenderRun is Render of one segment, by the escape codes the style puts
+// around any text, worked out once per style instead of per frame: a
+// frame renders thousands of runs, and lipgloss rendering each one again
+// was a quarter of a frame's cost. s is plain text (a run of canvas
+// cells: no newlines, no escapes; a tab takes the slow path); the result
+// is byte for byte what Render gives (theme_run_test.go).
+func RenderRun(s, name string, extra text.Attr, sel, band bool) string {
+	if s == "" {
+		return ""
+	}
+	mu.RLock()
+	tier := current
+	mu.RUnlock()
+	key := runKey{name, extra, sel, band, tier}
+	runMu.RLock()
+	w, ok := runCache[key]
+	runMu.RUnlock()
+	if !ok {
+		w = wrapOf(name, extra, sel, band)
+		runMu.Lock()
+		if len(runCache) > 4096 {
+			runCache = map[runKey]runWrap{}
+		}
+		runCache[key] = w
+		runMu.Unlock()
+	}
+	if w.slow || strings.ContainsRune(s, '\t') {
+		// lipgloss expands a tab; the wrapper would pass it through
+		return Render([]text.Seg{{Text: s, Style: name, Extra: extra}}, sel, band)
+	}
+	return w.pre + s + w.post
+}
+
+// runWrap is the escape codes a style puts around any text, or slow for
+// a style that renders text piece by piece (an underline leaves spaces
+// bare, one rune at a time).
+type runWrap struct {
+	pre, post string
+	slow      bool
+}
+
+func wrapOf(name string, extra text.Attr, sel, band bool) runWrap {
+	const mark = "\uE000" // a private-use rune no run carries
+	out := Render([]text.Seg{{Text: mark, Style: name, Extra: extra}}, sel, band)
+	pre, post, found := strings.Cut(out, mark)
+	if !found {
+		return runWrap{slow: true}
+	}
+	// the wrapper must hold for spaces and runs, not just one rune
+	const probe = "a  b"
+	if Render([]text.Seg{{Text: probe, Style: name, Extra: extra}}, sel, band) != pre+probe+post {
+		return runWrap{slow: true}
+	}
+	return runWrap{pre: pre, post: post}
 }
 
 // Render draws the segments in their styles, with each segment's extra

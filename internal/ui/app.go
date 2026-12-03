@@ -101,13 +101,25 @@ func (m *Model) retick() tea.Cmd {
 // (a modal's too), else idleWakeMS: the next instant something on the
 // screen changes, which may be a minute away. A static dashboard costs
 // nothing in between. The header clock's hundredths (motion on) hold
-// every view, a modal and the fortress included, at FrameMS.
+// every view, a modal and the fortress included, at FrameMS while
+// somebody watches (liveClock); unwatched, the clock shows whole seconds
+// and the idle loop wakes once a second for it.
 func (m *Model) tickMS() int {
 	ms := m.baseTickMS()
-	if m.clockLoc != nil && fx.Motion == "full" {
+	if m.liveClock() {
 		ms = min(ms, fx.FrameMS)
 	}
 	return ms
+}
+
+// liveClock: the header clock shows hundredths, which redraw the screen
+// thirty times a second. Only while the dashboard is watched: the
+// terminal has focus (or never says) and a key came within
+// idle_after_secs. Away or idle, it shows whole seconds, and an idle
+// dashboard costs next to nothing. Focus or a key brings the hundredths
+// back on the next frame (lock held).
+func (m *Model) liveClock() bool {
+	return m.clockLoc != nil && fx.Motion == "full" && m.attention() == attended
 }
 
 func (m *Model) baseTickMS() int {
@@ -305,7 +317,7 @@ func (m *Model) View() tea.View {
 }
 
 func render(s, style string, extra text.Attr, sel, band bool) string {
-	return theme.Render([]text.Seg{{Text: s, Style: style, Extra: extra}}, sel, band)
+	return theme.RenderRun(s, style, extra, sel, band)
 }
 
 // toKey normalizes a Bubble Tea key press.

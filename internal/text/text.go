@@ -193,18 +193,39 @@ func Clip(s string, cols int) string {
 		}
 		return s[:cols]
 	}
-	used := 0
-	g := uniseg.NewGraphemes(s)
-	end := 0
-	for g.Next() {
-		w := ansi.StringWidth(g.Str())
+	used, end := 0, 0
+	for rest := s; rest != ""; {
+		var c string
+		c, rest = NextCluster(rest)
+		w := clusterWidth(c)
 		if used+w > cols {
 			return s[:end]
 		}
 		used += w
-		_, end = g.Positions()
+		end += len(c)
 	}
 	return s
+}
+
+// NextCluster splits s's first grapheme cluster off: one byte for plain
+// ASCII not followed by a combining mark (most text on screen), else the
+// cluster uniseg finds. Only the grapheme boundary is computed: the word,
+// sentence and line states a full uniseg step adds were most of a
+// frame's cost.
+func NextCluster(s string) (cluster, rest string) {
+	if s[0] < 0x80 && (len(s) == 1 || s[1] < 0x80) && s[0] != '\r' {
+		return s[:1], s[1:]
+	}
+	c, rest, _, _ := uniseg.FirstGraphemeClusterInString(s, -1)
+	return c, rest
+}
+
+// clusterWidth is one grapheme cluster's cells.
+func clusterWidth(c string) int {
+	if len(c) == 1 && c[0] >= 0x20 && c[0] <= 0x7e {
+		return 1
+	}
+	return ansi.StringWidth(c)
 }
 
 // Ellip clips s to cols cells, ending in the ellipsis glyph when cut.
@@ -259,11 +280,12 @@ func clipLeft(s string, cols int) string {
 	}
 	var starts []int
 	var widths []int
-	g := uniseg.NewGraphemes(s)
-	for g.Next() {
-		a, _ := g.Positions()
-		starts = append(starts, a)
-		widths = append(widths, ansi.StringWidth(g.Str()))
+	for at, rest := 0, s; rest != ""; {
+		var c string
+		c, rest = NextCluster(rest)
+		starts = append(starts, at)
+		widths = append(widths, clusterWidth(c))
+		at += len(c)
 	}
 	used := 0
 	for i := len(starts) - 1; i >= 0; i-- {
