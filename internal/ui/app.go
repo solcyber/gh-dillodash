@@ -569,9 +569,18 @@ func doOpen(m *Model, _ widgets.Key, _ int, app *lockedApp) tea.Cmd {
 			return nil
 		}
 		if rk.Browse != "" {
-			// nothing to open here (an Actions run): Enter opens it on
-			// GitHub, as o does
-			m.openInBrowser()
+			// nothing to open here (a run, a deployment, the stage
+			// branch): Enter opens it on GitHub, as o does; with no
+			// browser it says the whole URL instead of copying it, which
+			// Enter never asked for (y copies)
+			url := m.currentURL()
+			switch {
+			case url == "":
+			case m.openURL(url):
+				m.ok("opened " + url)
+			default:
+				m.notice(fmt.Sprintf("%s — no browser on this host to open the %s; y copies the URL, e shows it whole", url, rk.Browse))
+			}
 			return nil
 		}
 	}

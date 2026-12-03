@@ -428,6 +428,8 @@ func TestRowURLOpenAndFilter(t *testing.T) {
 	if u := rk.URL(app, rows[2]); u != "https://github.com/acme/infra/actions/runs/4242" {
 		t.Errorf("built URL = %q", u)
 	}
+	// Enter is the core's on a Browse row: it opens the run on GitHub
+	// (ui.TestEnterOpensTheRun holds the behavior)
 	if rk.Open != nil || rk.Browse != "run" {
 		t.Errorf("Enter on a run must open it on GitHub (the core's Browse), not refuse with a notice")
 	}
