@@ -60,7 +60,7 @@ fragment ListPR on PullRequest {
             totalCount
             nodes {
               __typename
-              ... on CheckRun { name status conclusion }
+              ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
               ... on StatusContext { context state description }
             }
           }
@@ -234,7 +234,7 @@ fragment RelPR on PullRequest {
     associatedPullRequests(first: 5) { nodes { number baseRefName mergedAt mergeCommit { oid } } }
     statusCheckRollup {
     state contexts(first: 50) { totalCount nodes { __typename
-      ... on CheckRun { name status conclusion }
+      ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
       ... on StatusContext { context state description } } } } } } }
 }`
 
