@@ -31,6 +31,7 @@ type refreshResult struct {
 	detail      any
 	detailErr   string
 	keepCI      bool // CI met the rate limit: the last clusters stay
+	orgShort    bool // the org search fell short: the next refresh reads the requested repos beside it
 	err         string
 	retryAt     time.Time
 }
@@ -120,6 +121,7 @@ func (m *Model) refresh(again bool) {
 	}
 	ci, ahead, me := m.ci, m.ahead, m.me
 	orgs := m.cfg.Reviews.RequestedOrgs
+	orgShortLast := m.orgShort
 	firstLoad := !m.loaded
 	// one Shared per refresh: two readers of the same URL (two workflows
 	// reading one compare) cost one request
@@ -172,9 +174,12 @@ func (m *Model) refresh(again bool) {
 			results, err = gh.ListOpen(ctx, repos)
 		}()
 		// the requested repos' own search only when the org search
-		// doesn't cover them all (or came back cut short: below)
+		// doesn't cover them all, or when it fell short last refresh (it
+		// likely does again: read beside it, not after); else only if it
+		// falls short now (below)
 		orgsCover := ownersCovered(requested, orgs)
-		if len(requested) > 0 && !orgsCover {
+		rqRead := len(requested) > 0 && (!orgsCover || orgShortLast)
+		if rqRead {
 			lists.Add(1)
 			go func() {
 				defer lists.Done()
@@ -201,9 +206,12 @@ func (m *Model) refresh(again bool) {
 			}()
 		}
 		lists.Wait()
-		if len(requested) > 0 && orgsCover && (og.Capped || (ogErr != nil && !ghapi.IsRateLimit(ogErr))) {
-			// the org search left PRs out (it hit its page) or failed:
-			// the requested repos are read on their own after all
+		ogShort := og.Capped || og.Partial || (ogErr != nil && !ghapi.IsRateLimit(ogErr))
+		out.orgShort = ogShort
+		if len(requested) > 0 && orgsCover && ogShort && !rqRead {
+			// the org search left PRs out (it hit its page, or one of its
+			// searches failed) or failed whole: the requested repos are
+			// read on their own after all
 			func() {
 				defer workflow.Recover(&rqErr)
 				rq, rqErr = gh.ListRequested(ctx, requested)
@@ -502,7 +510,11 @@ func ownersCovered(requested []model.Repo, orgs []string) bool {
 // pruneInView keeps the session's per-PR memory to what is in view (the
 // list, the workflows' PRs, the open detail): the approvals given here
 // and the deploys D read.
-func (m *Model) pruneInView(states map[string]workflow.State) {
+func (m *Model) pruneInView() {
+	states := make(map[string]workflow.State, len(m.wfState))
+	for k, v := range m.wfState {
+		states[k] = v
+	}
 	ids := map[model.Ident]bool{}
 	deps := map[string]bool{}
 	note := func(p *model.PR) {
@@ -582,13 +594,16 @@ func (m *Model) applyRefresh(out *refreshResult) {
 		m.listOnly, m.listOnlyErr = false, ""
 		m.allPRs = out.allPRs
 		m.issues = out.issues
-		m.pruneInView(out.wfStates)
 		m.prunePending(out.started) // refilter lays the rest over the rows
 		if !out.keepCI {
 			m.ciClusters = out.ci
 		}
 		seq := m.msgSeq
 		m.wf.ApplyAll(m, out.wfStates)
+		m.orgShort = out.orgShort
+		// after ApplyAll: a workflow that gave no state this time keeps
+		// its last one, and its PRs stay in view
+		m.pruneInView()
 		// a workflow that spoke while applying (a release landed, or
 		// FAILED) keeps its message over this pass's own
 		spoke := m.msgSeq != seq

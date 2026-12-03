@@ -173,6 +173,7 @@ func (c *GitHub) runSearches(ctx context.Context, searches []string, what string
 					break
 				}
 			}
+			out.Partial = true
 			out.Notes = append(out.Notes, what+": a search failed ("+msg+")")
 			continue
 		}

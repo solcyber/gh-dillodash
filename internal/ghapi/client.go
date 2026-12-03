@@ -40,8 +40,10 @@ type ListResult struct {
 	// permissions, or more open than one page shows.
 	Notes []string
 	// Capped: a search matched more PRs than its page holds (some were
-	// not read).
-	Capped bool
+	// not read). Partial: one of a request's searches failed while the
+	// others answered (its PRs were not read).
+	Capped  bool
+	Partial bool
 	// Err is set when the repo itself was not visible (a typo, or a
 	// fine-grained PAT still pending org approval).
 	Err error

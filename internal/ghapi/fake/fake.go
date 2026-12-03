@@ -62,9 +62,12 @@ type Client struct {
 
 	// Requested are ListRequested's PRs (the ones in the asked repos are
 	// served; Repo must be set). OrgsCapped makes ListRequestedOrgs say
-	// its search hit its page (Capped), as a busy organization's does.
-	Requested  []*model.PR
-	OrgsCapped bool
+	// its search hit its page (Capped), as a busy organization's does;
+	// OrgsPartial, that one of its searches failed (Partial), serving
+	// none of the PRs.
+	Requested   []*model.PR
+	OrgsCapped  bool
+	OrgsPartial bool
 	// OpenInto are ListOpenInto's PRs (the ones in the asked repos whose
 	// base is the asked branch and that are not drafts are served).
 	OpenInto []*model.PR
@@ -352,7 +355,11 @@ func (f *Client) ListRequestedOrgs(ctx context.Context, orgs []string, skip []mo
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := ghapi.ListResult{Capped: f.OrgsCapped}
+	out := ghapi.ListResult{Capped: f.OrgsCapped, Partial: f.OrgsPartial}
+	if f.OrgsPartial {
+		out.Notes = []string{"requested orgs: a search failed (timeout)"}
+		return out, nil
+	}
 next:
 	for _, p := range f.Requested {
 		for _, r := range skip {
