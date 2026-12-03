@@ -166,19 +166,21 @@ Each refresh costs:
   into staging and into production since then, and open PRs into
   staging. Each search names every repo (`repo:` once per repo; repos
   whose names would make it longer than GitHub allows split into more
-  searches) and reads 100 a page until it has every match, up to 200 a
-  repo. A search that matches more than that (or more than GitHub's
-  1000) is read again repo by repo, and a repo with more than 200 is a
-  warning. A first-tier change that no staging PR carried but a
+  searches) and reads 100 a page until it has every match, up to
+  GitHub's 1000. When a search matches more than that, one more request
+  counts each repo's matches, and only the repos that came back short
+  are read again on their own (a few at a time, up to 200 each); a repo
+  with more than 200 is a warning. A first-tier change that no staging PR carried but a
   production PR names (`#N`: a hotfix cherry-picked straight to
   production) counts as released and is not listed.
 - **Only what merged since the last search.** The merged PRs are kept
   between refreshes: after the first load, a refresh searches only what
   merged since its last search (an hour back, for GitHub's search index
   to catch up), adds it to what it keeps, and drops what fell out of
-  `lookback_days`. The merged PRs are read whole again every hour, after
-  a search fails, and on `r`. The open PRs into staging are read whole
-  every refresh.
+  `lookback_days`. A repo's merged PRs are read whole again every hour,
+  after its whole read failed, and on `r`; a repo that keeps failing is
+  named on the warn line each refresh, and the other repos keep their
+  short reads. The open PRs into staging are read whole every refresh.
 
 Then, for each repo:
 

@@ -115,9 +115,10 @@ type Workflow struct {
 	commits map[string][]ghapi.CompareCommit
 	// merged: each repo's PRs merged into a tier, kept between refreshes
 	// so a refresh searches only what merged since the last one
-	// (searchSets); fullAt is the last whole read, zero after a Flush
+	// (searchSets); fullAt is each repo's last whole read, none after a
+	// Flush
 	merged map[string]*keptMerged
-	fullAt time.Time
+	fullAt map[model.Repo]time.Time
 }
 
 var (
@@ -140,7 +141,7 @@ func init() {
 // New builds the workflow from its config.
 func New(cfg *config.PromoteConfig) *Workflow {
 	return &Workflow{cfg: cfg, last: map[model.Repo]RepoState{}, ancestry: map[string]bool{}, runs: map[string]runsCached{}, commits: map[string][]ghapi.CompareCommit{},
-		merged: map[string]*keptMerged{}, noRunnerAfter: deploys.NoRunnerAfter}
+		merged: map[string]*keptMerged{}, fullAt: map[model.Repo]time.Time{}, noRunnerAfter: deploys.NoRunnerAfter}
 }
 
 // Name is "promote".
@@ -629,7 +630,7 @@ func (w *Workflow) pruneRuns(repo model.Repo, keep map[string]bool) {
 func (w *Workflow) Flush() {
 	w.mu.Lock()
 	w.runs = map[string]runsCached{}
-	w.fullAt = time.Time{}
+	w.fullAt = map[model.Repo]time.Time{}
 	w.mu.Unlock()
 }
 

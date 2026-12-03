@@ -137,10 +137,14 @@ type Client struct {
 	Promote   map[model.Repo]ghapi.PromoteSet
 	Ancestors map[string]bool
 	// PromoteAsked are the queries PromoteSearch was asked, in order;
-	// PromoteCap, when set, is the most PRs a search of several repos
-	// answers before it names them Short.
+	// PromoteCap, when set, is the most PRs of one repo a search of
+	// several repos answers before it names that repo Short.
 	PromoteAsked []ghapi.PromoteQuery
 	PromoteCap   int
+	// PromoteFail fails a one-repo PromoteSearch of a repo, and
+	// PromoteNotes is the note one carries.
+	PromoteFail  map[model.Repo]error
+	PromoteNotes map[model.Repo]string
 	// Commits are PRCommits' answers (absent: none).
 	Commits  map[model.Ident][]ghapi.CompareCommit
 	Changes  map[string]model.CommitChange
@@ -1132,9 +1136,10 @@ func (f *Client) DirFiles(ctx context.Context, repo model.Repo, path string) ([]
 // each repo asked, a merged PR only when it merged at or after q.Since
 // (on its day, unless Exact). One read per call (op "promote_prs");
 // PromoteAsked records the queries. With PromoteCap set, a search of
-// several repos that matches more than that many PRs serves only the
-// first PromoteCap and names its repos Short, as a search past GitHub's
-// cap does.
+// several repos serves at most PromoteCap PRs of a repo and names the
+// repos it cut short in Short, as a search past GitHub's cap does.
+// PromoteFail fails a one-repo search of a repo; PromoteNotes is the
+// note a one-repo search of a repo carries.
 func (f *Client) PromoteSearch(ctx context.Context, q ghapi.PromoteQuery) (ghapi.PromoteFound, error) {
 	if err := f.fail("promote_prs"); err != nil {
 		return ghapi.PromoteFound{}, err
@@ -1142,12 +1147,16 @@ func (f *Client) PromoteSearch(ctx context.Context, q ghapi.PromoteQuery) (ghapi
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.PromoteAsked = append(f.PromoteAsked, q)
+	if len(q.Repos) == 1 {
+		if err := f.PromoteFail[q.Repos[0]]; err != nil {
+			return ghapi.PromoteFound{}, err
+		}
+	}
 	since := q.Since
 	if !q.Exact {
 		since = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, time.UTC)
 	}
-	out := ghapi.PromoteFound{PRs: map[model.Repo][]*model.PR{}}
-	n := 0
+	out := ghapi.PromoteFound{PRs: map[model.Repo][]*model.PR{}, Notes: map[model.Repo][]string{}}
 	for _, r := range q.Repos {
 		set := f.Promote[r]
 		var prs []*model.PR
@@ -1161,6 +1170,7 @@ func (f *Client) PromoteSearch(ctx context.Context, q ghapi.PromoteQuery) (ghapi
 		default:
 			prs = set.StageOpen
 		}
+		n := 0
 		for _, p := range prs {
 			if !q.Open && p.MergedAt != nil && p.MergedAt.Before(since) {
 				continue
@@ -1171,9 +1181,12 @@ func (f *Client) PromoteSearch(ctx context.Context, q ghapi.PromoteQuery) (ghapi
 			}
 			out.PRs[r] = append(out.PRs[r], p)
 		}
-	}
-	if f.PromoteCap > 0 && len(q.Repos) > 1 && n > f.PromoteCap {
-		out.Short = append(out.Short, q.Repos...)
+		if f.PromoteCap > 0 && len(q.Repos) > 1 && n > f.PromoteCap {
+			out.Short = append(out.Short, r)
+		}
+		if note := f.PromoteNotes[r]; note != "" && len(q.Repos) == 1 {
+			out.Notes[r] = append(out.Notes[r], note)
+		}
 	}
 	return out, nil
 }

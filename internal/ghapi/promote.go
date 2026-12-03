@@ -84,13 +84,13 @@ type PromoteQuery struct {
 }
 
 // PromoteFound is a search's PRs by repo. Short are the repos a search
-// of several repos may have cut short (it matched more PRs than it
-// reads): read them one at a time. Notes say what a one-repo search
-// left out past its promoteMax.
+// of several repos cut short (a repo matched more PRs than came back
+// for it): read them one at a time. Notes, by repo, say what a one-repo
+// search left out past its promoteMax.
 type PromoteFound struct {
 	PRs   map[model.Repo][]*model.PR
 	Short []model.Repo
-	Notes []string
+	Notes map[model.Repo][]string
 }
 
 // PromoteText is the search text for q over repos (tests and the fake
@@ -135,18 +135,20 @@ func promoteGroups(repos []model.Repo) [][]model.Repo {
 
 // PromoteSearch runs q: one search for all its repos (more when their
 // qualifiers would not fit one), side by side, each paging on by cursor
-// until it has read every match, up to promoteMax a repo or GitHub's
-// 1000. A search of several repos that matched more than that names its
-// repos in Short; a one-repo search notes what it left out. A search
-// that fails fails the call (the view would otherwise say a change is
-// where it isn't).
+// until it has read every match: up to promoteMax for one repo, up to
+// GitHub's 1000 for several. A search of several repos that matched more
+// than came back counts each repo's matches (one request) and names in
+// Short only the repos that came back short; a one-repo search notes
+// what it left out. A search that fails fails the call (the view would
+// otherwise say a change is where it isn't).
 func (c *GitHub) PromoteSearch(ctx context.Context, q PromoteQuery) (PromoteFound, error) {
-	out := PromoteFound{PRs: map[model.Repo][]*model.PR{}}
+	out := PromoteFound{PRs: map[model.Repo][]*model.PR{}, Notes: map[model.Repo][]string{}}
 	groups := promoteGroups(q.Repos)
 	type result struct {
 		prs   []*model.PR
 		count int
 		read  int
+		short []model.Repo
 		err   error
 	}
 	results := make([]result, len(groups))
@@ -160,9 +162,15 @@ func (c *GitHub) PromoteSearch(ctx context.Context, q PromoteQuery) (PromoteFoun
 					results[i] = result{err: fmt.Errorf("panic: %v", p)}
 				}
 			}()
-			limit := min(promoteMax*len(g), promoteSearchCap)
-			prs, count, read, err := c.promoteSearch(ctx, g, PromoteText(q, g), limit)
-			results[i] = result{prs, count, read, err}
+			limit := promoteSearchCap
+			if len(g) == 1 {
+				limit = promoteMax
+			}
+			r := &results[i]
+			r.prs, r.count, r.read, r.err = c.promoteSearch(ctx, g, PromoteText(q, g), limit)
+			if r.err == nil && len(g) > 1 && r.count > r.read {
+				r.short, r.err = c.promoteShort(ctx, q, g, r.prs)
+			}
 		}()
 	}
 	wg.Wait()
@@ -174,16 +182,51 @@ func (c *GitHub) PromoteSearch(ctx context.Context, q PromoteQuery) (PromoteFoun
 		for _, p := range r.prs {
 			out.PRs[p.Repo] = append(out.PRs[p.Repo], p)
 		}
-		if r.count <= r.read {
-			continue
+		out.Short = append(out.Short, r.short...)
+		if len(g) == 1 && r.count > r.read {
+			out.Notes[g[0]] = append(out.Notes[g[0]], fmt.Sprintf("promote: %s: showing %d of %d PRs for %q", g[0].Name, r.read, r.count, PromoteText(q, g)))
 		}
-		if len(g) > 1 {
-			out.Short = append(out.Short, g...)
-			continue
-		}
-		out.Notes = append(out.Notes, fmt.Sprintf("promote: %s: showing %d of %d PRs for %q", g[0].Name, r.read, r.count, PromoteText(q, g)))
 	}
 	return out, nil
+}
+
+// promoteShort is the repos of a cut-short search that came back with
+// fewer PRs than they match: each repo's count, in one request of
+// aliased searches that read no PRs.
+func (c *GitHub) promoteShort(ctx context.Context, q PromoteQuery, repos []model.Repo, read []*model.PR) ([]model.Repo, error) {
+	var decl, aliases strings.Builder
+	vars := map[string]any{}
+	for i, r := range repos {
+		if i > 0 {
+			decl.WriteString(", ")
+		}
+		fmt.Fprintf(&decl, "$q%d: String!", i)
+		fmt.Fprintf(&aliases, "\n  c%d: search(query: $q%d, type: ISSUE, first: 1) { issueCount }", i, i)
+		vars[fmt.Sprintf("q%d", i)] = PromoteText(q, []model.Repo{r})
+	}
+	data, _, err := c.graphql(ctx, "query("+decl.String()+") {\n  "+rateLimitField+aliases.String()+"\n}\n", vars)
+	if err != nil {
+		return nil, err
+	}
+	got := map[model.Repo]int{}
+	for _, p := range read {
+		got[p.Repo]++
+	}
+	var short []model.Repo
+	for i, r := range repos {
+		var n struct {
+			IssueCount int `json:"issueCount"`
+		}
+		alias := fmt.Sprintf("c%d", i)
+		if ok, err := data.get(alias, &n); err != nil || !ok {
+			short = append(short, r) // not counted: read it on its own
+			continue
+		}
+		if n.IssueCount > got[r] {
+			short = append(short, r)
+		}
+	}
+	return short, nil
 }
 
 // promoteSearch reads one search's PRs, page after page up to limit:

@@ -145,23 +145,28 @@ func TestRefreshReadsWholeAfterFlushAndHourly(t *testing.T) {
 	}
 }
 
-// TestRefreshReadsCutShortReposOneByOne: a search of several repos that
-// matched more than it answers is read again repo by repo, and every
+// TestRefreshReadsCutShortReposOneByOne: a repo a search of several
+// repos cut short is read again on its own (only that one), and every
 // repo's PRs land.
 func TestRefreshReadsCutShortReposOneByOne(t *testing.T) {
 	w, app, _ := twoRepoWF(t)
+	set := app.Fake.Promote[api]
+	more := merged(502, "dev", "feat/c", "c", "d502", 4)
+	more.Repo = api
+	set.FirstMerged = append(set.FirstMerged, more)
+	app.Fake.Promote[api] = set
 	app.Fake.PromoteCap = 1
 	refresh(t, w, app)
-	one := 0
+	var one [][]model.Repo
 	for _, q := range asked(app) {
 		if len(q.Repos) == 1 && q.Kind == "first" {
-			one++
+			one = append(one, q.Repos)
 		}
 	}
-	if one != 2 {
-		t.Errorf("%d one-repo first-tier searches, want 2", one)
+	if !reflect.DeepEqual(one, [][]model.Repo{{api}}) {
+		t.Errorf("one-repo first-tier searches %v, want api's alone", one)
 	}
-	if got := numbers(state(app).Changes()); !reflect.DeepEqual(got, []int{201, 501}) {
+	if got := numbers(state(app).Changes()); !reflect.DeepEqual(got, []int{201, 501, 502}) {
 		t.Errorf("changes %v", got)
 	}
 }

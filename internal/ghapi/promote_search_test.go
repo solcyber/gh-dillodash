@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +70,7 @@ func TestPromoteSearchOneRepo(t *testing.T) {
 	if prs[199].Number != 200 || prs[199].Repo != webRepo || prs[199].MergeCommit.Oid != "m200" {
 		t.Errorf("last PR %+v", prs[199])
 	}
-	if len(found.Notes) != 1 || !strings.Contains(found.Notes[0], "showing 200 of 260") {
+	if len(found.Notes[webRepo]) != 1 || !strings.Contains(found.Notes[webRepo][0], "showing 200 of 260") {
 		t.Errorf("notes %v", found.Notes)
 	}
 }
@@ -112,8 +113,9 @@ func TestPromoteSearchAcrossRepos(t *testing.T) {
 }
 
 // TestPromoteSearchCappedNamesItsRepos: a search of several repos that
-// matches more than GitHub answers (1000) reads what it can and names
-// its repos Short, for the caller to read one at a time.
+// matches more than GitHub answers (1000) reads all 1000, counts each
+// repo's matches in one more request, and names Short only the repo
+// that came back with fewer than it matches.
 func TestPromoteSearchCappedNamesItsRepos(t *testing.T) {
 	s := newServer(t)
 	var repos []model.Repo
@@ -121,16 +123,42 @@ func TestPromoteSearchCappedNamesItsRepos(t *testing.T) {
 		repos = append(repos, model.Repo{Owner: "acme", Name: n})
 	}
 	p := &pagedSearch{total: func(string) int { return 1500 }, repoOf: func(i int) string { return repos[i%len(repos)].String() }}
-	s.setGraphQL(p.serve)
+	var counted []string
+	s.setGraphQL(func(w http.ResponseWriter, req gqlReq) {
+		if _, ok := req.Variables["q0"]; !ok {
+			p.serve(w, req)
+			return
+		}
+		// the count: a1 matches 1340, the others what came back
+		var parts []string
+		for i := range repos {
+			q, _ := req.Variables[fmt.Sprintf("q%d", i)].(string)
+			counted = append(counted, q)
+			n := 100
+			if strings.Contains(q, "repo:acme/a1 ") {
+				n = 1340
+			}
+			parts = append(parts, fmt.Sprintf(`"c%d":{"issueCount":%d}`, i, n))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"data":{%s}}`, strings.Join(parts, ","))
+	})
 	found, err := s.client(t).PromoteSearch(context.Background(), PromoteQuery{Kind: "first", Repos: repos, Base: "dev", Since: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.calls != 10 {
-		t.Errorf("%d requests, want 10 (pages up to GitHub's 1000)", p.calls)
+	if p.calls != 10 || len(counted) != len(repos) {
+		t.Errorf("%d pages (want 10, up to GitHub's 1000), %d repos counted", p.calls, len(counted))
 	}
-	if len(found.Short) != len(repos) {
-		t.Errorf("short %v, want every repo", found.Short)
+	n := 0
+	for _, prs := range found.PRs {
+		n += len(prs)
+	}
+	if n != promoteSearchCap {
+		t.Errorf("%d PRs read, want %d", n, promoteSearchCap)
+	}
+	if !reflect.DeepEqual(found.Short, []model.Repo{repos[0]}) {
+		t.Errorf("short %v, want only acme/a1", found.Short)
 	}
 }
 
