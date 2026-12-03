@@ -162,9 +162,9 @@ func (c *Canvas) putRun(y, x int, s, style string, extra text.Attr, sel, band bo
 			x = 1
 		}
 	}
-	g := uniseg.NewGraphemes(s)
-	for g.Next() {
-		gs := g.Str()
+	for rest := s; rest != ""; {
+		var gs string
+		gs, rest = text.NextCluster(rest)
 		w := text.Width(gs)
 		if w == 0 {
 			// a combining mark on its own: attach to the previous cell
