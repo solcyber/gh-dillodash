@@ -157,6 +157,88 @@ environment:
   NO_COLOR           no colors, like --mono
 `
 
+// cmdUsage is a subcommand's own help: its lines of the usage list (a
+// word may name one of a line's alternatives: "font check" is "font
+// install|check"), with the dashboard flags for config check, which
+// takes them. A name no line matches gets the whole usage.
+func cmdUsage(name string) string {
+	want := strings.Fields(name)
+	var entries []string
+	inUsage := false
+	for _, l := range strings.Split(usageBody, "\n") {
+		switch {
+		case l == "usage:":
+			inUsage = true
+			continue
+		case inUsage && l == "":
+			inUsage = false
+		}
+		if !inUsage {
+			continue
+		}
+		if strings.HasPrefix(l, "  gh dillodash") {
+			entries = append(entries, l)
+		} else if len(entries) > 0 {
+			entries[len(entries)-1] += "\n" + l
+		}
+	}
+	var out []string
+	for _, e := range entries {
+		words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(e), "gh dillodash"))
+		ok := len(words) >= len(want)
+		for i := 0; ok && i < len(want); i++ {
+			ok = false
+			for _, alt := range strings.Split(words[i], "|") {
+				if alt == want[i] {
+					ok = true
+				}
+			}
+		}
+		if ok {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 {
+		return usage()
+	}
+	help := "dillodash " + version + " " + name + "\n\nusage:\n" + strings.Join(out, "\n") + "\n"
+	if name == "config check" {
+		if i := strings.Index(usageBody, "\nflags:\n"); i >= 0 {
+			flags := usageBody[i+1:]
+			if j := strings.Index(flags, "\n\n"); j >= 0 {
+				flags = flags[:j+1]
+			}
+			help += "\n" + flags
+		}
+	}
+	return help
+}
+
+// typedFlag puts back what the person typed in a flag package error:
+// Go names a flag "-bogus" whatever its dashes, and "--bogus" typed must
+// read "--bogus" in the message.
+func typedFlag(err error, args []string) string {
+	msg := err.Error()
+	i := strings.LastIndex(msg, " -")
+	if i < 0 {
+		return msg
+	}
+	name := msg[i+2:]
+	if j := strings.IndexAny(name, " :"); j >= 0 {
+		name = name[:j]
+	}
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		flagPart, _, _ := strings.Cut(a, "=")
+		if strings.HasPrefix(flagPart, "-") && strings.TrimLeft(flagPart, "-") == name {
+			return msg[:i+1] + flagPart + msg[i+2+len(name):]
+		}
+	}
+	return msg
+}
+
 type repoList []string
 
 func (r *repoList) String() string     { return strings.Join(*r, ",") }
@@ -186,10 +268,10 @@ func subFlagsArgs(name string, args []string, max int, define func(*flag.FlagSet
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage())
+			fmt.Print(cmdUsage(name))
 			return nil, errHelp
 		}
-		return nil, exitError{2, fmt.Errorf("%s: %s (see gh dillodash help)", name, err)}
+		return nil, exitError{2, fmt.Errorf("%s: %s (see gh dillodash help)", name, typedFlag(err, args))}
 	}
 	words = append(words, fs.Args()...)
 	if len(words) > max {
@@ -282,6 +364,9 @@ func dispatch(args []string) error {
 			}); err != nil {
 				return err
 			}
+			if err := config.CheckChoice("--icons", icons, config.IconChoices); err != nil {
+				return exitError{2, err}
+			}
 			glyphs.Use(glyphs.Set(icons))
 			theme.Setup(colorprofile.Detect(os.Stdout, os.Environ()), false)
 			glyphs.Report(os.Stdout, theme.Palette)
@@ -314,8 +399,12 @@ type flags struct {
 
 // parseFlags reads the dashboard flags. --help prints the usage and
 // returns errHelp; anything else wrong is an exit-2 error that names
-// the flag (the flag package's own message, plus where to look).
-func parseFlags(args []string) (flags, error) {
+// the flag as typed (the flag package's own message, plus where to look).
+func parseFlags(args []string) (flags, error) { return parseFlagsFor("", args) }
+
+// parseFlagsFor is parseFlags for a command that takes the dashboard
+// flags (config check): --help prints that command's own help.
+func parseFlagsFor(cmd string, args []string) (flags, error) {
 	var f flags
 	fs := flag.NewFlagSet("dillodash", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // one message, ours, on stderr
@@ -333,10 +422,14 @@ func parseFlags(args []string) (flags, error) {
 	fs.BoolVar(&f.demoAgent, "demo-agent", false, "run on an offline team that works with an AI agent (apply on approval)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage())
+			if cmd != "" {
+				fmt.Print(cmdUsage(cmd))
+			} else {
+				fmt.Print(usage())
+			}
 			return f, errHelp
 		}
-		return f, exitError{2, fmt.Errorf("%s (see gh dillodash help)", err)}
+		return f, exitError{2, fmt.Errorf("%s (see gh dillodash help)", typedFlag(err, args))}
 	}
 	if fs.NArg() > 0 {
 		return f, exitError{2, fmt.Errorf("unknown command %q (see gh dillodash help)", fs.Arg(0))}
@@ -709,6 +802,16 @@ func refuseBot(cfg *config.Config, me, source string) error {
 // runDemo opens the dashboard on the offline fixture. The display flags
 // apply; --config and --repo have nothing to override.
 func runDemo(ctx context.Context, f flags) error {
+	// the flags are checked as the dashboard checks them: a bad value is
+	// refused, never shown back as if it took
+	for _, c := range []struct {
+		flag, v string
+		choices []string
+	}{{"--icons", f.icons, config.IconChoices}, {"--motion", f.motion, config.MotionChoices}, {"--theme", f.theme, config.ThemeChoices}} {
+		if err := config.CheckChoice(c.flag, c.v, c.choices); err != nil {
+			return exitError{2, err}
+		}
+	}
 	cfg := demo.Config()
 	var gh ghapi.Client = demo.Client()
 	me := demo.Me
@@ -755,14 +858,14 @@ func runDemo(ctx context.Context, f flags) error {
 func configCmd(args []string) error {
 	if len(args) == 0 || isHelp(args[0]) {
 		if len(args) > 0 {
-			fmt.Print(usage())
+			fmt.Print(cmdUsage("config"))
 			return errHelp
 		}
 		return exitError{2, errors.New("config: check, pull or init? (see gh dillodash help)")}
 	}
 	switch args[0] {
 	case "check":
-		f, err := parseFlags(args[1:])
+		f, err := parseFlagsFor("config check", args[1:])
 		if err != nil {
 			return err
 		}
@@ -773,7 +876,7 @@ func configCmd(args []string) error {
 		autoUpdateEnv(cfg, os.Getenv) // report what the dashboard would do
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return doctor.Run(ctx, os.Stdout, cfg, version, buildCheck)
+		return checkExit(doctor.Run(ctx, os.Stdout, cfg, version, buildCheck))
 	case "pull":
 		var path, host string
 		var force bool
@@ -821,6 +924,16 @@ func configCmd(args []string) error {
 	return exitError{2, fmt.Errorf("config: unknown subcommand %q (see gh dillodash help)", args[0])}
 }
 
+// checkExit is config check's exit: 2 when it could not start (not
+// signed in, the starter's placeholder repo), as help says of sign-in
+// and config problems; 1 for anything else it found broken.
+func checkExit(err error) error {
+	if errors.Is(err, doctor.ErrSetup) {
+		return exitError{2, err}
+	}
+	return err
+}
+
 // backup keeps a copy of path as path.bak before an overwrite, when the
 // file exists.
 func backup(path string, w io.Writer) error {
@@ -834,7 +947,7 @@ func backup(path string, w io.Writer) error {
 func fontCmd(args []string) error {
 	if len(args) == 0 || isHelp(args[0]) {
 		if len(args) > 0 {
-			fmt.Print(usage())
+			fmt.Print(cmdUsage("font"))
 			return errHelp
 		}
 		return exitError{2, errors.New("font: install, check or license? (see gh dillodash help)")}

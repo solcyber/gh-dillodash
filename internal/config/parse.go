@@ -67,7 +67,21 @@ type parser struct {
 }
 
 func (p *parser) errf(where, format string, args ...any) {
-	p.errs = append(p.errs, &Error{Path: p.path, Where: where, Why: fmt.Sprintf(format, args...)})
+	path := p.path
+	if strings.HasPrefix(where, "--") {
+		path = "" // a flag's error is the command line's, not the file's
+	}
+	p.errs = append(p.errs, &Error{Path: path, Where: where, Why: fmt.Sprintf(format, args...)})
+}
+
+// CheckChoice is the error for a flag's value that is none of choices
+// ("" is unset, and fine): what the dashboard says, for the commands
+// that read the flag without a config (--demo, glyph-test).
+func CheckChoice(flag, v string, choices []string) error {
+	if v == "" || contains(choices, v) {
+		return nil
+	}
+	return &Error{Where: flag, Why: fmt.Sprintf("%q is not one of %s", v, strings.Join(choices, ", "))}
 }
 
 func (p *parser) warnf(where, format string, args ...any) {
@@ -643,8 +657,8 @@ func (p *parser) parseDisplay(top *table, cfg *Config, ov Overrides) {
 		if v == "" {
 			return
 		}
-		if !contains(choices, v) {
-			p.errf(flag, "%q is not one of %s", v, strings.Join(choices, ", "))
+		if err := CheckChoice(flag, v, choices); err != nil {
+			p.errs = append(p.errs, err)
 			return
 		}
 		*dst = v

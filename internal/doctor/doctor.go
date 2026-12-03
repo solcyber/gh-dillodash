@@ -41,13 +41,21 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	fmt.Fprintf(w, "config: %s\n", cfg.Path)
 	var src config.Source
 	var pulled bool
-	if raw, err := os.ReadFile(cfg.Path); err == nil {
+	raw, rerr := os.ReadFile(cfg.Path)
+	if rerr == nil {
 		if src, pulled = config.ParseSource(raw); pulled {
 			fmt.Fprintf(w, "  source: %s @ %s, pulled %s\n", src.Spec(), model.ShortSHA(src.SHA), ago(src.At))
 		}
 	}
 	for _, warn := range cfg.Warnings {
 		fmt.Fprintf(w, "  warning: %s\n", warn)
+	}
+	if ph := config.Placeholders(raw, cfg.Reviews.Repos); len(ph) > 0 {
+		// config init's example repo is not a repo anyone reviews: say
+		// so, not that the token cannot see it
+		fmt.Fprintf(w, "reviews: %s\n  FAILED: %s is the starter config's placeholder; put your own owner/name in [reviews] repos, then run config check again\n",
+			joinRepos(cfg.Reviews.Repos), strings.Join(ph, ", "))
+		return ErrSetup
 	}
 	fmt.Fprintf(w, "reviews: %s\n", joinRepos(cfg.Reviews.Repos))
 	if len(cfg.Reviews.Requested) > 0 {
@@ -59,7 +67,7 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	gh, err := ghapi.New(ghapi.Options{Host: cfg.GitHub.Host, Version: version, Timeout: 15 * time.Second})
 	if err != nil {
 		fmt.Fprintf(w, "auth: FAILED: %s\n", err)
-		return ErrFailed
+		return ErrSetup
 	}
 	return Report(ctx, w, cfg, gh, src, pulled)
 }
@@ -67,6 +75,17 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 // ErrFailed is what Run returns for anything the report printed as
 // FAILED, so the caller prints one summary line, not the detail twice.
 var ErrFailed = errors.New("config check failed (see above)")
+
+// ErrSetup is ErrFailed (errors.Is says so) for what stops the check
+// before it can look at anything: no sign-in, or the starter config's
+// placeholder repo. The command exits 2 for it, as help says of usage,
+// config and sign-in problems.
+var ErrSetup error = setupError{}
+
+type setupError struct{}
+
+func (setupError) Error() string        { return ErrFailed.Error() }
+func (setupError) Is(target error) bool { return target == ErrFailed }
 
 // BotHint is the second half of the bot-login message: how to run as
 // yourself, which depends on where the token came from.
@@ -118,7 +137,7 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 	me, err := gh.Whoami(ctx)
 	if err != nil {
 		fmt.Fprintf(w, "login: FAILED: %s\n", err)
-		return ErrFailed
+		return ErrSetup
 	}
 	var botErr error
 	if cfg.Bots.IsBot(me) {
