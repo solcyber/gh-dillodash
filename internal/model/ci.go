@@ -112,7 +112,19 @@ func ClusterCI(pr *PR) (c CICluster, ok bool) {
 	}
 	var chars []byte
 	failed := []string{}
+	// a canceled check run gives way to another run of the same check on
+	// this commit that did something: two runs of one workflow started
+	// together, one canceled by its concurrency group, list both
+	ran := map[string]bool{}
 	for _, cx := range head.Rollup.Contexts.Nodes {
+		if cx.Typename == "CheckRun" && !strings.EqualFold(cx.Conclusion, "CANCELLED") {
+			ran[cx.Name] = true
+		}
+	}
+	for _, cx := range head.Rollup.Contexts.Nodes {
+		if cx.Typename == "CheckRun" && strings.EqualFold(cx.Conclusion, "CANCELLED") && ran[cx.Name] {
+			continue
+		}
 		if cx.Typename == "" {
 			// the rollup exists but this entry is hidden from the token
 			// (fine-grained PATs get CheckRun nodes nulled out, or empty

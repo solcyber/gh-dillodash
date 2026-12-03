@@ -315,7 +315,7 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 	g, gctx := errgroup.WithContext(ctx)
 	for i, c := range changes {
 		g.Go(func() error {
-			runs[i], starved[i], runErrs[i] = w.tierRuns(gctx, gh, repo, c.SHA())
+			runs[i], starved[i], runErrs[i] = w.tierRuns(gctx, gh, repo, c.SHA(), w.tierName(c))
 			if ghapi.IsRateLimit(runErrs[i]) {
 				return runErrs[i]
 			}
@@ -486,7 +486,7 @@ func firstErr(errs ...error) error {
 
 // tierRuns is the newest run of each of sha's own workflows (tierRunsOf),
 // cached while every run on it completed and passed, for runsRecheck.
-func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Repo, sha string) ([]model.WorkflowRun, starvedJob, error) {
+func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Repo, sha, branch string) ([]model.WorkflowRun, starvedJob, error) {
 	if sha == "" {
 		return nil, starvedJob{}, nil
 	}
@@ -501,7 +501,7 @@ func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Rep
 	if err != nil {
 		return nil, starvedJob{}, err
 	}
-	runs := tierRunsOf(all)
+	runs := tierRunsOf(all, branch)
 	// a run quiet past noRunnerAfter: one jobs read, to tell a job no
 	// runner has picked up (a failed read keeps the plain "deploying")
 	var st starvedJob
@@ -569,51 +569,31 @@ func passed(r model.WorkflowRun) bool {
 }
 
 // tierRunsOf is what a tier's chip counts on sha: the branch's own runs,
-// the newest of each workflow.
+// the newest of each workflow (model.LatestPerWorkflow, where a canceled
+// or skipped run gives way to an older run of the same workflow that did
+// something).
 //
 // A pull request's runs are left out: a release PR from the tier branch
 // has the same head commit, so its CI (canceled when the release is
 // re-cut, say) would otherwise stand in for the branch's push CI. Its
 // head_branch is the tier's too, so the event is what tells them apart.
-// GitHub's own dynamic runs are left out too, except Pages, which is a
-// deploy.
-//
-// Each workflow is keyed by its file (Path), else its name. A canceled
-// or skipped run gives way to an older run of the same workflow that
-// did something: a re-run, a concurrency group that canceled the later
-// one, or a deploy on workflow_run whose run for a PR's CI skips every
-// job and would otherwise read as the tier's deploy passing.
-func tierRunsOf(all []model.WorkflowRun) []model.WorkflowRun {
-	best := map[string]int{}
-	var out []model.WorkflowRun
-	for _, r := range all { // newest first
+// A push run must be on branch itself (when the run names one): the same
+// commit pushed to another branch or a tag runs that ref's CI, not the
+// tier's. GitHub's own dynamic runs are left out too, except Pages,
+// which is a deploy.
+func tierRunsOf(all []model.WorkflowRun, branch string) []model.WorkflowRun {
+	out := model.LatestPerWorkflow(all, func(r model.WorkflowRun) bool {
 		if strings.HasPrefix(r.Event, "pull_request") || (r.Event == "dynamic" && !strings.HasPrefix(r.Path, "dynamic/pages/")) {
-			continue
+			return false
 		}
-		k := r.Path
-		if k == "" {
-			k = r.Name
-		}
-		i, seen := best[k]
-		switch {
-		case !seen:
-			best[k] = len(out)
-			out = append(out, r)
-		case idle(out[i]) && !idle(r):
-			out[i] = r
-		}
-	}
+		return r.Event != "push" || branch == "" || r.HeadBranch == "" || r.HeadBranch == branch
+	})
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
 func canceled(r model.WorkflowRun) bool {
 	return r.Status == "completed" && r.Conclusion == "cancelled" // GitHub's conclusion
-}
-
-// idle is a run that did nothing to show: canceled, or every job skipped.
-func idle(r model.WorkflowRun) bool {
-	return canceled(r) || (r.Status == "completed" && r.Conclusion == "skipped")
 }
 
 // Apply stores the state.
