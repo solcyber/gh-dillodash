@@ -260,7 +260,7 @@ enabled = false
 [[workflows.failed_runs.follow]]
 repo = "acme/infra"
 workflow = "lander.yml"                     # the workflow file's name, not a path
-branch_glob = "land/*"                      # the run's branch, else a word of its title (a dispatched run names its branch in its run-name)
+branch_glob = "land/*"                      # the run's branch, else a word of its title (a dispatched run names its branch in its run-name); "main" follows main alone
 # lookback_hours = 48                       # read the runs created in the last this many hours
 
 # ============================================================================

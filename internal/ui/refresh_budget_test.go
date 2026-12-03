@@ -77,8 +77,8 @@ func passing(id int64, sha, branch string, at time.Time) []model.WorkflowRun {
 }
 
 // budgetHarness builds the org-shaped dashboard on a fake whose clock
-// the test moves (advance).
-func budgetHarness(t *testing.T) (*harness, func(d time.Duration)) {
+// the test moves (advance); extra is TOML appended to the config.
+func budgetHarness(t *testing.T, extra ...string) (*harness, func(d time.Duration)) {
 	t.Helper()
 	var now atomic.Int64
 	now.Store(t0.UnixNano())
@@ -116,7 +116,7 @@ cache = %q
 [workflows.promote]
 enabled = true
 repos = [%s]
-`, quoted(budgetReview), quoted(budgetRequested), releaseCache, waitingCache, quoted(budgetPromote))
+`, quoted(budgetReview), quoted(budgetRequested), releaseCache, waitingCache, quoted(budgetPromote)) + strings.Join(extra, "\n")
 	cfg, err := config.Parse([]byte(toml), "budget.toml", config.Overrides{})
 	if err != nil {
 		t.Fatal(err)
