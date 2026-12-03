@@ -688,8 +688,8 @@ var (
 // around any text, worked out once per style instead of per frame: a
 // frame renders thousands of runs, and lipgloss rendering each one again
 // was a quarter of a frame's cost. s is plain text (a run of canvas
-// cells: no newlines, no escapes); the result is byte for byte what
-// Render gives (theme_run_test.go).
+// cells: no newlines, no escapes; a tab takes the slow path); the result
+// is byte for byte what Render gives (theme_run_test.go).
 func RenderRun(s, name string, extra text.Attr, sel, band bool) string {
 	if s == "" {
 		return ""
@@ -710,7 +710,8 @@ func RenderRun(s, name string, extra text.Attr, sel, band bool) string {
 		runCache[key] = w
 		runMu.Unlock()
 	}
-	if w.slow {
+	if w.slow || strings.ContainsRune(s, '\t') {
+		// lipgloss expands a tab; the wrapper would pass it through
 		return Render([]text.Seg{{Text: s, Style: name, Extra: extra}}, sel, band)
 	}
 	return w.pre + s + w.post

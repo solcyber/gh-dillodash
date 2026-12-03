@@ -13,7 +13,7 @@ import (
 // band, extra attribute and tier, on text with spaces, wide glyphs and
 // punctuation.
 func TestRenderRunMatchesRender(t *testing.T) {
-	samples := []string{"a", "  two  spaces ", "#123 ▐chip▌ — émoji 🚀 wide 漢字", "x"}
+	samples := []string{"a", "  two  spaces ", "#123 ▐chip▌ — émoji 🚀 wide 漢字", "x", "tab\there"}
 	extras := []text.Attr{0, text.Bold, text.Underline, text.Reverse, text.Bold | text.Underline}
 	for _, p := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.NoTTY} {
 		Setup(p, false)

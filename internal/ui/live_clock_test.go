@@ -66,3 +66,44 @@ func TestClockSlowsWhenUnwatched(t *testing.T) {
 		t.Errorf("idle: tick %dms, hundredths %v", tick(), hundredths())
 	}
 }
+
+// TestClockKeepsItsWidth: whole seconds take the hundredths' width while
+// motion is on, so going idle or away never shifts the header; and a key
+// typed while the terminal reads away brings the hundredths back (a lost
+// focus-in event must not leave the clock slow).
+func TestClockKeepsItsWidth(t *testing.T) {
+	h := newHarness(t)
+	h.load()
+	motion := fx.Motion
+	fx.Motion = "full"
+	t.Cleanup(func() { fx.Motion = motion })
+	loc, err := clock.NewLocal("America/New_York", "ET")
+	if err != nil {
+		t.Fatal(err)
+	}
+	width := func() int {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		n := 0
+		for _, s := range h.m.clockSegs() {
+			n += len([]rune(s.Text))
+		}
+		return n
+	}
+	h.m.mu.Lock()
+	h.m.clockLoc = loc
+	h.m.mu.Unlock()
+	h.m.Update(tea.FocusMsg{})
+	live := width()
+	h.m.Update(tea.BlurMsg{})
+	if away := width(); away != live {
+		t.Errorf("width away %d, watched %d", away, live)
+	}
+	h.m.mu.Lock()
+	h.m.noteInput()
+	back := h.m.liveClock()
+	h.m.mu.Unlock()
+	if !back {
+		t.Error("a key while away brings the hundredths back")
+	}
+}

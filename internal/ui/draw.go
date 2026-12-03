@@ -150,13 +150,23 @@ type part struct {
 // clockSegs is the header clock, "2026-11-03 04:12:33.45 UTC  23:12:33.45
 // EST": hundredths with motion on while watched (liveClock), whole
 // seconds on a still or unwatched dashboard.
+//
+// With motion on the clock keeps the hundredths' width while it shows
+// whole seconds (each time is padded on its left by the three cells the
+// hundredths took), so going idle or away never shifts the header.
 func (m *Model) clockSegs() []text.Seg {
-	s := m.clockLoc.Dual(clock.Now(), m.liveClock())
+	live := m.liveClock()
+	s := m.clockLoc.Dual(clock.Now(), live)
 	utc, local, _ := strings.Cut(s, " UTC  ")
 	j := strings.LastIndex(local, " ")
+	pad := ""
+	if !live && fx.Motion == "full" {
+		pad = "   " // ".cc"
+	}
+	date, hms, _ := strings.Cut(utc, " ")
 	return []text.Seg{
-		text.S("  "+utc, "muted"), text.S(" UTC", "faint"),
-		text.S("  "+local[:j], "text"), text.S(local[j:], "faint"),
+		text.S("  "+date+" "+pad+hms, "muted"), text.S(" UTC", "faint"),
+		text.S("  "+pad+local[:j], "text"), text.S(local[j:], "faint"),
 	}
 }
 

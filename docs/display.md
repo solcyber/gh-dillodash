@@ -144,8 +144,8 @@ changes, so nothing beside it shifts as it runs. The hundredths redraw at
 about 30 frames a second while you watch: the terminal has focus (or never
 reports it) and a key came within `idle_after_secs`. Away or idle, and
 with `motion = "off"`, the clock shows whole seconds and the dashboard
-wakes once a second for it instead; focus or a key brings the hundredths
-back on the next frame.
+wakes once a second for it instead, keeping the clock's width; focus or a
+key brings the hundredths back on the next frame.
 
 **The summary row** counts what is on you (by kind), what runs, what fails
 and what waits on others, then failing CI, the window's queue and open
