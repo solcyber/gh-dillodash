@@ -720,26 +720,68 @@ func (m *Model) doGoto(app *lockedApp) {
 		return
 	}
 	m.mu.Unlock()
-	for _, repo := range tries {
-		if m.gotoIn(app, repo, n, listed) {
+	if len(tries) == 1 {
+		if !m.gotoIn(app, tries[0], n, listed) {
+			app.Notice(fmt.Sprintf("no PR or issue #%d in %s", n, tries[0]))
+		}
+		return
+	}
+	// several repos: one request says where #n is, then one reads it
+	app.Flash(fmt.Sprintf("looking for #%d in %s...", n, plural(len(tries), "repo")))
+	found, err := m.gh.FindNumber(m.ctx, tries, n)
+	if err != nil {
+		app.Fail(fmt.Sprintf("couldn't look for #%d: %s", n, err))
+		return
+	}
+	var seen, hidden []string
+	for _, r := range tries {
+		kind, ok := found[r]
+		if !ok {
+			hidden = append(hidden, r.String())
+			continue
+		}
+		if kind != "" {
+			if !m.openFound(app, r, n, kind, listed) {
+				app.Notice(fmt.Sprintf("%s is gone since GitHub listed it", m.where(r, n)))
+			}
 			return
 		}
+		seen = append(seen, r.String())
 	}
-	// the PR, then the issue, in every repo tried: none has #n
-	names := make([]string, len(tries))
-	for i, r := range tries {
-		names[i] = r.String()
+	msg := fmt.Sprintf("no PR or issue #%d in %s", n, strings.Join(seen, ", "))
+	switch {
+	case len(seen) == 0:
+		msg = fmt.Sprintf("couldn't look for #%d: no followed repo is visible to this token (%s)", n, strings.Join(hidden, ", "))
+	case len(hidden) > 0:
+		msg += "; not visible to this token: " + strings.Join(hidden, ", ")
 	}
-	app.Notice(fmt.Sprintf("no PR or issue #%d in %s", n, strings.Join(names, ", ")))
+	app.Notice(msg)
 }
 
 // gotoIn opens #n in repo, the PR first, then the issue; false when the
 // repo has neither (a failure is reported, and counts as done).
 func (m *Model) gotoIn(app *lockedApp, repo model.Repo, n int, listed *model.PR) bool {
 	app.Flash(fmt.Sprintf("opening %s...", m.where(repo, n)))
+	if m.openFound(app, repo, n, ghapi.FoundPR, listed) {
+		return true
+	}
+	return m.openFound(app, repo, n, ghapi.FoundIssue, listed)
+}
+
+// openFound reads #n in repo as kind (ghapi.FoundPR or FoundIssue) and
+// opens it; false when repo has no such kind of #n (a failure is
+// reported, and counts as done).
+func (m *Model) openFound(app *lockedApp, repo model.Repo, n int, kind string, listed *model.PR) bool {
 	started := fx.Now()
-	pr, err := m.fetchPRDetail(m.ctx, repo, n, listed)
-	if err == nil {
+	if kind == ghapi.FoundPR {
+		pr, err := m.fetchPRDetail(m.ctx, repo, n, listed)
+		if ghapi.IsNotFound(err) {
+			return false
+		}
+		if err != nil {
+			app.Fail(fmt.Sprintf("couldn't open %s: %s", m.where(repo, n), err))
+			return true
+		}
 		m.mu.Lock()
 		m.openSeq++ // an open still on its way must not replace this one
 		m.dcache.put(pr.Ident(), pr, started)
@@ -747,15 +789,11 @@ func (m *Model) gotoIn(app *lockedApp, repo model.Repo, n int, listed *model.PR)
 		m.mu.Unlock()
 		return true
 	}
-	if !ghapi.IsNotFound(err) {
-		app.Fail(fmt.Sprintf("couldn't open %s: %s", m.where(repo, n), err))
-		return true
-	}
 	iss, err := m.gh.IssueDetail(m.ctx, repo, n)
+	if ghapi.IsNotFound(err) {
+		return false
+	}
 	if err != nil {
-		if ghapi.IsNotFound(err) {
-			return false
-		}
 		app.Fail(fmt.Sprintf("couldn't open %s: %s", m.where(repo, n), err))
 		return true
 	}
