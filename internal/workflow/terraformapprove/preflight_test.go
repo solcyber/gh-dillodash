@@ -71,19 +71,20 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	cfg.TerraformApprove.PreflightWorkflow = "preflight.yml"
 
 	for _, c := range []struct {
-		name string
-		runs []model.WorkflowRun
-		says string
+		name  string
+		runs  []model.WorkflowRun
+		says  string
+		reads int
 	}{
-		{"running", []model.WorkflowRun{pfRun(1, "in_progress", "", t0)}, "preflight is still running on c0ffee1 — the validator refuses /approve until it passes"},
-		{"failed", []model.WorkflowRun{pfRun(1, "completed", "failure", t0)}, "preflight failed on c0ffee1 — fix and push"},
-		{"missing", nil, "preflight has not run on c0ffee1"},
+		{"running", []model.WorkflowRun{pfRun(1, "in_progress", "", t0)}, "preflight is still running on c0ffee1 — the validator refuses /approve until it passes", 1},
+		{"failed", []model.WorkflowRun{pfRun(1, "completed", "failure", t0)}, "preflight failed on c0ffee1 — fix and push", 1},
+		{"missing", nil, "preflight has not run on c0ffee1", 2},
 	} {
 		app := wftest.New(cfg, "alice")
 		pr := pfPR()
 		app.DetailItm = pr
 		app.Confirms = []bool{true}
-		app.Fake.Runs = map[string][]model.WorkflowRun{pfHead: c.runs}
+		app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": c.runs}
 		w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
 		if !w.Approve(app, pr, nil) {
 			t.Fatalf("%s: not handled", c.name)
@@ -94,8 +95,8 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 		if !hasLog(app, "notice:", c.says) {
 			t.Errorf("%s: log %v", c.name, app.Log)
 		}
-		if n := app.Fake.Reads["workflow_runs"]; n != 1 {
-			t.Errorf("%s: %d runs reads, want 1", c.name, n)
+		if n := app.Fake.Reads["head_runs"]; n != c.reads {
+			t.Errorf("%s: %d runs reads, want %d", c.name, n, c.reads)
 		}
 	}
 
@@ -104,10 +105,10 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	pr := pfPR()
 	app.DetailItm = pr
 	app.Confirms = []bool{true}
-	app.Fake.Runs = map[string][]model.WorkflowRun{pfHead: {pfRun(1, "completed", "success", t0)}}
+	app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": {pfRun(1, "completed", "success", t0)}}
 	w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
 	w.Approve(app, pr, nil)
-	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["workflow_runs"] != 1 {
+	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["head_runs"] != 1 {
 		t.Errorf("unknown then green: posted %v, reads %v", posted(app), app.Fake.Reads)
 	}
 
@@ -117,8 +118,8 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	pr.Set(ExtPreflight, Preflight{SHA: pfHead, State: PreflightRunning})
 	app.DetailItm = pr
 	app.Confirms = []bool{true}
-	app.Fake.Runs = map[string][]model.WorkflowRun{pfHead: {pfRun(1, "completed", "success", t0)}}
-	w.Approve(app, pr, nil)
+	app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": {pfRun(1, "completed", "success", t0)}}
+	New(cfg.TerraformApprove, cfg.MaintenanceWindow).Approve(app, pr, nil)
 	if !eq(posted(app), one(3622, "/approve "+idA)) {
 		t.Errorf("stale running, now green: posted %v", posted(app))
 	}
@@ -131,7 +132,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	app.DetailItm = pr
 	app.Confirms = []bool{true}
 	w.Approve(app, pr, listed)
-	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["workflow_runs"] != 0 {
+	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["head_runs"] != 0 {
 		t.Errorf("known pass: posted %v, reads %v", posted(app), app.Fake.Reads)
 	}
 
@@ -147,7 +148,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	pr = pfPR()
 	app.DetailItm = pr
 	app.Confirms = []bool{true}
-	app.Fake.Fail["workflow_runs"] = &fakeErr{}
+	app.Fake.Fail["head_runs"] = &fakeErr{}
 	w.Approve(app, pr, nil)
 	if len(app.Fake.CommentsPosted) != 0 || !hasLog(app, "notice:", "couldn't read preflight on c0ffee1") {
 		t.Errorf("failed read: posted %v, log %v", posted(app), app.Log)
@@ -160,7 +161,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	app.DetailItm = pr
 	app.Confirms = []bool{true}
 	New(off.TerraformApprove, off.MaintenanceWindow).Approve(app, pr, nil)
-	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["workflow_runs"] != 0 {
+	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["head_runs"] != 0 {
 		t.Errorf("off: posted %v, reads %v", posted(app), app.Fake.Reads)
 	}
 }
@@ -216,8 +217,8 @@ func TestPreflightOnTheRow(t *testing.T) {
 	if err != nil || len(warns) != 0 {
 		t.Fatalf("refresh: %v %v", err, warns)
 	}
-	if gh.Reads["file_runs"] != 1 {
-		t.Errorf("file runs reads %d, want one per repo", gh.Reads["file_runs"])
+	if gh.Reads["head_runs"] != 1 {
+		t.Errorf("file runs reads %d, want one per repo", gh.Reads["head_runs"])
 	}
 	w.Annotate(prs, nil, st)
 	if l, st := w.ChipNote(red, nil); l != PreflightFailedLabel || st != "chip.fail" {
@@ -249,19 +250,19 @@ func TestPreflightOnTheRow(t *testing.T) {
 	}
 
 	// a repo without the workflow is no warning; another failure is
-	gh.Fail["file_runs"] = &ghapi.Error{Status: 404, Message: "Not Found"}
-	if _, warns, err := w.Refresh(context.Background(), gh, nil, prs, nil); err != nil || len(warns) != 0 {
+	gh.Fail["head_runs"] = &ghapi.Error{Status: 404, Message: "Not Found"}
+	if _, warns, err := New(cfg.TerraformApprove, nil).Refresh(context.Background(), gh, nil, prs, nil); err != nil || len(warns) != 0 {
 		t.Errorf("404: %v %v", err, warns)
 	}
-	gh.Fail["file_runs"] = &ghapi.Error{Status: 502, Message: "Bad Gateway"}
-	if _, warns, err := w.Refresh(context.Background(), gh, nil, prs, nil); err != nil || len(warns) != 1 {
+	gh.Fail["head_runs"] = &ghapi.Error{Status: 502, Message: "Bad Gateway"}
+	if _, warns, err := New(cfg.TerraformApprove, nil).Refresh(context.Background(), gh, nil, prs, nil); err != nil || len(warns) != 1 {
 		t.Errorf("502: %v %v", err, warns)
 	}
 
 	// off: no read at all
 	gh2 := fake.New("alice")
 	st, _, _ = New(testCfg().TerraformApprove, nil).Refresh(context.Background(), gh2, nil, prs, nil)
-	if st != nil || gh2.Reads["file_runs"] != 0 {
+	if st != nil || gh2.Reads["head_runs"] != 0 {
 		t.Errorf("off: state %v, reads %v", st, gh2.Reads)
 	}
 }

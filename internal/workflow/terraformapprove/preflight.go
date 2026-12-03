@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
@@ -131,11 +132,53 @@ func (w *Workflow) covers(repo model.Repo) bool {
 	return false
 }
 
+// pfCache is what the session knows of preflight beyond one refresh: a
+// head that passed (a success is permanent) and a repo without the
+// workflow (its listing answered 404).
+type pfCache struct {
+	mu         sync.Mutex
+	passed     map[string]bool // headKey
+	noWorkflow map[model.Repo]bool
+}
+
+func (c *pfCache) isPassed(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.passed[key]
+}
+
+func (c *pfCache) notePassed(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.passed == nil {
+		c.passed = map[string]bool{}
+	}
+	c.passed[key] = true
+}
+
+func (c *pfCache) missing(repo model.Repo) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.noWorkflow[repo]
+}
+
+func (c *pfCache) noteMissing(repo model.Repo) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.noWorkflow == nil {
+		c.noWorkflow = map[model.Repo]bool{}
+	}
+	c.noWorkflow[repo] = true
+}
+
 // Refresh reads, when preflight_workflow is set, the preflight
-// workflow's newest runs once per repo with an open PR, so a row shows
-// a red or running preflight without its detail. A head those runs do
-// not name stays unknown (A reads it before posting). Advisory: a read
-// that fails is a warning; only a rate limit is returned.
+// workflow's newest runs once per repo with an open PR (the repos side
+// by side), so a row shows a red or running preflight without its
+// detail. A repo is not read when every listed head there already
+// passed this session, nor once it answered that it has no such
+// workflow. A head those runs do not name stays unknown (A reads it
+// before posting). Advisory: a read that fails is a warning; only a rate
+// limit is returned.
 func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo, prs []*model.PR, _ []*model.Issue) (workflow.State, []string, error) {
 	file := w.cfg.PreflightWorkflow
 	if file == "" || gh == nil {
@@ -143,6 +186,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 	}
 	heads := map[model.Repo]map[string]bool{}
 	var repos []model.Repo
+	st := &preflightRefresh{byHead: map[string]Preflight{}}
 	for _, pr := range prs {
 		if pr == nil || pr.HeadRefOid == "" || (pr.State != "" && pr.State != "OPEN") || !w.covers(pr.Repo) {
 			continue
@@ -152,32 +196,66 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 			repos = append(repos, pr.Repo)
 		}
 		heads[pr.Repo][pr.HeadRefOid] = true
+		if key := headKey(pr.Repo, pr.HeadRefOid); w.pf.isPassed(key) {
+			st.byHead[key] = Preflight{SHA: pr.HeadRefOid, State: PreflightPassed}
+		}
 	}
-	st := &preflightRefresh{byHead: map[string]Preflight{}}
-	var warns []string
+	var toRead []model.Repo
 	for _, repo := range repos {
-		runs, err := gh.WorkflowFileRuns(ctx, repo, file, "", time.Time{})
-		if err != nil {
+		if w.pf.missing(repo) {
+			continue
+		}
+		for sha := range heads[repo] {
+			if !w.pf.isPassed(headKey(repo, sha)) {
+				toRead = append(toRead, repo)
+				break
+			}
+		}
+	}
+	runsOf := make([][]model.WorkflowRun, len(toRead))
+	errs := make([]error, len(toRead))
+	var wg sync.WaitGroup
+	for i, repo := range toRead {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer workflow.Recover(&errs[i])
+			runsOf[i], errs[i] = gh.WorkflowHeadRuns(ctx, repo, file, "", 1)
+		}()
+	}
+	wg.Wait()
+	var warns []string
+	var limit error
+	for i, repo := range toRead {
+		if err := errs[i]; err != nil {
 			if ghapi.IsRateLimit(err) {
-				return st, warns, err
+				if limit == nil {
+					limit = err
+				}
+				continue
 			}
 			if e, ok := ghapi.AsError(err); ok && e.Status == 404 {
-				continue // no such workflow in this repo: its rows stay unknown
+				w.pf.noteMissing(repo) // no such workflow here: its rows stay unknown
+				continue
 			}
 			warns = append(warns, fmt.Sprintf("preflight runs of %s: %v", repo, err))
 			continue
 		}
 		bySHA := map[string][]model.WorkflowRun{}
-		for _, r := range runs {
+		for _, r := range runsOf[i] {
 			if heads[repo][r.HeadSHA] {
 				bySHA[r.HeadSHA] = append(bySHA[r.HeadSHA], r)
 			}
 		}
 		for sha, rs := range bySHA {
-			st.byHead[headKey(repo, sha)] = Preflight{SHA: sha, State: preflightState(rs)}
+			v := Preflight{SHA: sha, State: preflightState(rs)}
+			if v.State == PreflightPassed {
+				w.pf.notePassed(headKey(repo, sha))
+			}
+			st.byHead[headKey(repo, sha)] = v
 		}
 	}
-	return st, warns, nil
+	return st, warns, limit
 }
 
 // Annotate puts each listed head's preflight verdict on its row.
@@ -211,16 +289,49 @@ func (w *Workflow) preflightRefusal(app workflow.App, pr, listed *model.PR) stri
 	p, ok := PreflightOf(pr, listed)
 	if !ok || p.State != PreflightPassed {
 		app.Flash(fmt.Sprintf("reading %s on %s...", file, sha))
-		runs, err := app.GH().WorkflowRuns(app.Context(), pr.Repo, pr.HeadRefOid)
+		runs, err := readHeadPreflight(app.Context(), app.GH(), pr.Repo, file, pr.HeadRefOid)
 		if err != nil {
 			return fmt.Sprintf("couldn't read preflight on %s (%s) — the validator refuses %s until it passes; press r and retry", sha, err, cmd)
 		}
 		p = preflightFromHeadRuns(runs, file, pr.HeadRefOid)
+		if p.State == PreflightPassed {
+			w.pf.notePassed(headKey(pr.Repo, pr.HeadRefOid))
+		}
 	}
 	if p.State == PreflightPassed {
 		return ""
 	}
 	return w.preflightWords(p.State, sha)
+}
+
+// headRunsPages is how many pages of the workflow's newest runs A reads
+// when its head index has nothing for the head yet.
+const headRunsPages = 2
+
+// readHeadPreflight is the preflight workflow's runs on sha, as the
+// validator finds them: the workflow's head index first, then, when that
+// has nothing (it lags a run that just finished), the workflow's newest
+// runs (headRunsPages pages of 100) narrowed to the head.
+func readHeadPreflight(ctx context.Context, gh ghapi.Client, repo model.Repo, file, sha string) ([]model.WorkflowRun, error) {
+	runs, err := gh.WorkflowHeadRuns(ctx, repo, file, sha, 1)
+	if err != nil || len(runs) > 0 {
+		return runs, err
+	}
+	for page := 1; page <= headRunsPages; page++ {
+		rs, err := gh.WorkflowHeadRuns(ctx, repo, file, "", page)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rs {
+			if r.HeadSHA == sha {
+				runs = append(runs, r)
+			}
+		}
+		if len(rs) < 100 {
+			break
+		}
+	}
+	return runs, nil
 }
 
 // conflictRefusal is why the validator refuses an approve on a PR that

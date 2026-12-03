@@ -75,14 +75,21 @@ refuse_conflicting = true              # a PR that conflicts with its base is re
   an older run of the same workflow that finished. No such run reads
   `missing`. A row whose preflight is running or failed wears a
   `preflight running` or `preflight failed` chip beside its own chip
-  (`awaiting review` stays, and so does whether it is on you): the list
-  reads the workflow's newest runs once per repo each refresh. The plans card gives the verdict on the head. While preflight
+  (`awaiting review` stays, and so does whether it is on you). Each
+  refresh reads the workflow's newest 100 runs once per repo, the repos
+  side by side. A repo whose listed heads all passed is not read again
+  (a pass is permanent), and a repo without the workflow is asked once
+  per session. The plans card gives the verdict on the head. While preflight
   is not green, `A` explains (`preflight is still running on <sha> — the
   validator refuses /approve until it passes`, `preflight failed on
   <sha> — fix and push`) and posts nothing. When the verdict is not known
   to be green (the list's runs did not name the head, or it was running
-  when the detail loaded), `A` reads the head's runs once before it
-  decides. It never guesses.
+  when the detail loaded), `A` reads the workflow's runs on the head
+  before it decides. GitHub's head index can lag a run that has just
+  finished, so when it has nothing `A` also reads the workflow's newest
+  runs (two pages of 100) for the head. Only a run that is still going,
+  one that failed, or no run after both reads makes it refuse. A read
+  that fails posts nothing either.
 - **`refuse_conflicting`**: when GitHub reports the PR as conflicting
   with its base (`mergeable` is `CONFLICTING`), `A` says `conflicts with
   <base> — rebase first; the validator refuses it` and posts nothing.

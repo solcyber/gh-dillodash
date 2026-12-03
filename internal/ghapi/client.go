@@ -226,6 +226,11 @@ type Client interface {
 	// first, one page of 50: how a release finds the run that carries it
 	// in another repo.
 	WorkflowFileRuns(ctx context.Context, repo model.Repo, file, event string, since time.Time) ([]model.WorkflowRun, error)
+	// WorkflowHeadRuns is one page (1-based, 100 a page) of a workflow
+	// file's runs, newest first: those on headSHA (the workflow's head
+	// index, which can lag a run that just finished), or with headSHA ""
+	// its newest runs.
+	WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error)
 	// RunJobs is a run's jobs with their steps (the latest attempt).
 	RunJobs(ctx context.Context, repo model.Repo, runID int64) ([]model.WorkflowJob, error)
 

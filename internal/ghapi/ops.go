@@ -386,6 +386,22 @@ func (c *GitHub) WorkflowFileRuns(ctx context.Context, repo model.Repo, file, ev
 	return page.WorkflowRuns, nil
 }
 
+// WorkflowHeadRuns is one page (1-based, 100 a page) of a workflow
+// file's runs, newest first: those on headSHA, or with headSHA "" its
+// newest runs.
+func (c *GitHub) WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error) {
+	q := fmt.Sprintf("per_page=100&page=%d", max(1, page))
+	if headSHA != "" {
+		q += "&head_sha=" + url.QueryEscape(headSHA)
+	}
+	var out runsPage
+	path := repoPath(repo, "actions/workflows/"+url.PathEscape(file)+"/runs?"+q)
+	if err := c.restJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.WorkflowRuns, nil
+}
+
 // RunJobs is a run's jobs with their steps; GitHub's default filter
 // returns the latest attempt's jobs.
 func (c *GitHub) RunJobs(ctx context.Context, repo model.Repo, runID int64) ([]model.WorkflowJob, error) {

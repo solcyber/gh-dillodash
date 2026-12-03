@@ -45,6 +45,7 @@ type Workflow struct {
 	cfg    *config.TerraformApproveConfig
 	window *config.MaintenanceWindowConfig // nil = no window workflow
 	hooks  *markdown.Hooks
+	pf     pfCache // preflight verdicts that hold for the session
 
 	// reviewOwed holds the PRs whose /approve posted this session but
 	// whose review approval then failed, by head: the row reads approved
