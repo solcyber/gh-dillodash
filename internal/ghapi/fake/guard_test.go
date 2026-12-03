@@ -87,7 +87,7 @@ func TestWithAllowedReposCoversEveryWrite(t *testing.T) {
 		"WorkflowRuns": true, "WorkflowFileRuns": true, "WorkflowHeadRuns": true, "RunJobs": true, "PRFiles": true, "PRDiff": true,
 		"Compare": true, "TagRefs": true, "MergedSince": true, "BranchRules": true, "ListRequestedOrgs": true, "OrgRepos": true, "Rulesets": true, "Environments": true, "FileContents": true, "DirFiles": true,
 		"Fortress": true, "ReleasePRs": true, "RepoLabels": true,
-		"PromotePRs": true, "ListOpenInto": true, "IsAncestor": true, "PRCommits": true, "CommitChange": true, "BlobAt": true, "BlobBase64": true, "BranchHead": true,
+		"PromoteSearch": true, "ListOpenInto": true, "IsAncestor": true, "PRCommits": true, "CommitChange": true, "BlobAt": true, "BlobBase64": true, "BranchHead": true,
 	}
 	tested := writes(fake.New("alice"), okRepo)
 	typ := reflect.TypeOf((*ghapi.Client)(nil)).Elem()

@@ -816,8 +816,8 @@ func TestPollRunsOnlyWhileLive(t *testing.T) {
 	*now += 31
 	h.m.Update(tickMsg{gen: h.m.tickGen})
 	h.pump()
-	if p.polls != 2 || h.m.nextPollAt != 0 {
-		t.Errorf("after the last live poll: polls=%d next=%v", p.polls, h.m.nextPollAt)
+	if p.polls != 1 || h.m.nextPollAt != 0 {
+		t.Errorf("a poller no longer live is not polled, and nothing is armed: polls=%d next=%v", p.polls, h.m.nextPollAt)
 	}
 }
 

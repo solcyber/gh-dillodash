@@ -178,6 +178,9 @@ type Model struct {
 	ciClusters map[model.Ident]model.CICluster
 
 	approvedByMe map[model.Ident]string // ident -> head SHA at the time
+	// orgShort: the last refresh's org search fell short (cut short or
+	// failed), so this one reads the requested repos beside it
+	orgShort bool
 
 	// detail
 	detail       any // *model.PR | *model.Issue

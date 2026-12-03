@@ -586,12 +586,12 @@ func (c *GitHub) OrgRepos(ctx context.Context, org string) ([]model.RepoListing,
 }
 
 // Environments is a repo's deployment environments, one page of 100 (a
-// repo with more has bigger problems than a dashboard). Read plainly, not
-// through the conditional cache: a discovery reads every repo of an
-// organization once in hours, and must not push the refresh's own reads
-// out of the cache.
+// repo with more has bigger problems than a dashboard). A repeat is a
+// conditional request (a 304 costs no rate limit) through discovery's
+// own ETag cache: a discovery reads every repo of an organization, and
+// must not push the refresh's own reads out of theirs.
 func (c *GitHub) Environments(ctx context.Context, repo model.Repo) ([]model.Environment, error) {
-	body, _, err := c.do(ctx, http.MethodGet, c.restURL(repoPath(repo, "environments?per_page=100")), nil, acceptJSON)
+	body, err := c.getCachedIn(ctx, &c.discEtags, c.restURL(repoPath(repo, "environments?per_page=100")), acceptJSON)
 	if err != nil {
 		return nil, err
 	}

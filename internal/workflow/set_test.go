@@ -155,8 +155,9 @@ func (p *pollStub) Poll(context.Context, ghapi.Client) (any, error) {
 func (p *pollStub) ApplyPoll(_ App, patch any) { p.applied = append(p.applied, patch) }
 
 // TestPollersAggregate: the set polls at the shortest live cadence, 0
-// when nothing is live; PollAll stops at the first rate limit and still
-// returns the patches before it; ApplyPolls hands each its own.
+// when nothing is live; PollAll polls the pollers it is given, and a
+// rate limit from one skips none of the others; ApplyPolls hands each
+// its own.
 func TestPollersAggregate(t *testing.T) {
 	a := &pollStub{stub: stub{name: "a", order: 10}, live: true, every: 30 * time.Second, patch: "pa"}
 	b := &pollStub{stub: stub{name: "b", order: 20}, live: false, every: 5 * time.Second, patch: "pb"}
@@ -176,7 +177,7 @@ func TestPollersAggregate(t *testing.T) {
 	if d := s.PollEvery(nil); d != 0 {
 		t.Errorf("idle: %v", d)
 	}
-	patches, err := s.PollAll(context.Background(), nil)
+	patches, err := s.PollAll(context.Background(), nil, []string{"a", "b"})
 	if err != nil || len(patches) != 2 || patches["a"] != "pa" || patches["b"] != "pb" || a.polls != 1 || b.polls != 1 {
 		t.Fatalf("PollAll: %v %v", patches, err)
 	}
@@ -185,9 +186,9 @@ func TestPollersAggregate(t *testing.T) {
 		t.Errorf("applied: %v %v", a.applied, b.applied)
 	}
 	a.err = &ghapi.Error{Status: 403, Message: "rate limited", RetryAt: time.Now().Add(time.Minute)}
-	patches, err = s.PollAll(context.Background(), nil)
-	if !ghapi.IsRateLimit(err) || len(patches) != 1 || patches["a"] != "pa" || b.polls != 1 {
-		t.Errorf("a rate limit stops the loop with a's patch kept: %v %v b.polls=%d", patches, err, b.polls)
+	patches, err = s.PollAll(context.Background(), nil, []string{"a", "b"})
+	if !ghapi.IsRateLimit(err) || len(patches) != 2 || patches["a"] != "pa" || b.polls != 2 {
+		t.Errorf("a rate limit skips no other poller: %v %v b.polls=%d", patches, err, b.polls)
 	}
 	if s.LiveRow(nil, Row{Kind: "x"}) {
 		t.Error("an unknown kind is not live")

@@ -61,8 +61,13 @@ type Client struct {
 	Rate *model.RateLimit
 
 	// Requested are ListRequested's PRs (the ones in the asked repos are
-	// served; Repo must be set).
-	Requested []*model.PR
+	// served; Repo must be set). OrgsCapped makes ListRequestedOrgs say
+	// its search hit its page (Capped), as a busy organization's does;
+	// OrgsPartial, that one of its searches failed (Partial), serving
+	// none of the PRs.
+	Requested   []*model.PR
+	OrgsCapped  bool
+	OrgsPartial bool
 	// OpenInto are ListOpenInto's PRs (the ones in the asked repos whose
 	// base is the asked branch and that are not drafts are served).
 	OpenInto []*model.PR
@@ -126,7 +131,7 @@ type Client struct {
 	// FileData is FileContents' answer, keyed "owner/name:path".
 	FileData map[string][]byte
 
-	// Promote are PromotePRs' answers per repo; Ancestors IsAncestor's,
+	// Promote are PromoteSearch's answers per repo; Ancestors IsAncestor's,
 	// keyed "a..b" (absent: false); Changes CommitChange's per sha;
 	// BlobSHAs BlobAt's, keyed "ref:path" (absent: no such file);
 	// BlobData BlobBase64's per blob sha; Heads BranchHead's, keyed
@@ -134,6 +139,15 @@ type Client struct {
 	// CommitOnBranch moves it to "c0mmit<n>".
 	Promote   map[model.Repo]ghapi.PromoteSet
 	Ancestors map[string]bool
+	// PromoteAsked are the queries PromoteSearch was asked, in order;
+	// PromoteCap, when set, is the most PRs of one repo a search of
+	// several repos answers before it names that repo Short.
+	PromoteAsked []ghapi.PromoteQuery
+	PromoteCap   int
+	// PromoteFail fails a one-repo PromoteSearch of a repo, and
+	// PromoteNotes is the note one carries.
+	PromoteFail  map[model.Repo]error
+	PromoteNotes map[model.Repo]string
 	// Commits are PRCommits' answers (absent: none).
 	Commits  map[model.Ident][]ghapi.CompareCommit
 	Changes  map[string]model.CommitChange
@@ -341,7 +355,11 @@ func (f *Client) ListRequestedOrgs(ctx context.Context, orgs []string, skip []mo
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out ghapi.ListResult
+	out := ghapi.ListResult{Capped: f.OrgsCapped, Partial: f.OrgsPartial}
+	if f.OrgsPartial {
+		out.Notes = []string{"requested orgs: a search failed (timeout)"}
+		return out, nil
+	}
 next:
 	for _, p := range f.Requested {
 		for _, r := range skip {
@@ -1121,14 +1139,63 @@ func (f *Client) DirFiles(ctx context.Context, repo model.Repo, path string) ([]
 
 // ---- promotion ----
 
-// PromotePRs serves Promote[repo].
-func (f *Client) PromotePRs(ctx context.Context, repo model.Repo, first, stage, prod string, since time.Time) (ghapi.PromoteSet, error) {
+// PromoteSearch serves the field of Promote[repo] that q.Kind names, for
+// each repo asked, a merged PR only when it merged at or after q.Since
+// (on its day, unless Exact). One read per call (op "promote_prs");
+// PromoteAsked records the queries. With PromoteCap set, a search of
+// several repos serves at most PromoteCap PRs of a repo and names the
+// repos it cut short in Short, as a search past GitHub's cap does.
+// PromoteFail fails a one-repo search of a repo; PromoteNotes is the
+// note a one-repo search of a repo carries.
+func (f *Client) PromoteSearch(ctx context.Context, q ghapi.PromoteQuery) (ghapi.PromoteFound, error) {
 	if err := f.fail("promote_prs"); err != nil {
-		return ghapi.PromoteSet{}, err
+		return ghapi.PromoteFound{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.Promote[repo], nil
+	f.PromoteAsked = append(f.PromoteAsked, q)
+	if len(q.Repos) == 1 {
+		if err := f.PromoteFail[q.Repos[0]]; err != nil {
+			return ghapi.PromoteFound{}, err
+		}
+	}
+	since := q.Since
+	if !q.Exact {
+		since = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	out := ghapi.PromoteFound{PRs: map[model.Repo][]*model.PR{}, Notes: map[model.Repo][]string{}}
+	for _, r := range q.Repos {
+		set := f.Promote[r]
+		var prs []*model.PR
+		switch q.Kind {
+		case "first":
+			prs = set.FirstMerged
+		case "stage":
+			prs = set.StageMerged
+		case "prod":
+			prs = set.ProdMerged
+		default:
+			prs = set.StageOpen
+		}
+		n := 0
+		for _, p := range prs {
+			if !q.Open && p.MergedAt != nil && p.MergedAt.Before(since) {
+				continue
+			}
+			n++
+			if f.PromoteCap > 0 && len(q.Repos) > 1 && n > f.PromoteCap {
+				continue
+			}
+			out.PRs[r] = append(out.PRs[r], p)
+		}
+		if f.PromoteCap > 0 && len(q.Repos) > 1 && n > f.PromoteCap {
+			out.Short = append(out.Short, r)
+		}
+		if note := f.PromoteNotes[r]; note != "" && len(q.Repos) == 1 {
+			out.Notes[r] = append(out.Notes[r], note)
+		}
+	}
+	return out, nil
 }
 
 // PRCommits serves Commits[repo#number].
