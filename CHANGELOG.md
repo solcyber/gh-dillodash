@@ -39,8 +39,8 @@
 
 ### Added
 
-- **`reverted_label`** (`[workflows.maintenance_window]`, unset by
-  default): the label the conductor puts on a release that failed
+- **`reverted_label`** (`[workflows.maintenance_window]`, default
+  `window:reverted`): the label the conductor puts on a release that failed
   verification and was reverted at the runtime, read beside
   `applied_label`, `failed_label` and `pending_label`.
 

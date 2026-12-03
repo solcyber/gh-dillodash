@@ -476,8 +476,8 @@ phase: *setup*, *validating*, *merging*, *approving envs*, *deploying*,
 *verifying* (the alarms are read after a settle: the manifest item's
 `settle_s`, five minutes when it has none), *finishing*. On the
 release PR the job leaves an outcome comment and the conductor's labels
-(`applied_label`, `failed_label`, `pending_label`, and `reverted_label`
-when set). dillodash reads these
+(`applied_label`, `failed_label`, `pending_label`, `reverted_label`).
+dillodash reads these
 headings, each followed by ` (<how>)`: `## Released`, `## Release NOT
 RUN`, `## Release FAILED: merge refused`, `## Release merged; the deploy
 is WAITING on an environment approval`, `## Release merged; the deploy is
@@ -497,7 +497,7 @@ UNVERIFIABLE` or `## Release FAILED VERIFICATION, NOT reverted`) settles
 it. A release REVERTED at the runtime reads `reverted`, a failure, and
 its next step: an approver merges a revert PR into the production branch;
 until then a push to it redeploys the release. `reverted_label` in
-`[workflows.maintenance_window]` (unset by default) names the label the
+`[workflows.maintenance_window]` (default `window:reverted`) names the label the
 conductor puts on such a release, read like `applied_label`. The
 job may also say `## Deployed — verifying` the moment the deploy
 succeeds, before the settle: not an outcome, but the time the settle

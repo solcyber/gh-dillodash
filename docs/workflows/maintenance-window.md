@@ -138,8 +138,8 @@ the freeze gave it a slot; `rolled_label` (`window:rolled`) when it rolled
 to a later night; on a release the conductor ran, `applied_label`
 (`window:applied`) when it verified, `failed_label` (`window:failed`)
 when it did not, `pending_label` (`window:pending`) when it merged and
-its deploy waits on an environment approval, and `reverted_label` (unset
-by default, so unused) when it failed verification and was reverted at
+its deploy waits on an environment approval, and `reverted_label`
+(`window:reverted`) when it failed verification and was reverted at
 the runtime (the release workflow's live progress reads them).
 
 **The queue notice**, a comment by `conductor_bot` on the PR when it is
