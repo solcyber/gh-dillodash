@@ -174,6 +174,56 @@ Safety, and reading what the pipeline says. Every write was re-checked against w
 ### Dependencies
 
 - bubbletea 2.2.0 and x/ansi 0.12.0.
+**A narrow terminal loses whole words, never letters, and the keys say
+what they do where you are.**
+
+### Fixed
+
+- **Nothing is cut mid-word without an ellipsis.** A window's header, the
+  fortress's tallies and its messages, a menu entry, a row and a status
+  message now drop whole parts, least important first, or end on `…`. A
+  chip keeps both its edges (`▐needs approv…▌`), and a long menu entry
+  wraps onto a second line instead of running off the box.
+- **Rows at 80 columns keep their parts together.** In a PR's detail,
+  `+84 −12 in 2 files` and `CI √√√` move to the next line whole; the
+  filter prompt fits on one line; in the help, a key stays on the line of
+  the words it goes with, and `/approve <id>` stays in one piece.
+- **A section's rows line up.** In each section, the chip, the author and
+  the title start at the same column on every row, whether it is a run, a
+  release, a PR, an issue or a deployment. An issue's label chip uses the
+  room the row has (`category:security`, not `category:securi…`).
+- **`W` shows on the night's manifest.** Open the manifest issue and `W`
+  leads the key bar and the hint, and its menu no longer offers to open
+  the manifest you are already reading.
+- **A message about one row goes when you move to another.** The hint for
+  the row under the cursor (`→ … your move`) comes back as soon as the
+  cursor moves.
+- **Enter on a waiting run opens the run on GitHub**, as `o` does,
+  instead of a message whose address was cut off. A URL in a status
+  message is shown whole or not at all.
+- **A run is named by the number on its row** (`deploy #412`), not by
+  its internal id.
+- **`:` with a number nothing lists looks in every followed repo**, PR
+  and issue, and says so when none has it: `no PR or issue #9999 in
+  acme/infra, acme/web-portal`.
+- **The command line checks what it is given.** `--demo` refuses a
+  wrong `--icons`, `--motion` or `--theme` as the dashboard does;
+  `glyph-test --icons wat` exits 2; a mistyped flag is quoted as you
+  typed it (`--bogus`), without the config file's path in front; and
+  `config check --help`, `config pull --help` and the other subcommands
+  print their own help.
+- **`config check` exits 2 when you are not signed in**, as `help` says,
+  and after `config init` it names the starter's `acme/infra` as the
+  placeholder to replace instead of trying to reach it.
+
+### Changed
+
+- **A night nobody is expected to attend reads `not an attended night (W
+  attends tonight anyway)`.** One approval covers the night, so nothing
+  waits for an attendee.
+- The workflow docs list `attend_command`, `release_command`,
+  `cancel_command` and `tz_label` (`maintenance_window`) and
+  `confirm_destroys_flag` (`terraform_approve`), with their defaults.
 
 ## [2.11.1] — 2026-12-01
 
@@ -1767,6 +1817,7 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[Unreleased]: https://github.com/solcyber/gh-dillodash/compare/v2.11.1...HEAD
 [2.11.1]: https://github.com/solcyber/gh-dillodash/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/solcyber/gh-dillodash/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/solcyber/gh-dillodash/compare/v2.9.0...v2.10.0

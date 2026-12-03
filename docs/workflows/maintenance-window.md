@@ -20,8 +20,9 @@ end = "17:00"
 The times are the shipped example, not a recommendation: set your
 conductor's. Every label, command and time has a key in
 `config.example.toml`. Every time on screen is formatted in the
-configured zone with its abbreviation (`16:00 UTC`); the examples below
-assume the example window.
+configured zone with its abbreviation (`16:00 UTC`); `tz_label`
+replaces the abbreviation (`tz_label = "ET"`; default `""`, the zone's
+own, such as EST/EDT). The examples below assume the example window.
 
 ## What you see
 
@@ -204,8 +205,15 @@ says, as the conductor itself decides. When two manifests exist for a night, the
 number wins. A conductor comment carrying `missed_freeze_marker` marks a
 night the freeze never ran.
 
-**Commands** dillodash posts on the manifest (the names are configurable):
-`/attend`, `/release`, `/window-cancel #N` or `/window-cancel rel:<repo>#<N>`.
+**Commands** dillodash posts on the manifest: `/attend`, `/release`,
+`/window-cancel #N` or `/window-cancel rel:<repo>#<N>`. Name them as your
+conductor does:
+
+```toml
+attend_command = "/attend"          # default; marks the poster attending the night
+release_command = "/release"        # default; an attendee checks in to release the held items
+cancel_command = "/window-cancel"   # default; takes an item out of the window (its id follows)
+```
 
 **Replies** dillodash recognizes, by their first line:
 
