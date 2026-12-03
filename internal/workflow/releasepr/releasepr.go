@@ -314,7 +314,10 @@ type Workflow struct {
 	enrolled []model.Repo
 }
 
-var _ workflow.Workflow = (*Workflow)(nil)
+var (
+	_ workflow.Workflow = (*Workflow)(nil)
+	_ workflow.Flusher  = (*Workflow)(nil)
+)
 
 func init() {
 	workflow.Register(Name, func(ctx *workflow.Context) (workflow.Workflow, error) {
@@ -370,8 +373,13 @@ func New(ctx *workflow.Context) *Workflow {
 	w.deploy.NoRunnerAfter = time.Duration(cfg.NoRunnerAfterSecs) * time.Second
 	w.deploy.IsBot = ctx.Config.Bots.IsBot
 	w.deploy.AutoGrace = deploys.GraceOf(cfg.DeployAutoGraceSecs)
+	w.deploy.SettledFor = deploys.SettledFor(time.Duration(ctx.Config.Display.RefreshSecs) * time.Second)
 	return w
 }
+
+// Flush forgets the settled deploys (workflow.Flusher): r reads them
+// again (a re-run reopens one).
+func (w *Workflow) Flush() { w.deploy.Reset() }
 
 // ReleaseNowRE is the grammar of a release-now comment: the command, a
 // space, and a double-quoted reason of at least minLen characters with
@@ -423,6 +431,20 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		st.scheduledLabel = w.win.ScheduledLabel
 		st.queuesByApproval = w.cfg.ApprovalQueuesForWindow
 	}
+	// who is running which release, when an issue says so: one small
+	// request, beside the release reads (the rows that show it wait for
+	// both)
+	var (
+		leases     map[string]*Lease
+		leaseNotes []string
+		leaseErr   error
+		leaseDone  = make(chan struct{})
+	)
+	go func() {
+		defer close(leaseDone)
+		defer workflow.Recover(&leaseErr)
+		leases, leaseNotes, leaseErr = w.leases(ctx, gh, now)
+	}()
 	var warns []string
 	names, warn := w.repoNames(ctx, gh, now)
 	if warn != "" {
@@ -460,12 +482,11 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 			st.Warnings = warns
 			st.index()
 			w.annotate(st)
+			<-leaseDone // never left reading behind the refresh
 			return st, warns, rateLimit(err)
 		}
 	}
-	// who is running which release, when an issue says so: one small
-	// request, before the rows that show it
-	leases, leaseNotes, leaseErr := w.leases(ctx, gh, now)
+	<-leaseDone
 	if leaseErr != nil {
 		if ghapi.IsRateLimit(leaseErr) {
 			return st, warns, leaseErr // back off, as for the other reads
@@ -483,6 +504,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 	stages := make(map[model.Repo]stageRead, len(names))
 	var stagesMu sync.Mutex
 	var sg sync.WaitGroup
+	slots := make(chan struct{}, stageWorkers)
 	for _, repo := range names {
 		info, ok := data[repo]
 		if !ok || info.Err != nil || info.Archived {
@@ -491,6 +513,8 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		sg.Add(1)
 		go func() {
 			defer sg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			var stage *Stage
 			var err, sinceErr error
 			func() {
@@ -601,6 +625,14 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		}()
 	}
 	dg.Wait()
+	// the cache keeps the merged releases in view, no more
+	inView := map[string]bool{}
+	for _, pr := range st.Releases {
+		if pr.State == "MERGED" && MergeSHA(pr) != "" {
+			inView[deploys.Key(pr.Repo, MergeSHA(pr))] = true
+		}
+	}
+	w.deploy.Prune(inView)
 	for i, pr := range st.Releases {
 		if pr.State != "MERGED" || MergeSHA(pr) == "" {
 			continue
@@ -620,6 +652,10 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 	st.Warnings = warns
 	return st, warns, nil
 }
+
+// stageWorkers bounds the repos whose stage row (a compare and two tag
+// reads, side by side) is read at once.
+const stageWorkers = 4
 
 // rateLimit is err when it is a rate limit, else nil: the one error a
 // Refresh returns rather than turns into a warning.

@@ -267,16 +267,36 @@ func (w *Workflow) ProvidesDeploys() bool { return true }
 
 // ---- refresh (worker goroutine) ----
 
+// ListFree: the refresh starts Refresh beside the list reads, with no
+// list: it then skips the runs the last refresh's list showed, and the
+// fresh list is applied when it lands (Annotate).
+func (w *Workflow) ListFree() bool { return true }
+
 // Refresh reads every configured repo's waiting runs and the pending
-// deployments of each. A repo or a run that can't be read is a warning;
-// a rate limit is returned, with the last good state, so the rows don't
+// deployments of each, less the runs prs already show (nil: the last
+// refresh's list). A repo or a run that can't be read is a warning; a
+// rate limit is returned, with the last good state, so the rows don't
 // blink out while GitHub says wait.
 func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo, prs []*model.PR, _ []*model.Issue) (workflow.State, []string, error) {
+	w.mu.Lock()
+	if prs != nil {
+		w.listed = listedSHAs(prs)
+	}
+	listed := w.listed
+	w.mu.Unlock()
+	return w.read(ctx, gh, listed)
+}
+
+// Annotate keeps this refresh's list once it lands, for the next
+// refresh and the polls between: the runs it shows under a merged PR
+// need no read of their environments. The rows are filtered against the
+// applied list anyway (visible); the state, which the UI may hold
+// already, is not touched here.
+func (w *Workflow) Annotate(prs []*model.PR, _ []*model.Issue, _ workflow.State) {
 	listed := listedSHAs(prs)
 	w.mu.Lock()
 	w.listed = listed
 	w.mu.Unlock()
-	return w.read(ctx, gh, listed)
 }
 
 // read is one pass over the repos: the refresh's, and the poll's between

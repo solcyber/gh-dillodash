@@ -39,6 +39,11 @@ type ListResult struct {
 	// Notes are warnings for the warn line: issues hidden by the token's
 	// permissions, or more open than one page shows.
 	Notes []string
+	// Capped: a search matched more PRs than its page holds (some were
+	// not read). Partial: one of a request's searches failed while the
+	// others answered (its PRs were not read).
+	Capped  bool
+	Partial bool
 	// Err is set when the repo itself was not visible (a typo, or a
 	// fine-grained PAT still pending org approval).
 	Err error
@@ -262,13 +267,13 @@ type Client interface {
 	// most six in flight. A rate limit fails the whole call.
 	ReleasePRs(ctx context.Context, repos []model.Repo, prodBranch, stageBranch string) (map[model.Repo]ReleaseRepo, error)
 
-	// Promotion (the promote workflow). PromotePRs reads one repo's PRs
-	// merged into first and stage since a date and open into stage.
-	// IsAncestor reports a on b's history. PRCommits is a PR's own
+	// Promotion (the promote workflow). PromoteSearch reads the PRs into
+	// one branch of several repos, merged since a moment or open, in one
+	// search where it can (PromoteQuery). IsAncestor reports a on b's history. PRCommits is a PR's own
 	// commits with their parents (up to 250, as GitHub lists them). CommitChange is a commit's
 	// parents and files; BlobAt a path's blob sha at a ref (exists false
 	// on a 404); BlobBase64 a blob's content; BranchHead a branch's tip.
-	PromotePRs(ctx context.Context, repo model.Repo, first, stage, prod string, since time.Time) (PromoteSet, error)
+	PromoteSearch(ctx context.Context, q PromoteQuery) (PromoteFound, error)
 	IsAncestor(ctx context.Context, repo model.Repo, a, b string) (bool, error)
 	PRCommits(ctx context.Context, repo model.Repo, number int) ([]CompareCommit, error)
 	CommitChange(ctx context.Context, repo model.Repo, sha string) (model.CommitChange, error)
@@ -319,8 +324,11 @@ type GitHub struct {
 	lastRate    atomic.Pointer[model.RateLimit]
 	// slots caps the requests in flight (maxInFlight); nil: no cap
 	slots chan struct{}
-	// etags remembers REST GETs for conditional requests
-	etags etagCache
+	// etags remembers REST GETs for conditional requests; discovery
+	// keeps its own (a discovery's reads of every repo in an
+	// organization must not push the refresh's out)
+	etags     etagCache
+	discEtags etagCache
 	// usage counts requests by source (nil: not counted)
 	usage *Usage
 }

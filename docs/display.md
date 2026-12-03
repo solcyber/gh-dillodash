@@ -280,7 +280,9 @@ no repo or number, the status and the points) to measure it.
 The dashboard spends the budget on a screen someone reads:
 
 - **Watched**, it refreshes every `refresh_secs` and polls what moves (a
-  release in flight, a deploy, a run that waits on you) every 30 seconds.
+  release in flight, a deploy, a run that waits on you), each at its own
+  cadence (30 seconds for most); only what is live and due is polled,
+  side by side.
 - **Idle** (no key for `[display] idle_after_secs`), it refreshes half as
   often and polls every two minutes.
 - **Out of focus**, it refreshes a third as often and polls every five
@@ -289,6 +291,13 @@ The dashboard spends the budget on a screen someone reads:
   once, so nobody sees a stale screen.
 
 A deploy is followed by reading its runs, never by whole refreshes. Reads
-are conditional, so an answer that did not change costs nothing. When the
+are conditional, so an answer that did not change costs nothing. Within a
+refresh no read waits on a workflow it does not need: once the list is
+in, its CI, the releases and their CI, and the open detail are read
+beside the slower workflows (promote), and each workflow's own CI as soon
+as that workflow is done. A deploy that succeeded is trusted for
+`refresh_secs` and a minute before it is read again (a failed or
+canceled one for two minutes, so a re-run shows soon), and the caches
+hold only what is on screen. When the
 budget runs ahead of its hour anyway, the governor slows everything
 (`[github] budget_governor`).

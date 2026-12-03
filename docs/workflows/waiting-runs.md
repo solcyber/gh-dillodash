@@ -99,10 +99,12 @@ and its head commit is the merge commit of a merged PR the dashboard lists
 in the same repo, a merged review PR's or a merged release's in the
 `release_pr` section. Those show under their PR, and `D` on that PR
 approves them through its merge commit, so a release's deploy is never
-listed twice. The review PRs' runs are dropped at refresh (their
-environments are not even read); the releases are matched when the list is
-drawn, so a release that has left its section (after `merged_keep_secs`)
-hands its still-waiting runs back to this one.
+listed twice. The workflow starts with the refresh, beside the list
+reads, so the runs the last refresh's list showed are skipped (their
+environments are not even read); the rest are matched against the list
+when it is drawn, the review PRs' and the releases' alike, so a release
+that has left its section (after `merged_keep_secs`) hands its
+still-waiting runs back to this one.
 
 Every other waiting run is listed. A `workflow_dispatch`,
 `repository_dispatch` or `schedule` run from the production branch carries

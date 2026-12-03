@@ -20,16 +20,18 @@ type aheadCache struct {
 	n  map[string]int
 }
 
-// annotate sets ApprovalAhead on every PR whose approval is stale, with
-// one compare call per new (repo, approved, head), side by side.
+// read finds every PR whose approval is stale and reads how far its
+// head is ahead, one compare call per new (repo, approved, head), side
+// by side; apply then sets ApprovalAhead. read only reads the PRs, so
+// it runs beside the workflows; keys[i] is prs[i]'s pair ("" for none).
 // Advisory: a failed compare leaves the count out of the reason and is
 // retried next time.
-func (a *aheadCache) annotate(ctx context.Context, gh ghapi.Client, prs []*model.PR, me string) {
+func (a *aheadCache) read(ctx context.Context, gh ghapi.Client, prs []*model.PR, me string) (keys []string) {
 	type ask struct {
 		repo       model.Repo
 		base, head string
 	}
-	keys := make([]string, len(prs))
+	keys = make([]string, len(prs))
 	asks := map[string]ask{}
 	for i, pr := range prs {
 		s := model.StuckOf(pr, nil, me)
@@ -64,6 +66,23 @@ func (a *aheadCache) annotate(ctx context.Context, gh ghapi.Client, prs []*model
 		}()
 	}
 	wg.Wait()
+	// the cache keeps the pairs in view, no more
+	inView := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		inView[k] = true
+	}
+	a.mu.Lock()
+	for k := range a.n {
+		if !inView[k] {
+			delete(a.n, k)
+		}
+	}
+	a.mu.Unlock()
+	return keys
+}
+
+// apply sets each PR's ApprovalAhead from what read found.
+func (a *aheadCache) apply(prs []*model.PR, keys []string) {
 	for i, pr := range prs {
 		if keys[i] == "" {
 			continue
@@ -80,15 +99,19 @@ func (a *aheadCache) annotate(ctx context.Context, gh ghapi.Client, prs []*model
 // blockedMax bounds the branches whose rules one refresh reads.
 const blockedMax = 12
 
-// annotateBlocked sets BlockedWhy on every PR GitHub blocks: the base
-// branch's rules, read once per branch (side by side; a repeat is a
-// conditional request), against the PR's own checks and reviews.
-// Advisory: rules that can't be read leave the generic reason.
-func annotateBlocked(ctx context.Context, gh ghapi.Client, prs []*model.PR) {
-	type branch struct {
-		repo model.Repo
-		base string
-	}
+// blockedBranch is a base branch whose rules a blocked PR waits on.
+type blockedBranch struct {
+	repo model.Repo
+	base string
+}
+
+// readBlocked reads the base branch's rules of every PR GitHub blocks,
+// once per branch (side by side; a repeat is a conditional request);
+// applyBlocked then sets BlockedWhy against the PR's own checks and
+// reviews. It only reads the PRs. Advisory: rules that can't be read
+// leave the generic reason.
+func readBlocked(ctx context.Context, gh ghapi.Client, prs []*model.PR) map[blockedBranch]model.BranchRules {
+	type branch = blockedBranch
 	want := map[branch]bool{}
 	for _, pr := range prs {
 		if strings.EqualFold(pr.MergeStateStatus, "BLOCKED") && pr.BaseRefName != "" && len(want) < blockedMax {
@@ -96,7 +119,7 @@ func annotateBlocked(ctx context.Context, gh ghapi.Client, prs []*model.PR) {
 		}
 	}
 	if len(want) == 0 {
-		return
+		return nil
 	}
 	var mu sync.Mutex
 	rules := map[branch]model.BranchRules{}
@@ -116,9 +139,14 @@ func annotateBlocked(ctx context.Context, gh ghapi.Client, prs []*model.PR) {
 		}()
 	}
 	wg.Wait()
+	return rules
+}
+
+// applyBlocked sets each blocked PR's BlockedWhy from the rules read.
+func applyBlocked(prs []*model.PR, rules map[blockedBranch]model.BranchRules) {
 	for _, pr := range prs {
 		if strings.EqualFold(pr.MergeStateStatus, "BLOCKED") {
-			pr.BlockedWhy = model.BlockedWhy(pr, rules[branch{pr.Repo, pr.BaseRefName}])
+			pr.BlockedWhy = model.BlockedWhy(pr, rules[blockedBranch{pr.Repo, pr.BaseRefName}])
 		}
 	}
 }

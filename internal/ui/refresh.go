@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/deploys"
 	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -29,6 +31,7 @@ type refreshResult struct {
 	detail      any
 	detailErr   string
 	keepCI      bool // CI met the rate limit: the last clusters stay
+	orgShort    bool // the org search fell short: the next refresh reads the requested repos beside it
 	err         string
 	retryAt     time.Time
 }
@@ -118,6 +121,7 @@ func (m *Model) refresh(again bool) {
 	}
 	ci, ahead, me := m.ci, m.ahead, m.me
 	orgs := m.cfg.Reviews.RequestedOrgs
+	orgShortLast := m.orgShort
 	firstLoad := !m.loaded
 	// one Shared per refresh: two readers of the same URL (two workflows
 	// reading one compare) cost one request
@@ -169,7 +173,13 @@ func (m *Model) refresh(again bool) {
 			defer workflow.Recover(&err)
 			results, err = gh.ListOpen(ctx, repos)
 		}()
-		if len(requested) > 0 {
+		// the requested repos' own search only when the org search
+		// doesn't cover them all, or when it fell short last refresh (it
+		// likely does again: read beside it, not after); else only if it
+		// falls short now (below)
+		orgsCover := ownersCovered(requested, orgs)
+		rqRead := len(requested) > 0 && (!orgsCover || orgShortLast)
+		if rqRead {
 			lists.Add(1)
 			go func() {
 				defer lists.Done()
@@ -196,6 +206,17 @@ func (m *Model) refresh(again bool) {
 			}()
 		}
 		lists.Wait()
+		ogShort := og.Capped || og.Partial || (ogErr != nil && !ghapi.IsRateLimit(ogErr))
+		out.orgShort = ogShort
+		if len(requested) > 0 && orgsCover && ogShort && !rqRead {
+			// the org search left PRs out (it hit its page, or one of its
+			// searches failed) or failed whole: the requested repos are
+			// read on their own after all
+			func() {
+				defer workflow.Recover(&rqErr)
+				rq, rqErr = gh.ListRequested(ctx, requested)
+			}()
+		}
 		if err != nil {
 			out.err = err.Error()
 			if e, ok := ghapi.AsError(err); ok && e.IsRateLimit() {
@@ -287,8 +308,6 @@ func (m *Model) refresh(again bool) {
 				warns = append(warns, og.Notes...)
 			}
 		}
-		ahead.annotate(ghapi.WithSource(ctx, "ahead"), gh, out.allPRs, me)
-		annotateBlocked(ghapi.WithSource(ctx, "blocked"), gh, out.allPRs)
 		sort.SliceStable(out.allPRs, func(i, j int) bool {
 			return out.allPRs[i].CreatedAt.Before(out.allPRs[j].CreatedAt)
 		})
@@ -301,6 +320,69 @@ func (m *Model) refresh(again bool) {
 			// worker goes on annotating these PRs.
 			m.send(refreshListMsg{allPRs: clonePRList(out.allPRs), issues: append([]*model.Issue(nil), out.issues...)})
 		}
+		// the workflows that read the list start now; everything else
+		// the list unlocks runs beside them: no read waits on a workflow
+		// it doesn't need (the slowest, promote, holds up nothing but
+		// its own rows)
+		running.Continue(out.allPRs, out.issues)
+		var (
+			side     sync.WaitGroup
+			aheadKey []string
+			rules    map[blockedBranch]model.BranchRules
+			now      = clock.Now()
+			fetch    = gh.WorkflowRuns
+			ciCtx    = ghapi.WithSource(ctx, "ci")
+			wfNames  = wf.Names()
+			parts    = make([]ciPart, 1+len(wfNames))
+			fort     map[model.Repo]ghapi.FortressData
+			fortErr  error
+			detail   any
+			derr     error
+		)
+		parts[0].prs = out.allPRs
+		run := func(f func(), errp *error) {
+			side.Add(1)
+			go func() {
+				defer side.Done()
+				if errp != nil {
+					defer workflow.Recover(errp)
+				} else {
+					defer func() { _ = recover() }() // advisory: a panic is nothing read
+				}
+				f()
+			}()
+		}
+		// these only read the PRs (the workflows and Finish write them,
+		// after): the counts and reasons are set once everything is in
+		run(func() { aheadKey = ahead.read(ghapi.WithSource(ctx, "ahead"), gh, out.allPRs, me) }, nil)
+		run(func() { rules = readBlocked(ghapi.WithSource(ctx, "blocked"), gh, out.allPRs) }, nil)
+		// the list's CI, and each workflow's own PRs' (the releases) as
+		// soon as that workflow is done
+		run(func() { parts[0].read(ciCtx, ci, now, fetch) }, &parts[0].err)
+		for i, name := range wfNames {
+			p := &parts[i+1]
+			run(func() {
+				if st, ok := running.Await(name); ok {
+					if c, ok := st.(workflow.CIProvider); ok && c != nil {
+						p.prs = c.CIPRs()
+						p.read(ciCtx, ci, now, fetch)
+					}
+				}
+			}, &p.err)
+		}
+		if wantFortress {
+			run(func() { fort, fortErr = gh.Fortress(ctx, repos) }, &fortErr)
+		}
+		if detailNumber != 0 {
+			run(func() {
+				if detailKind == "issue" {
+					detail, derr = gh.IssueDetail(ctx, detailRepo, detailNumber)
+				} else {
+					detail, derr = fetchPRDetail(ghapi.WithSource(ctx, "detail"), gh, wf, detailRepo, detailNumber, detailListed)
+				}
+			}, &derr)
+		}
+		side.Wait()
 		states, wfWarns, wfErr := running.Finish(out.allPRs, out.issues)
 		running = nil
 		out.wfStates = states
@@ -311,10 +393,11 @@ func (m *Model) refresh(again bool) {
 			out.retryAt = e.RetryAt
 			warns = append([]string{"rate limited — workflow data paused until " + e.RetryAt.Local().Format("15:04:05")}, warns...)
 		}
-		// one CI pass for the review PRs and the PRs the workflows contribute
-		// (releases): one cache, one set of live SHAs, one Actions call per SHA
-		ciPRs := append(append([]*model.PR{}, out.allPRs...), wf.CIPRs(states)...)
-		clusters, ciWarn, err := ci.Annotate(ghapi.WithSource(ctx, "ci"), clock.Now(), ciPRs, gh.WorkflowRuns)
+		ahead.apply(out.allPRs, aheadKey)
+		applyBlocked(out.allPRs, rules)
+		// one CI cache for the review PRs and the PRs the workflows
+		// contribute (releases), pruned to the shas read this refresh
+		ciWarn, err := ciLand(ci, parts, out)
 		if e, ok := ghapi.AsError(err); ok && e.IsRateLimit() {
 			// the list and the workflows are read: they land, the last
 			// CI stays on screen, and the next refresh waits for the
@@ -328,38 +411,22 @@ func (m *Model) refresh(again bool) {
 		} else if err != nil {
 			out.err = err.Error()
 			return
-		} else {
-			out.ci = map[model.Ident]model.CICluster{}
-			for i, pr := range ciPRs {
-				out.ci[pr.Ident()] = clusters[i]
-				if i >= len(out.allPRs) {
-					pr.Set(workflow.CIKey, clusters[i]) // a workflow's PR: its renderers read Ext
-				}
-			}
 		}
 		if ciWarn != "" {
 			warns = append([]string{"degraded: " + ciWarn}, warns...)
 		}
 		if wantFortress {
-			fort, err := gh.Fortress(ctx, repos)
-			if err != nil {
-				if e, ok := ghapi.AsError(err); ok && e.IsRateLimit() && e.RetryAt.After(out.retryAt) {
+			if fortErr != nil {
+				if e, ok := ghapi.AsError(fortErr); ok && e.IsRateLimit() && e.RetryAt.After(out.retryAt) {
 					out.retryAt = e.RetryAt // the map waits; the rest lands
 				}
-				warns = append(warns, "fortress: "+err.Error())
+				warns = append(warns, "fortress: "+fortErr.Error())
 			} else {
 				out.fortress, out.hasFortress = fort, true
 			}
 		}
 		out.warn = strings.Join(warns, "; ")
 		if detailNumber != 0 {
-			var d any
-			var derr error
-			if detailKind == "issue" {
-				d, derr = gh.IssueDetail(ctx, detailRepo, detailNumber)
-			} else {
-				d, derr = fetchPRDetail(ghapi.WithSource(ctx, "detail"), gh, wf, detailRepo, detailNumber, detailListed)
-			}
 			if derr != nil {
 				if e, ok := ghapi.AsError(derr); ok && e.IsRateLimit() {
 					out.err, out.retryAt = derr.Error(), e.RetryAt
@@ -368,10 +435,113 @@ func (m *Model) refresh(again bool) {
 				// the list refreshed fine; don't throw it away
 				out.detailErr = derr.Error()
 			} else {
-				out.detail = d
+				out.detail = detail
 			}
 		}
 	}()
+}
+
+// ciPart is one part of a refresh's CI pass: the list's PRs, or one
+// workflow's, read as soon as they are known.
+type ciPart struct {
+	prs      []*model.PR
+	clusters []model.CICluster
+	warn     string
+	live     map[string]bool
+	err      error
+}
+
+// read is the part's CI (AnnotatePart: the cache is pruned once, by
+// ciLand).
+func (p *ciPart) read(ctx context.Context, ci *ghapi.CIFallback, now time.Time, fetch ghapi.RunsFunc) {
+	if len(p.prs) == 0 {
+		return
+	}
+	p.clusters, p.warn, p.live, p.err = ci.AnnotatePart(ctx, now, p.prs, fetch)
+}
+
+// ciLand puts every part's clusters on the result (a workflow's PRs
+// carry theirs in Ext, for its renderers), prunes the cache to the shas
+// read, and returns the first warning in part order. The first error
+// (only ever a rate limit) leaves the clusters off: the last ones stay.
+func ciLand(ci *ghapi.CIFallback, parts []ciPart, out *refreshResult) (string, error) {
+	for _, p := range parts {
+		if p.err != nil {
+			return "", p.err
+		}
+	}
+	out.ci = map[model.Ident]model.CICluster{}
+	live := map[string]bool{}
+	warn := ""
+	for i, p := range parts {
+		for j, pr := range p.prs {
+			if j >= len(p.clusters) {
+				break
+			}
+			out.ci[pr.Ident()] = p.clusters[j]
+			if i > 0 {
+				pr.Set(workflow.CIKey, p.clusters[j]) // a workflow's PR: its renderers read Ext
+			}
+		}
+		maps.Copy(live, p.live)
+		if warn == "" {
+			warn = p.warn
+		}
+	}
+	ci.Prune(live)
+	return warn, nil
+}
+
+// ownersCovered reports whether every requested repo's owner is one of
+// the requested orgs: the org search then finds their PRs too, and the
+// requested repos need no search of their own.
+func ownersCovered(requested []model.Repo, orgs []string) bool {
+	if len(orgs) == 0 {
+		return false
+	}
+	for _, r := range requested {
+		if !slices.ContainsFunc(orgs, func(o string) bool { return strings.EqualFold(o, r.Owner) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// pruneInView keeps the session's per-PR memory to what is in view (the
+// list, the workflows' PRs, the open detail): the approvals given here
+// and the deploys D read.
+func (m *Model) pruneInView() {
+	states := make(map[string]workflow.State, len(m.wfState))
+	for k, v := range m.wfState {
+		states[k] = v
+	}
+	ids := map[model.Ident]bool{}
+	deps := map[string]bool{}
+	note := func(p *model.PR) {
+		if p == nil {
+			return
+		}
+		ids[p.Ident()] = true
+		if sha := mergeSHA(p); sha != "" {
+			deps[deploys.Key(m.repoOf(p), sha)] = true
+		}
+	}
+	for _, p := range m.allPRs {
+		note(p)
+	}
+	for _, p := range m.wf.CIPRs(states) {
+		note(p)
+	}
+	if p, ok := m.detail.(*model.PR); ok {
+		note(p)
+	}
+	note(m.detailListed)
+	for id := range m.approvedByMe {
+		if !ids[id] {
+			delete(m.approvedByMe, id)
+		}
+	}
+	m.deployCache.Prune(deps)
 }
 
 // fetchPRDetail is the detail query plus the workflows' enrichment; the
@@ -430,10 +600,15 @@ func (m *Model) applyRefresh(out *refreshResult) {
 		}
 		seq := m.msgSeq
 		m.wf.ApplyAll(m, out.wfStates)
+		m.orgShort = out.orgShort
+		// after ApplyAll: a workflow that gave no state this time keeps
+		// its last one, and its PRs stay in view
+		m.pruneInView()
 		// a workflow that spoke while applying (a release landed, or
 		// FAILED) keeps its message over this pass's own
 		spoke := m.msgSeq != seq
 		m.refreshSeq++
+		m.wf.Polled(pollClock())
 		m.schedulePoll() // the refresh re-derived everything a poll watches
 		if out.hasFortress && m.fortress != nil {
 			m.fortress.data = out.fortress

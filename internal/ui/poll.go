@@ -28,25 +28,29 @@ type pollResult struct {
 
 type pollDoneMsg struct{ out *pollResult }
 
-// schedulePoll arms the next poll from the workflows' cadence, or
-// disarms it when nothing is in flight.
+// pollClock is the frame clock as a time, for the workflows' poll
+// bookkeeping (each poller's last read).
+func pollClock() time.Time { return time.Unix(0, int64(fx.Now()*float64(time.Second))) }
+
+// schedulePoll arms the next poll for the first poller due, each at its
+// own cadence, or disarms it when nothing is in flight.
 func (m *Model) schedulePoll() {
-	d := m.pollEvery(m.wf.PollEvery(m))
-	if d <= 0 {
+	d, ok := m.wf.NextPoll(m, pollClock(), m.pollEvery)
+	if !ok {
 		m.nextPollAt = 0
 		return
 	}
 	m.nextPollAt = fx.Now() + d.Seconds()
 }
 
-// pollSooner re-arms the poll when the workflows' cadence now asks for
-// it sooner than it is armed (an action quickened a poller).
+// pollSooner re-arms the poll when a poller is now due sooner than it
+// is armed (an action quickened one).
 func (m *Model) pollSooner() {
 	if m.polling {
 		return
 	}
-	d := m.pollEvery(m.wf.PollEvery(m))
-	if d <= 0 {
+	d, ok := m.wf.NextPoll(m, pollClock(), m.pollEvery)
+	if !ok {
 		return
 	}
 	if at := fx.Now() + d.Seconds(); m.nextPollAt == 0 || at < m.nextPollAt {
@@ -56,15 +60,21 @@ func (m *Model) pollSooner() {
 
 func (m *Model) pollDue() bool { return m.nextPollAt > 0 && fx.Now() >= m.nextPollAt }
 
-// poll starts one poll cycle. A refresh in flight re-derives everything
-// a poll watches and re-arms the poll when it lands, so the cycle is
-// skipped under one; a rate-limit wall pushes it past the wall.
+// poll starts one poll cycle: the live pollers that are due, side by
+// side. A refresh in flight re-derives everything a poll watches and
+// re-arms the poll when it lands, so the cycle is skipped under one; a
+// rate-limit wall pushes it past the wall.
 func (m *Model) poll() {
 	if m.polling || m.refreshing {
 		return
 	}
 	if hold := m.backoff.RateLimitWait(clock.Now()); hold > 0 {
 		m.nextPollAt = fx.Now() + hold.Seconds() + 1
+		return
+	}
+	due := m.wf.DuePollers(m, pollClock(), m.pollEvery)
+	if len(due) == 0 {
+		m.schedulePoll() // nothing due (one went idle): the next one, or none
 		return
 	}
 	m.polling = true
@@ -79,7 +89,7 @@ func (m *Model) poll() {
 			}
 			m.send(pollDoneMsg{out})
 		}()
-		patches, err := wf.PollAll(ctx, gh)
+		patches, err := wf.PollAll(ctx, gh, due)
 		out.patches = patches
 		if err != nil {
 			out.err = err.Error()
