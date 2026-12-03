@@ -238,6 +238,9 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 		fmt.Fprintf(w, "  %-20s %s%s\n", name, state, detail)
 	}
 	on("terraform_approve", cfg.TerraformApprove != nil, "")
+	if g := approveGates(cfg.TerraformApprove); g != "" {
+		fmt.Fprintf(w, "    before A posts: %s\n", g)
+	}
 	if m := cfg.MaintenanceWindow; m != nil {
 		on("maintenance_window", true, fmt.Sprintf("  manifests in %s, %s, window %s-%s", m.ManifestRepo, m.Timezone, m.Start, m.End))
 	} else {
@@ -249,6 +252,7 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 			repos = joinRepos(r.Repos)
 		}
 		on("release_pr", true, "  repos: "+repos+releaseReach(cfg))
+		fmt.Fprintf(w, "    blocked before NOW: %s\n", releaseGates(r))
 		manifestReach(ctx, w, cfg, gh)
 	} else {
 		on("release_pr", false, "")
@@ -303,6 +307,41 @@ func plural(n int, what string) string {
 		return "1 " + what
 	}
 	return fmt.Sprintf("%d %ss", n, what)
+}
+
+// approveGates is what terraform_approve checks before A posts, beside
+// the plan (preflight_workflow, refuse_conflicting); "" when neither is
+// set.
+func approveGates(ta *config.TerraformApproveConfig) string {
+	if ta == nil {
+		return ""
+	}
+	var g []string
+	if ta.PreflightWorkflow != "" {
+		g = append(g, ta.PreflightWorkflow+" passed on the head (preflight_workflow)")
+	}
+	if ta.RefuseConflicting {
+		g = append(g, "no conflict with the base (refuse_conflicting)")
+	}
+	return strings.Join(g, "; ")
+}
+
+// releaseGates is what reads a release blocked before NOW: its body's
+// gate lines (required_line, blocked_line, unblocked_line) and a
+// conflict with its base.
+func releaseGates(r *config.ReleasePRConfig) string {
+	var g []string
+	if r.RequiredLine != nil {
+		g = append(g, "no line matching required_line")
+	}
+	if r.BlockedLine != nil {
+		s := "a line matching blocked_line"
+		if r.UnblockedLine != nil {
+			s += " with none matching unblocked_line"
+		}
+		g = append(g, s)
+	}
+	return strings.Join(append(g, "a conflict with "+r.ProductionBranch), "; ")
 }
 
 // releaseReach is the release_pr line's tail: where /release-now is

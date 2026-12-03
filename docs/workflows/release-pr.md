@@ -411,6 +411,23 @@ review that does not stand. dillodash shows why and what moves it on:
 
   Both are off by default. dillodash never edits a release's body: the
   line that unblocks it is the author's or the tooling's to add.
+- **No gate line at all.** With `required_line` (a regular expression
+  matched per line, off by default), a release whose body has no
+  matching line reads blocked the same way, with the reason `no gate
+  line`: the row's chip, the turn, the NOW warning and the whole-set
+  NOW all say so. An `unblocked_line` does not clear it: the release
+  tooling has to write the gate line, so a re-cut does.
+
+  ```toml
+  [workflows.release_pr]
+  required_line = '^\*\*Gate [0-9.]+: '   # any gate verdict line
+  ```
+
+- **A conflict with the production branch.** A release GitHub reports
+  as conflicting with its base reads `blocked: conflicts with main`
+  before NOW and is left out of the whole-set NOW: the release job, and
+  GitHub's merge, refuse it until it is re-cut. GitHub's `UNKNOWN`
+  (still computing) is not a conflict.
 
 ## Live progress
 
