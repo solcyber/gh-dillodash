@@ -183,7 +183,7 @@ func clusterRuns(runs []model.WorkflowRun, now time.Time) ciEntry {
 	var chars []byte
 	failed := []string{}
 	settled := true
-	for _, r := range model.LatestPerWorkflow(runs, nil) {
+	for _, r := range model.LatestPerWorkflow(runs, nil, model.SiblingWindow) {
 		g := model.CIGlyph(r.Status, r.Conclusion)
 		chars = append(chars, g)
 		if g == model.CIFail {

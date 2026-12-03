@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // CI glyphs: + pass, x fail, . queued, ~ running, - skipped, ? unknown.
@@ -112,17 +113,13 @@ func ClusterCI(pr *PR) (c CICluster, ok bool) {
 	}
 	var chars []byte
 	failed := []string{}
-	// a canceled check run gives way to another run of the same check on
-	// this commit that did something: two runs of one workflow started
-	// together, one canceled by its concurrency group, list both
-	ran := map[string]bool{}
-	for _, cx := range head.Rollup.Contexts.Nodes {
-		if cx.Typename == "CheckRun" && !strings.EqualFold(cx.Conclusion, "CANCELLED") {
-			ran[cx.Name] = true
-		}
-	}
-	for _, cx := range head.Rollup.Contexts.Nodes {
-		if cx.Typename == "CheckRun" && strings.EqualFold(cx.Conclusion, "CANCELLED") && ran[cx.Name] {
+	// a canceled check run gives way to a sibling: a run of the same
+	// check in the same workflow on this commit, started near it, that
+	// did something (two runs of one workflow started together, one
+	// canceled by its concurrency group, list both)
+	nodes := head.Rollup.Contexts.Nodes
+	for _, cx := range nodes {
+		if cx.Typename == "CheckRun" && idleCheck(cx) && hasSibling(cx, nodes) {
 			continue
 		}
 		if cx.Typename == "" {
@@ -224,4 +221,40 @@ func DecisionLabel(pr *PR, me string, localApproved bool) string {
 		return LabelChanges
 	}
 	return LabelAwaiting
+}
+
+// SiblingWindow is how close two runs of one workflow must start for a
+// canceled one to give way to the other: concurrency-group pairs start
+// together, while a run canceled well after (a hung job, a timeout) is a
+// signal of its own.
+const SiblingWindow = 5 * time.Minute
+
+func idleCheck(cx CheckContext) bool {
+	return strings.EqualFold(cx.Conclusion, "CANCELLED")
+}
+
+// hasSibling: another run of cx's check, in the same workflow, started
+// within SiblingWindow of it (when both say when), that was neither
+// canceled nor skipped.
+func hasSibling(cx CheckContext, nodes []CheckContext) bool {
+	for _, o := range nodes {
+		if o.Typename != "CheckRun" || o.Name != cx.Name || o.WorkflowName() != cx.WorkflowName() {
+			continue
+		}
+		if idleCheck(o) || strings.EqualFold(o.Conclusion, "SKIPPED") {
+			continue
+		}
+		if !cx.StartedAt.IsZero() && !o.StartedAt.IsZero() && absDur(cx.StartedAt.Sub(o.StartedAt)) > SiblingWindow {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func absDur(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }

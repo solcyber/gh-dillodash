@@ -327,7 +327,7 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 	}
 	keep := map[string]bool{}
 	for i, c := range changes {
-		keep[runsKey(repo, c.SHA())] = true
+		keep[runsKey(repo, c.SHA(), w.tierName(c))] = true
 		if runErrs[i] != nil {
 			set.Notes = append(set.Notes, fmt.Sprintf("promote: %s #%d's runs: %s", repo.Name, c.Number(), runErrs[i]))
 			continue
@@ -490,7 +490,7 @@ func (w *Workflow) tierRuns(ctx context.Context, gh ghapi.Client, repo model.Rep
 	if sha == "" {
 		return nil, starvedJob{}, nil
 	}
-	key := runsKey(repo, sha)
+	key := runsKey(repo, sha, branch)
 	w.mu.Lock()
 	c, ok := w.runs[key]
 	w.mu.Unlock()
@@ -537,7 +537,11 @@ type starvedJob struct {
 	waited time.Duration
 }
 
-func runsKey(repo model.Repo, sha string) string { return repo.String() + "@" + sha }
+// runsKey keys a commit's runs by tier too: they are filtered by the
+// tier's branch, so one commit on two tiers is two entries.
+func runsKey(repo model.Repo, sha, branch string) string {
+	return repo.String() + "@" + sha + "|" + branch
+}
 
 // pruneRuns keeps only the runs of the commits a repo's refresh read
 // (the rest left the list), so the cache doesn't grow for the session.
@@ -587,7 +591,7 @@ func tierRunsOf(all []model.WorkflowRun, branch string) []model.WorkflowRun {
 			return false
 		}
 		return r.Event != "push" || branch == "" || r.HeadBranch == "" || r.HeadBranch == branch
-	})
+	}, 0)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }

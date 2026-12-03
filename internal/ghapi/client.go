@@ -625,7 +625,11 @@ func (c *GitHub) graphql(ctx context.Context, query string, variables map[string
 		if e, ok := AsError(err); ok {
 			status = e.Status
 		}
-		c.usage.recordGQLFail(ctx, query, status, IsRateLimit(err))
+		// a canceled context never sent it (or no longer waits for it):
+		// no line, or the trace counts a request that never went out
+		if !errors.Is(err, context.Canceled) {
+			c.usage.recordGQLFail(ctx, query, status, IsRateLimit(err))
+		}
 		return nil, nil, err
 	}
 	var out struct {
