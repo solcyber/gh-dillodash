@@ -285,6 +285,13 @@ type TerraformApproveConfig struct {
 	OutsideWindowFlag      string
 	OutsideWindowMinReason int
 	CeremonyWindow         *CeremonyWindow // nil = no window restriction
+	// PreflightWorkflow is the Actions workflow file ("preflight.yml")
+	// whose run must succeed on the PR's head before the validator takes
+	// an approve; "" = no such gate.
+	PreflightWorkflow string
+	// RefuseConflicting: the validator refuses an approve on a PR that
+	// conflicts with its base, so A says so instead of posting.
+	RefuseConflicting bool
 }
 
 // MaintenanceWindowConfig is [workflows.maintenance_window].

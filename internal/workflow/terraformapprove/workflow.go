@@ -84,7 +84,8 @@ func (w *Workflow) BotLogins() []string { return []string{w.cfg.DigestBot} }
 
 // ChipStyles styles the two labels like "awaiting review".
 func (w *Workflow) ChipStyles() map[string]string {
-	return map[string]string{AppliedLabel: "chip.await", RequeueLabel: "chip.await"}
+	return map[string]string{AppliedLabel: "chip.await", RequeueLabel: "chip.await",
+		PreflightRunningLabel: "chip.state", PreflightFailedLabel: "chip.fail"}
 }
 
 // NeedsYou counts both labels as needing the viewer.
@@ -113,13 +114,23 @@ func (w *Workflow) Classify(pr, listed *model.PR, me string, localApproved bool)
 	if GateApplied(ctx, w.cfg) {
 		return &workflow.Classification{Label: AppliedLabel, Style: "chip.await", NeedsYou: true}
 	}
+	// preflight not green on the head: nobody can approve it yet
+	if p, ok := PreflightOf(pr, listed); ok {
+		switch p.State {
+		case PreflightRunning:
+			return &workflow.Classification{Label: PreflightRunningLabel, Style: "chip.state"}
+		case PreflightFailed:
+			return &workflow.Classification{Label: PreflightFailedLabel, Style: "chip.fail"}
+		}
+	}
 	return nil
 }
 
 // EnrichDetail stores the ids of the plan workflow's runs for the PR's
 // head (HeadPlanRuns), which retire digests a run for an older head
-// posted. Advisory: on any error it is left out and the validator stays
-// the backstop.
+// posted, and, with preflight_workflow set, the preflight verdict on the
+// head (ExtPreflight). Advisory: on any error both are left out (A reads
+// preflight again before posting) and the validator stays the backstop.
 func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed *model.PR) {
 	if pr.HeadRefOid == "" || gh == nil {
 		return
@@ -136,6 +147,9 @@ func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed
 		}
 	}
 	pr.Set(HeadPlanRuns, ids)
+	if w.cfg.PreflightWorkflow != "" {
+		pr.Set(ExtPreflight, preflightFromHeadRuns(runs, w.cfg.PreflightWorkflow, pr.HeadRefOid))
+	}
 }
 
 // ---- detail card ----
@@ -224,6 +238,9 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 	state := pr.State
 	if state == "" {
 		state = "OPEN"
+	}
+	if anyLive && !allApplied && state == "OPEN" {
+		out = append(out, w.gateLines(pr, listed, width, inner)...)
 	}
 	if anyLive && allApplied && state == "OPEN" {
 		out = append(out, scenes.CardLines([]text.Seg{
@@ -344,6 +361,17 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		app.OK(fmt.Sprintf("review-approved %s as %s (no %s posted — no live plan)", where, me, cmd))
 		app.Celebrate(false)
 		app.Refresh(true)
+		return true
+	}
+
+	// What the validator refuses whatever the plan: say it and post
+	// nothing (a plain review above is not an approve and is unaffected).
+	if why := w.conflictRefusal(pr); why != "" {
+		app.Notice(where + " " + why)
+		return true
+	}
+	if why := w.preflightRefusal(app, pr, listed); why != "" {
+		app.Notice(why)
 		return true
 	}
 

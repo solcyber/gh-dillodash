@@ -711,6 +711,12 @@ func (p *parser) parseTerraformApprove(wt *table, cfg *Config) {
 	w.ConfirmDestroysFlag = t.nonEmpty("confirm_destroys_flag", w.ConfirmDestroysFlag)
 	w.OutsideWindowFlag = t.nonEmpty("outside_window_flag", w.OutsideWindowFlag)
 	w.OutsideWindowMinReason = t.atLeastOne("outside_window_min_reason", w.OutsideWindowMinReason)
+	w.PreflightWorkflow = strings.TrimSpace(t.str("preflight_workflow", w.PreflightWorkflow))
+	if strings.Contains(w.PreflightWorkflow, "/") {
+		t.errf("preflight_workflow", "a workflow file name such as \"preflight.yml\", not a path")
+		w.PreflightWorkflow = ""
+	}
+	w.RefuseConflicting = t.boolean("refuse_conflicting", w.RefuseConflicting)
 
 	if raw, ok := t.get("ceremony_window"); ok {
 		m, isTable := raw.(map[string]any)
