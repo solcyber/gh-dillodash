@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
@@ -44,6 +45,13 @@ type Workflow struct {
 	cfg    *config.TerraformApproveConfig
 	window *config.MaintenanceWindowConfig // nil = no window workflow
 	hooks  *markdown.Hooks
+
+	// reviewOwed holds the PRs whose /approve posted this session but
+	// whose review approval then failed, by head: the row reads approved
+	// (the command is the operative approval), so without this the next
+	// A would say "your review stands" and the merge would never get it.
+	owedMu     sync.Mutex
+	reviewOwed map[model.Ident]string
 }
 
 func init() {
@@ -274,6 +282,19 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	me := app.Me()
 	where := model.Ref(pr.Repo, pr.Number, app.MultiRepo())
 	cmd := cfg.ApproveCommand
+	if w.owesReview(pr, me) {
+		pick := app.Pick(fmt.Sprintf("your %s on %s posted, but its review approval failed", cmd, where),
+			[]string{"submit the review approval now (no second " + cmd + ")", "go on to the plans"})
+		switch pick {
+		case 0:
+			w.retryReview(app, pr, where)
+			return true
+		case 1:
+		default:
+			app.Notice("approve canceled")
+			return true
+		}
+	}
 	// Your review may already stand (a plan queued for a window you now
 	// apply NOW): the command is still offered, the review is not repeated.
 	reviewed := workflow.IApproved(app, pr)
@@ -536,6 +557,11 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		app.Flash(fmt.Sprintf("posted %s — approving the review...", cmd))
 		if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
 			reviewNote = fmt.Sprintf(" (review approval failed: %s)", err)
+			if ghapi.Ambiguous(err) || ghapi.IsRateLimit(err) {
+				// a passing failure: A offers the review again
+				reviewNote = fmt.Sprintf(" (review approval failed: %s — A offers it again)", err)
+				w.noteReviewOwed(pr)
+			}
 		}
 	}
 	flagNote := ""
@@ -628,4 +654,50 @@ func appliesWhat(c Candidate) string {
 		return fmt.Sprintf("%s and %d more", strings.Join(names[:3], ", "), len(names)-3)
 	}
 	return strings.Join(names, ", ")
+}
+
+// noteReviewOwed records that pr's review approval failed after its
+// /approve posted, at the head on screen.
+func (w *Workflow) noteReviewOwed(pr *model.PR) {
+	w.owedMu.Lock()
+	defer w.owedMu.Unlock()
+	if w.reviewOwed == nil {
+		w.reviewOwed = map[model.Ident]string{}
+	}
+	w.reviewOwed[model.Ident{Repo: pr.Repo, Number: pr.Number}] = pr.HeadRefOid
+}
+
+// owesReview: pr's review approval failed after its /approve, the head
+// is still the one approved (a push needs a new plan anyway), and GitHub
+// doesn't show your approval since (a review that landed after all, or
+// one given on the web).
+func (w *Workflow) owesReview(pr *model.PR, me string) bool {
+	w.owedMu.Lock()
+	defer w.owedMu.Unlock()
+	id := model.Ident{Repo: pr.Repo, Number: pr.Number}
+	head, ok := w.reviewOwed[id]
+	if ok && (model.ShaMoved(head, pr.HeadRefOid) || pr.MyApprovalStands(me)) {
+		delete(w.reviewOwed, id)
+		return false
+	}
+	return ok
+}
+
+// retryReview offers the review approval the merge still needs: the
+// /approve stands and is not posted again.
+func (w *Workflow) retryReview(app workflow.App, pr *model.PR, where string) {
+	app.Flash(fmt.Sprintf("approving %s as %s...", where, app.Me()))
+	if !workflow.HeadStill(app, pr, "review approval") {
+		return
+	}
+	if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
+		app.Fail(fmt.Sprintf("review approval of %s failed again: %s — A tries again", where, err))
+		return
+	}
+	w.owedMu.Lock()
+	delete(w.reviewOwed, model.Ident{Repo: pr.Repo, Number: pr.Number})
+	w.owedMu.Unlock()
+	app.OK(fmt.Sprintf("review-approved %s as %s (the %s stands)", where, app.Me(), w.cfg.ApproveCommand))
+	app.BumpDetail()
+	app.Refresh(true)
 }

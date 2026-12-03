@@ -35,14 +35,15 @@ type TeamMembership struct {
 // TeamMember reads org/team, then login's membership in it. A 403 or 404
 // on the team itself means the token cannot see it (unreadable, no
 // error); a 404 on the membership, with the team readable, means login
-// is not a member.
+// is not a member. A rate-limited 403 is an error, not "unreadable": the
+// caller would otherwise remember a passing limit as the token's reach.
 func (c *GitHub) TeamMember(ctx context.Context, org, team, login string) (TeamMembership, error) {
 	base := "orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(team)
 	var t struct {
 		Slug string `json:"slug"`
 	}
 	if err := c.restJSON(ctx, http.MethodGet, base, nil, &t); err != nil {
-		if e, ok := AsError(err); ok && (e.Status == http.StatusForbidden || e.Status == http.StatusNotFound) {
+		if e, ok := AsError(err); ok && !e.IsRateLimit() && (e.Status == http.StatusForbidden || e.Status == http.StatusNotFound) {
 			return TeamMembership{}, nil
 		}
 		return TeamMembership{}, err
@@ -51,7 +52,7 @@ func (c *GitHub) TeamMember(ctx context.Context, org, team, login string) (TeamM
 		State string `json:"state"`
 	}
 	if err := c.restJSON(ctx, http.MethodGet, base+"/memberships/"+url.PathEscape(login), nil, &m); err != nil {
-		if e, ok := AsError(err); ok {
+		if e, ok := AsError(err); ok && !e.IsRateLimit() {
 			switch e.Status {
 			case http.StatusNotFound:
 				return TeamMembership{Readable: true}, nil

@@ -109,11 +109,11 @@ func StageUnits(compare ghapi.CompareResult, goTags, holdTags []string, goPrefix
 			}
 		}
 		out.Units++
-		switch {
-		case n != "" && goSet[n]:
-			out.Go++
+		switch { // both tags: held, as the cut reads it
 		case n != "" && holdSet[n]:
 			out.Hold++
+		case n != "" && goSet[n]:
+			out.Go++
 		default:
 			out.Untagged++
 		}

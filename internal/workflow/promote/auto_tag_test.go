@@ -94,7 +94,7 @@ func TestAutoTagChips(t *testing.T) {
 }
 
 // TestAutoTagFlipOnly: on a tagged unit P offers the flip alone and says
-// tagging is automatic; the flip deletes the old tag, then tags.
+// tagging is automatic; the flip tags, then deletes the old tag.
 func TestAutoTagFlipOnly(t *testing.T) {
 	w, app := newWF(t)
 	selectChange(app, stageUnit("hold", "success"))
@@ -106,7 +106,7 @@ func TestAutoTagFlipOnly(t *testing.T) {
 	if !strings.Contains(app.Menus[0][0], "tagging is automatic") || !strings.Contains(app.Menus[0][0], "P only flips it") {
 		t.Errorf("the title says why: %q", app.Menus[0][0])
 	}
-	if c := app.Fake.Calls; len(c) != 2 || c[0].Op != "delete_ref" || c[0].Ref != "tags/hold/301" || c[1].Ref != "go/301" {
+	if c := app.Fake.Calls; len(c) != 2 || c[0].Ref != "go/301" || c[1].Op != "delete_ref" || c[1].Ref != "tags/hold/301" {
 		t.Fatalf("flip calls %+v; log %v", c, app.Log)
 	}
 }

@@ -136,6 +136,11 @@ type Client struct {
 	BlobSHAs map[string]string
 	BlobData map[string]string
 	Heads    map[string]string
+	// HeadReads, then AnyHead, are the heads PRHead answers for a PR not
+	// in PRs: a test that hands a workflow its PR directly says what
+	// GitHub would answer when the head is read again before a post.
+	HeadReads map[model.Ident]string
+	AnyHead   string
 	// NextPR is the number CreatePR hands back (0: 900).
 	NextPR int
 
@@ -434,8 +439,15 @@ func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (strin
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	p, ok := f.PRs[model.Ident{Repo: repo, Number: number}]
+	id := model.Ident{Repo: repo, Number: number}
+	p, ok := f.PRs[id]
 	if !ok {
+		if h, ok := f.HeadReads[id]; ok {
+			return h, "OPEN", nil
+		}
+		if f.AnyHead != "" {
+			return f.AnyHead, "OPEN", nil
+		}
 		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
 	}
 	return p.HeadRefOid, p.State, nil

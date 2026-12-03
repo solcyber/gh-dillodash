@@ -179,7 +179,13 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		}
 	}
 	app.Flash(fmt.Sprintf("approving %s as %s...", wh, me))
-	if !workflow.HeadStill(app, pr, "approval") {
+	if body != "" {
+		// the review is pinned to the head shown; the release-now after
+		// it is not, so a head that can't be re-read refuses both
+		if !workflow.HeadStillForCommand(app, pr, "approval and "+w.cfg.ReleaseNowCommand) {
+			return true
+		}
+	} else if !workflow.HeadStill(app, pr, "approval") {
 		return true
 	}
 	if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
@@ -260,6 +266,11 @@ func (w *Workflow) approvedNow(app workflow.App, pr *model.PR, wh, me, nowLabel 
 	}
 	body, ok := w.nowBody(app, fmt.Sprintf("post that on %s as %s? (no second review: yours stands)", wh, me)+w.blockedWarning(pr))
 	if !ok {
+		return true
+	}
+	// your approval was of the head you read then; the command releases
+	// whatever the head is now
+	if !workflow.HeadStillForCommand(app, pr, w.cfg.ReleaseNowCommand) {
 		return true
 	}
 	w.postNow(app, pr, body, wh+":", wh+":", wh+":")

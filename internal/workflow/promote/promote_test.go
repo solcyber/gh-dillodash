@@ -591,7 +591,7 @@ func TestPromoteMergeNamesTheLeaseHolder(t *testing.T) {
 }
 
 // TestPromoteTagsAUnit: p on a staging unit tags it go (an annotated tag
-// on its merge commit); flipping hold to go deletes hold first; a deploy
+// on its merge commit); flipping hold to go tags go, then deletes hold; a deploy
 // that isn't green asks first.
 func TestPromoteTagsAUnit(t *testing.T) {
 	w, app := newWF(t)
@@ -620,7 +620,7 @@ func TestPromoteTagsAUnit(t *testing.T) {
 	app.Prompts = []string{"go"}
 	app.Confirms = []bool{true, true} // deploy not green: go anyway; then the tag
 	w.doPromote(app)
-	if len(app.Fake.Calls) != 2 || app.Fake.Calls[0].Op != "delete_ref" || app.Fake.Calls[0].Ref != "tags/hold/301" || app.Fake.Calls[1].Ref != "go/301" {
+	if len(app.Fake.Calls) != 2 || app.Fake.Calls[0].Ref != "go/301" || app.Fake.Calls[1].Op != "delete_ref" || app.Fake.Calls[1].Ref != "tags/hold/301" {
 		t.Fatalf("flip calls %+v; log %v", app.Fake.Calls, app.Log)
 	}
 	if q := app.Questions[len(app.Questions)-2]; !strings.Contains(q, "deploy failed (migrate). Tag it go anyway?") {
