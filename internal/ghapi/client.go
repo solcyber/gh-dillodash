@@ -252,6 +252,9 @@ type Client interface {
 	MergedSince(ctx context.Context, repo model.Repo, first, stage string, since time.Time) (Since, error)
 	// TagRefs is the tag names under prefix ("go/" -> ["go/612", ...]).
 	TagRefs(ctx context.Context, repo model.Repo, prefix string) ([]string, error)
+	// BranchRefs is the branch names under prefix ("fix/" -> ["fix/a",
+	// ...]): one read, however many branches match.
+	BranchRefs(ctx context.Context, repo model.Repo, prefix string) ([]string, error)
 	OrgRepos(ctx context.Context, org string) ([]model.RepoListing, error)
 	Rulesets(ctx context.Context, repo model.Repo) ([]model.Ruleset, error)
 	// Environments is a repo's deployment environments (one page of 100).

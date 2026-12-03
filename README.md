@@ -127,6 +127,7 @@ matching workflow on in the config and dillodash drives it:
 | `promote` | a section of the changes on their way through a branch-per-tier repo (dev → stage → main): where each one is, its tier's deploy, and `P` to move it one tier on (open the promotion PR, merge it, flip the unit's go or hold tag); optionally every open PR into the first tier in the review list | [docs/workflows/promote.md](docs/workflows/promote.md) |
 | `waiting_runs` | a section of Actions runs waiting on an environment approval with no listed PR behind them (a hand-dispatched deploy, an ops run from `main`); `D` approves the environments you review | [docs/workflows/waiting-runs.md](docs/workflows/waiting-runs.md) |
 | `deployments` | a section that follows the newest deployment of chosen environments for days (a review or store environment that sits waiting after its run ended): its state, ref and newest status, flagged `stale` and on your turn once an unfinished one has said nothing for `stale_after_hours`; `o` opens it | [docs/workflows/deployments.md](docs/workflows/deployments.md) |
+| `failed_runs` | a section of the branches whose newest run of a followed workflow failed (work that lands through a workflow, not a PR), on your turn while the branch exists; deleting the branch or a newer passing run clears it; `o` opens the run | [docs/workflows/failed-runs.md](docs/workflows/failed-runs.md) |
 
 Before any command a bot accepts only from an approver (`/approve`,
 `/release-now`, `/attend`, `/release`, `/window-cancel`), dillodash checks

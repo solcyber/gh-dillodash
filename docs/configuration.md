@@ -152,12 +152,14 @@ example; the docs under [workflows/](workflows/) explain the protocols:
 - [`waiting_runs`](workflows/waiting-runs.md)
 - [`promote`](workflows/promote.md)
 - [`deployments`](workflows/deployments.md)
+- [`failed_runs`](workflows/failed-runs.md)
 
 Cross-checks the loader enforces as errors: `release_pr.apply_run_match`
 accepts only the `{repo}` and `{number}` placeholders, and
 `waiting_runs.approval_comment` and `promote.approval_comment` only `{repo}`, `{workflow}` and `{run}`;
 `promote.tiers` is three distinct branches and `promote.first_tier_reviews` is `requested` or `open`;
 a `[[workflows.deployments.follow]]` entry has an `owner/name` `repo` and at least one environment, and `deployments.stale_after_hours` is at least 1;
+a `[[workflows.failed_runs.follow]]` entry has an `owner/name` `repo`, a `workflow` file name (`ci.yml`, not a path), a valid `branch_glob`, and `lookback_hours` of at least 1;
 `release_pr.apply_workflow` is a file name (`apply.yml`), not a path;
 `release_pr.approval_queues_for_window`
 needs `maintenance_window` enabled; `release_pr.org` is required when the
@@ -173,7 +175,9 @@ review repo when there are several; `release_pr.progress_poll_secs` has a
 floor of 10 (0 turns it off), and so does `waiting_runs.poll_secs`;
 `release_pr.no_runner_after_secs` has a floor of 60 (0 turns it off),
 `deployments.every_secs` has a floor of 60, an environment followed twice
-is followed once, and `deployments` enabled with no `follow` entry stays off; an `apply_run_match` without `{number}`
+is followed once, and `deployments` enabled with no `follow` entry stays off;
+`failed_runs.every_secs` has a floor of 60, an entry listed twice is
+followed once, and `failed_runs` enabled with no `follow` entry stays off; an `apply_run_match` without `{number}`
 would match every release of a repo; `release_now_dispatch` (true,
 false or `"comment"`; anything else is an error),
 `apply_workflow` and `progress_poll_secs` do nothing without
