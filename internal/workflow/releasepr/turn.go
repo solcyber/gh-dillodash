@@ -37,14 +37,13 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			return t
 		}
 	}
-	// a body that says the release job will refuse it (blocked_line):
-	// nothing moves until a fix or an unblocking line, unless it is on its
-	// way already or a refusal (with its reason) says more
+	// a release the release job will refuse (a conflict, no gate line, a
+	// body that says BLOCKED): nothing moves until what clears it, unless
+	// it is on its way already or a refusal (with its reason) says more
 	if pr.State != "MERGED" {
-		if line := w.blockedLine(pr); line != "" {
+		if what, clears := w.blockedWhy(pr); what != "" {
 			if p, ok := w.progressOf(pr); !ok || (!w.inFlight(pr) && p.Phase != PhaseRefused) {
-				return workflow.Turn{Kind: workflow.TurnFailed, What: "blocked: " + line,
-					Verb: "a fix, or an unblocking line in its body, clears it"}
+				return workflow.Turn{Kind: workflow.TurnFailed, What: "blocked: " + what, Verb: clears}
 			}
 		}
 	}

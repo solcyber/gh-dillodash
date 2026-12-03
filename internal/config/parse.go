@@ -960,7 +960,7 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.ServerLane = t.boolean("server_lane", w.ServerLane)
 	w.LaneQueuedLabel = t.nonEmpty("lane_queued_label", w.LaneQueuedLabel)
 	w.LaneHeldLabel = t.nonEmpty("lane_held_label", w.LaneHeldLabel)
-	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine} {
+	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine, "required_line": &w.RequiredLine} {
 		if s := strings.TrimSpace(t.str(key, "")); s != "" {
 			if re, err := regexp.Compile("(?m)" + s); err != nil {
 				t.errf(key, "not a regular expression: %s", err)

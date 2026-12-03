@@ -380,7 +380,7 @@ func (w *Workflow) stageLayout(_ workflow.App, items []workflow.Row, _, numW, re
 // its window status instead (the night sub-header already says where),
 // a merged one its deploy.
 func (w *Workflow) kindChipText(pr *model.PR) string {
-	if pr.State != "MERGED" && w.blockedLine(pr) != "" {
+	if what, _ := w.blockedWhy(pr); what != "" {
 		return "blocked"
 	}
 	if w.queued(pr) {
@@ -874,21 +874,46 @@ func (w *Workflow) blockedLine(pr *model.PR) string {
 	if pr == nil || w.cfg.BlockedLine == nil {
 		return ""
 	}
-	line := w.cfg.BlockedLine.FindString(pr.Body)
-	if line == "" || (w.cfg.UnblockedLine != nil && w.cfg.UnblockedLine.MatchString(pr.Body)) {
+	loc := w.cfg.BlockedLine.FindStringIndex(pr.Body)
+	if loc == nil || (w.cfg.UnblockedLine != nil && w.cfg.UnblockedLine.MatchString(pr.Body)) {
 		return ""
 	}
-	// the whole line the match sits on, markdown emphasis dropped
-	if i := strings.Index(pr.Body, line); i >= 0 {
-		start := strings.LastIndex(pr.Body[:i], "\n") + 1
-		end := strings.Index(pr.Body[i:], "\n")
-		if end < 0 {
-			end = len(pr.Body) - i
-		}
-		line = pr.Body[start : i+end]
+	// the whole line the match sits on (where it matched, not an earlier
+	// copy of the same text), markdown emphasis dropped
+	i := loc[0]
+	start := strings.LastIndex(pr.Body[:i], "\n") + 1
+	end := strings.Index(pr.Body[i:], "\n")
+	if end < 0 {
+		end = len(pr.Body) - i
 	}
+	line := pr.Body[start : i+end]
 	line = strings.TrimSpace(strings.NewReplacer("**", "", "__", "", "`", "").Replace(line))
 	return text.Ellip(line, 120)
+}
+
+// blockedWhy is why the release job will refuse open release pr, for
+// its row, its turn, the NOW question and the set: a conflict with its
+// base (GitHub's mergeable), a body with no line matching required_line,
+// or blocked_line's line with no unblocking line; what clears it. ""
+// when nothing is known to stand in the way.
+func (w *Workflow) blockedWhy(pr *model.PR) (what, clears string) {
+	if pr == nil || (pr.State != "" && pr.State != "OPEN") {
+		return "", ""
+	}
+	if strings.EqualFold(pr.Mergeable, "CONFLICTING") {
+		base := pr.BaseRefName
+		if base == "" {
+			base = w.cfg.ProductionBranch
+		}
+		return "conflicts with " + base, "a re-cut clears it"
+	}
+	if w.cfg.RequiredLine != nil && !w.cfg.RequiredLine.MatchString(pr.Body) {
+		return "no gate line", "a re-cut that writes the gate line clears it"
+	}
+	if line := w.blockedLine(pr); line != "" {
+		return line, "a fix, or an unblocking line in its body, clears it"
+	}
+	return "", ""
 }
 
 // refusalShort is the first sentence of a refusal's reason, for a turn
