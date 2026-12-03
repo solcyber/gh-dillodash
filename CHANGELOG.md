@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.14.0] — 2026-12-03
+
+A run that fails with no pull request behind it no longer goes unseen.
 
 ### Added
 
