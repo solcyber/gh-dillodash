@@ -186,7 +186,8 @@ enabled = false
 # lane_held_label = "release:held"          # the release lane's label on a release held because one ahead of it did not verify
 # blocked_line = ""                         # a regular expression: a release whose body has a matching line (a gate written as BLOCKED) is flagged before NOW and left out of a set
 # unblocked_line = ""                       # a regular expression: a body line that clears blocked_line (a waiver)
-# required_line = ""                        # a regular expression: a release whose body has no matching line (no gate line at all) reads blocked like blocked_line; an unblocked_line does not clear it
+# required_line = ""                        # a regular expression: a release whose body has no matching line (no gate line at all) reads blocked like blocked_line; an unblocked_line does not clear it; never on a hotfix; with several gate lines the last one is what blocked_line reads
+# required_line_repos = []                  # release repos ("owner/name") required_line applies to (default: every release repo)
 
 # ============================================================================
 # Workflow: waiting runs

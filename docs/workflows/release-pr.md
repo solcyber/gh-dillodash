@@ -401,27 +401,39 @@ review that does not stand. dillodash shows why and what moves it on:
   before anything is posted. Its turn shows the line and that a fix or
   an unblocking line clears it; `A`'s NOW confirm warns that the release
   job will refuse it; the whole-set NOW leaves it out, with the line as
-  the reason. For example:
+  the reason. Say the release tooling writes one verdict line per cut,
+  `**Release gate 2.1: pass**`, `**Release gate 2.1: tracked**` or
+  `**Release gate 2.1: BLOCKED**`, and a waiver as
+  `Release-Waiver: acme/web#12`:
 
   ```toml
   [workflows.release_pr]
-  blocked_line = '^\*\*Gate [0-9.]+: BLOCKED\*\*'   # the gate line the release tooling writes
-  unblocked_line = '^Waiver: '                        # a waiver line that lets it through
+  required_line = '^\*\*Release gate [0-9.]+: '                          # any verdict line
+  blocked_line = '^\*\*Release gate [0-9.]+: (BLOCKED|tracked)\*\*'      # both verdicts that need a waiver
+  unblocked_line = '^Release-Waiver: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+[ \t]*$'   # only owner/repo#N counts
+  required_line_repos = ["acme/web", "acme/api"]                        # the repos the gate runs in
   ```
 
-  Both are off by default. dillodash never edits a release's body: the
-  line that unblocks it is the author's or the tooling's to add.
-- **No gate line at all.** With `required_line` (a regular expression
-  matched per line, off by default), a release whose body has no
-  matching line reads blocked the same way, with the reason `no gate
-  line`: the row's chip, the turn, the NOW warning and the whole-set
-  NOW all say so. An `unblocked_line` does not clear it: the release
-  tooling has to write the gate line, so a re-cut does.
+  `blocked_line` covers `tracked` as well as `BLOCKED`: both need a
+  waiver before the release job takes the release.
+  `unblocked_line` asks for the `owner/repo#N` shape, so a waiver line
+  that names no issue clears nothing. When a body has several verdict
+  lines (those matching `required_line`), the **last** one decides, as
+  the release job reads it: a `BLOCKED` followed by a `pass` is not
+  blocked. Without `required_line`, the last `blocked_line` match is the
+  one shown.
 
-  ```toml
-  [workflows.release_pr]
-  required_line = '^\*\*Gate [0-9.]+: '   # any gate verdict line
-  ```
+  All four are off by default. dillodash never edits a release's body:
+  the line that unblocks it is the author's or the tooling's to add.
+- **No gate line at all.** With `required_line` set, a release whose body
+  has no matching line reads blocked the same way, with the reason `no
+  gate line`: the row's chip, the turn, the NOW warning and the
+  whole-set NOW all say so. An `unblocked_line` does not clear it: the
+  release tooling has to write the gate line, so a re-cut does.
+  `required_line` never applies to a hotfix (a head under
+  `hotfix_prefix`), and with `required_line_repos` set only to releases
+  in those repos (empty: every release repo), matching a release job
+  that gates only some repos and only release cuts.
 
 - **A conflict with the production branch.** A release GitHub reports
   as conflicting with its base reads `blocked: conflicts with main`

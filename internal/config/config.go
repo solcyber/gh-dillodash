@@ -484,7 +484,11 @@ type ReleasePRConfig struct {
 	UnblockedLine *regexp.Regexp
 	// RequiredLine marks a release whose body has no matching line (no
 	// gate line at all) as one the release job will refuse. nil = off.
-	RequiredLine *regexp.Regexp
+	// It never applies to a hotfix (a head under HotfixPrefix), and with
+	// RequiredLineRepos set only to releases in those repos. With several
+	// gate lines, the last one is the verdict BlockedLine reads.
+	RequiredLine      *regexp.Regexp
+	RequiredLineRepos []model.Repo // empty = every release repo
 }
 
 // DeployComment renders deploy_approval_comment for a merged release.

@@ -332,7 +332,11 @@ func approveGates(ta *config.TerraformApproveConfig) string {
 func releaseGates(r *config.ReleasePRConfig) string {
 	var g []string
 	if r.RequiredLine != nil {
-		g = append(g, "no line matching required_line")
+		s := "no line matching required_line"
+		if len(r.RequiredLineRepos) > 0 {
+			s += " in " + joinRepos(r.RequiredLineRepos)
+		}
+		g = append(g, s+" (not on "+r.HotfixPrefix+" heads)")
 	}
 	if r.BlockedLine != nil {
 		s := "a line matching blocked_line"

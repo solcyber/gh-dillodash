@@ -17,7 +17,9 @@
   matched per line, off by default). A release whose body has no
   matching line reads blocked, `no gate line`, the way a `blocked_line`
   does: on its row, in its turn, in the NOW confirm, and left out of the
-  whole-set NOW. A waiver line does not clear it.
+  whole-set NOW. A waiver line does not clear it. It never applies to a
+  hotfix, and **`required_line_repos`** limits it to the repos your
+  release job gates.
 - **A release that conflicts with the production branch reads
   `blocked: conflicts with main`** before NOW and is left out of the
   whole-set NOW.
@@ -26,6 +28,10 @@
 
 ### Fixed
 
+- **The last gate line decides.** With several verdict lines in a
+  release body (the lines `required_line` matches), the last one is the
+  verdict, as the release job reads it: an earlier `BLOCKED` followed by
+  a `pass` no longer reads blocked.
 - **The blocked line is the line that matched.** A release body that
   quoted the blocked text earlier in a sentence showed that sentence
   instead of the gate line.

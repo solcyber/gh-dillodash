@@ -12,10 +12,10 @@ import (
 // expression matched, not an earlier line that quotes the same text.
 func TestBlockedLineIsTheLineThatMatched(t *testing.T) {
 	w, _ := newWF(t, true)
-	w.cfg.BlockedLine = regexp.MustCompile(`(?m)^\*\*Gate [0-9.]+: BLOCKED\*\*`)
+	w.cfg.BlockedLine = regexp.MustCompile(`(?m)^\*\*Release gate [0-9.]+: (BLOCKED|tracked)\*\*`)
 	pr := approved(makeRelease(relOpts{}), "alice")
-	pr.Body = "Today's cut. A line like **Gate 4: BLOCKED** stops it.\n\n**Gate 4: BLOCKED** · coverage has new misses\n"
-	if line := w.blockedLine(pr); line != "Gate 4: BLOCKED · coverage has new misses" {
+	pr.Body = "Today's cut. A line like **Release gate 2.1: BLOCKED** stops it.\n\n**Release gate 2.1: BLOCKED** · coverage has new misses\n"
+	if line := w.blockedLine(pr); line != "Release gate 2.1: BLOCKED · coverage has new misses" {
 		t.Errorf("blocked line %q", line)
 	}
 }
@@ -26,11 +26,11 @@ func TestBlockedLineIsTheLineThatMatched(t *testing.T) {
 // a waiver line does not clear it. A body with the gate line is not.
 func TestNoGateLineIsBlocked(t *testing.T) {
 	w, app := newWF(t, true)
-	w.cfg.RequiredLine = regexp.MustCompile(`(?m)^\*\*Gate [0-9.]+: `)
-	w.cfg.BlockedLine = regexp.MustCompile(`(?m)^\*\*Gate [0-9.]+: BLOCKED\*\*`)
-	w.cfg.UnblockedLine = regexp.MustCompile(`(?m)^Waiver: `)
+	w.cfg.RequiredLine = regexp.MustCompile(`(?m)^\*\*Release gate [0-9.]+: `)
+	w.cfg.BlockedLine = regexp.MustCompile(`(?m)^\*\*Release gate [0-9.]+: (BLOCKED|tracked)\*\*`)
+	w.cfg.UnblockedLine = regexp.MustCompile(`(?m)^Release-Waiver: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+[ \t]*$`)
 	pr := approved(makeRelease(relOpts{}), "alice")
-	pr.Body = "Today's cut.\n\nUnits: #880 #881\n\nWaiver: acme/web-portal#30\n"
+	pr.Body = "Today's cut.\n\nUnits: #880 #881\n\nRelease-Waiver: acme/web#12\n"
 	if k := w.kindChipText(pr); k != "blocked" || w.kindChipStyle(pr, k) != "chip.fail" {
 		t.Errorf("kind chip %q", k)
 	}
@@ -43,7 +43,7 @@ func TestNoGateLineIsBlocked(t *testing.T) {
 	if warn := w.blockedWarning(pr); !strings.Contains(warn, "no gate line") || !strings.Contains(warn, "will refuse it") {
 		t.Errorf("NOW warning %q", warn)
 	}
-	pr.Body = "Today's cut.\n\n**Gate 4: pass** · all green\n"
+	pr.Body = "Today's cut.\n\n**Release gate 2.1: pass** · all green\n"
 	if k := w.kindChipText(pr); k == "blocked" || w.setExcludes(app, pr, "carol") != "" || w.blockedWarning(pr) != "" {
 		t.Errorf("a gate line that passes reads blocked: %q", k)
 	}

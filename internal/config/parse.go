@@ -972,6 +972,12 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	if w.UnblockedLine != nil && w.BlockedLine == nil {
 		t.warnf("unblocked_line", "has no effect without blocked_line")
 	}
+	if repos, ok := t.repos("required_line_repos"); ok {
+		w.RequiredLineRepos = repos
+		if len(repos) > 0 && w.RequiredLine == nil {
+			t.warnf("required_line_repos", "has no effect without required_line")
+		}
+	}
 	for _, ph := range placeholderRE.FindAllString(w.DeployApprovalComment, -1) {
 		switch ph {
 		case "{repo}", "{number}", "{sha}":

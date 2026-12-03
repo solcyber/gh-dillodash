@@ -30,7 +30,7 @@ func TestReportGates(t *testing.T) {
 	out, _ = report(t, "alice", "keyring", cfg)
 	for _, want := range []string{
 		"before A posts: preflight.yml passed on the head (preflight_workflow); no conflict with the base (refuse_conflicting)",
-		"blocked before NOW: no line matching required_line; a line matching blocked_line with none matching unblocked_line; a conflict with main",
+		"blocked before NOW: no line matching required_line (not on hotfix/ heads); a line matching blocked_line with none matching unblocked_line; a conflict with main",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
