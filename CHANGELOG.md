@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **A refresh asks GitHub for much less, and your turn is not held up.**
+  Counted on a test dashboard of two review repos, eight requested repos and
+  their organization, four promote repos, release PRs and waiting runs:
+  the first load went from 82 requests (27 GraphQL) to 69 (14 GraphQL),
+  and a steady refresh from 53 (27 GraphQL) to 36 (14 GraphQL).
+  - Promote searches all its repos at once: four searches a refresh,
+    not four per repo. After the first load it asks only for what
+    merged since its last search, and reads everything again every
+    hour and on `r`.
+  - The releases, their CI and the review list's CI no longer wait for
+    promote to finish; the waiting runs are read from the start of the
+    refresh; the release lease and each repo's staging summary are read
+    side by side.
+  - Each live poll runs at its own pace, only when due, and alongside
+    the others. A rate limit on one poll still pauses the dashboard, but
+    no longer drops the other polls' news.
+  - With `requested_orgs` covering every `requested_repos` owner, the
+    requested repos are not searched a second time (unless the
+    organization's search comes back cut short). Discovery's
+    environment reads are conditional (free when nothing changed), and a
+    finished deploy is read again after `refresh_secs` and a minute, not
+    two minutes.
+  - The dashboard's in-memory caches hold only what is on screen.
+
 ## [2.12.0] — 2026-12-03
 
 Safety, and reading what the pipeline says. Every write was re-checked against what it acts on, and every comment the release and approval pipeline posts reads as what it means.

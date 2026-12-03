@@ -159,14 +159,29 @@ in a promotion PR, `D` says that its checks are on the PR.
 
 ## Refresh and cost
 
-Each refresh, for each repo, costs:
+Each refresh costs:
 
-- **Four GraphQL searches**, sent side by side: PRs merged into the first
-  tier since `lookback_days`, PRs merged into staging and into production
-  since then, and open PRs into staging. Each reads 100 a page, up to 200;
-  a search with more is a warning. A first-tier change that no staging PR
-  carried but a production PR names (`#N`: a hotfix cherry-picked straight
-  to production) counts as released and is not listed.
+- **Four GraphQL searches** for all the repos together, sent side by
+  side: PRs merged into the first tier since `lookback_days`, PRs merged
+  into staging and into production since then, and open PRs into
+  staging. Each search names every repo (`repo:` once per repo; repos
+  whose names would make it longer than GitHub allows split into more
+  searches) and reads 100 a page until it has every match, up to 200 a
+  repo. A search that matches more than that (or more than GitHub's
+  1000) is read again repo by repo, and a repo with more than 200 is a
+  warning. A first-tier change that no staging PR carried but a
+  production PR names (`#N`: a hotfix cherry-picked straight to
+  production) counts as released and is not listed.
+- **Only what merged since the last search.** The merged PRs are kept
+  between refreshes: after the first load, a refresh searches only what
+  merged since its last search (an hour back, for GitHub's search index
+  to catch up), adds it to what it keeps, and drops what fell out of
+  `lookback_days`. The merged PRs are read whole again every hour, after
+  a search fails, and on `r`. The open PRs into staging are read whole
+  every refresh.
+
+Then, for each repo:
+
 - **One compare** of production and staging.
 - **Two tag listings.** The compare and the tags are shared with the
   releases workflow within one refresh, and sent with the last ETag: an
@@ -188,8 +203,11 @@ Each refresh, for each repo, costs:
   that fails leaves the PR listed and is asked again next refresh.
 
 The repos are read side by side, and the workflow starts beside the
-dashboard's list rather than after it. A shorter `lookback_days` means
-fewer search pages.
+dashboard's list rather than after it. Nothing else waits for it: the
+review list, the releases and their CI land on the same refresh without
+waiting on promote's reads. A shorter `lookback_days` means fewer search
+pages on the first load. The ancestry answers and commit lists kept are
+those of the PRs still in view.
 
 A repo that can't be read keeps its last rows, with a warning. A rate
 limit pauses the workflow with the rest of the dashboard.
