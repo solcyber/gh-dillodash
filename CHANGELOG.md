@@ -182,42 +182,54 @@ what they do where you are.**
 - **Nothing is cut mid-word without an ellipsis.** A window's header, the
   fortress's tallies and its messages, a menu entry, a row and a status
   message now drop whole parts, least important first, or end on `…`. A
-  chip keeps both its edges (`▐needs approv…▌`), and a long menu entry
-  wraps onto a second line instead of running off the box.
+  chip shows whole or not at all, and a long menu entry wraps onto a
+  second line instead of running off the box.
 - **Rows at 80 columns keep their parts together.** In a PR's detail,
   `+84 −12 in 2 files` and `CI √√√` move to the next line whole; the
   filter prompt fits on one line; in the help, a key stays on the line of
   the words it goes with, and `/approve <id>` stays in one piece.
 - **A section's rows line up.** In each section, the chip, the author and
   the title start at the same column on every row, whether it is a run, a
-  release, a PR, an issue or a deployment. An issue's label chip uses the
-  room the row has (`category:security`, not `category:securi…`).
+  release, a PR, an issue or a deployment, as long as no title loses a
+  letter to it: a row whose title would be cut keeps its own layout. An
+  issue's label chip uses the room no title needs (`category:security`,
+  not `category:securi…`).
 - **`W` shows on the night's manifest.** Open the manifest issue and `W`
   leads the key bar and the hint, and its menu no longer offers to open
   the manifest you are already reading.
-- **A message about one row goes when you move to another.** The hint for
-  the row under the cursor (`→ … your move`) comes back as soon as the
-  cursor moves.
+- **A message about one row goes when you move to another.** What a key
+  on a row said (`deploy #412 has no jobs yet`) goes when the cursor
+  leaves that row, and the hint for the new row (`→ … your move`) comes
+  back. A next step a workflow points you at, and a refusal from a
+  background check, stay.
 - **Enter on a waiting run opens the run on GitHub**, as `o` does,
-  instead of a message whose address was cut off. A URL in a status
-  message is shown whole or not at all.
+  instead of a message whose address was cut off. On a host with no
+  browser (over SSH) it shows the run's whole URL and copies nothing
+  (`y` copies). A deployment's row and the stage row keep their own
+  Enter, which says what they are. A URL in a status message is shown
+  whole or not at all.
 - **A run is named by the number on its row** (`deploy #412`), not by
   its internal id.
-- **`:` with a number nothing lists looks in every followed repo**, PR
-  and issue, and says so when none has it: `no PR or issue #9999 in
-  acme/infra, acme/web-portal`.
+- **`:` with a number nothing lists looks in every followed repo** in one
+  request, and says so when none has it: `no PR or issue #9999 in
+  acme/infra, acme/web-portal`. A repo your token cannot see is skipped
+  and named.
 - **The command line checks what it is given.** `--demo` refuses a
   wrong `--icons`, `--motion` or `--theme` as the dashboard does;
   `glyph-test --icons wat` exits 2; a mistyped flag is quoted as you
   typed it (`--bogus`), without the config file's path in front; and
   `config check --help`, `config pull --help` and the other subcommands
   print their own help.
-- **`config check` exits 2 when you are not signed in**, as `help` says,
-  and after `config init` it names the starter's `acme/infra` as the
-  placeholder to replace instead of trying to reach it.
+- **`config check` after `config init` names the starter's `acme/infra`
+  as the placeholder to replace** instead of trying to reach it, and still
+  checks that you are signed in, so one run reports both.
 
 ### Changed
 
+- **Breaking for scripts: `config check` exits 2, not 1, when you are not
+  signed in and for the starter's placeholder repo**, as `help` says of
+  sign-in and config problems. A script that treated 1 as "not signed
+  in" must read 2.
 - **A night nobody is expected to attend reads `not an attended night (W
   attends tonight anyway)`.** One approval covers the night, so nothing
   waits for an attendee.
