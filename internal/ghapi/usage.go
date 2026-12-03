@@ -190,6 +190,38 @@ type traceLine struct {
 	Path   string `json:"path"`
 	Status int    `json:"status"`
 	Cost   int    `json:"cost,omitempty"`
+	// Error marks a GraphQL post that brought no data: "rate limited"
+	// (GitHub answers a GraphQL rate limit with a 200, so the status
+	// can't say) or "error". Never the message: it can name the repo,
+	// and a trace never does.
+	Error string `json:"error,omitempty"`
+}
+
+// recordGQLFail traces one GraphQL post that brought no data back: an
+// HTTP failure (status, 0 when nothing answered) or a 200 whose body
+// is only errors, a rate limit among them. Success lines wait for the
+// cost (recordCost); these would otherwise leave no line at all, and
+// they are the ones a trace is read for.
+func (u *Usage) recordGQLFail(ctx context.Context, query string, status int, rateLimited bool) {
+	if u == nil {
+		return
+	}
+	src := SourceOf(ctx)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if status >= 200 && status < 300 {
+		// record counted the 200 as an answer; it carried no data
+		c := u.count(src)
+		c.GQL--
+		c.GQLErr++
+	}
+	if u.enc != nil {
+		why := "error"
+		if rateLimited {
+			why = "rate limited"
+		}
+		_ = u.enc.Encode(traceLine{At: clock.Now().UTC().Format(time.RFC3339Nano), Source: src, Method: "POST", Path: "graphql " + QueryClass(query), Status: status, Error: why})
+	}
 }
 
 // budgetOf reads the X-RateLimit-* headers of one answer.

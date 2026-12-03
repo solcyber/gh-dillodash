@@ -153,6 +153,18 @@ func (t *table) str(key, def string) string {
 	return s
 }
 
+// atLeastOne is int for a minimum reason length: 0 would let an empty
+// reason through the command's own grammar, so it is raised to 1 with a
+// warning.
+func (t *table) atLeastOne(key string, def int) int {
+	n := t.int(key, def)
+	if n < 1 {
+		t.warnf(key, "must be at least 1 (0 lets an empty reason through), using 1")
+		return 1
+	}
+	return n
+}
+
 // int reads an integer; non-negative unless allowNeg.
 func (t *table) int(key string, def int) int {
 	v, ok := t.get(key)
@@ -698,7 +710,13 @@ func (p *parser) parseTerraformApprove(wt *table, cfg *Config) {
 	w.ApproveCommand = t.nonEmpty("approve_command", w.ApproveCommand)
 	w.ConfirmDestroysFlag = t.nonEmpty("confirm_destroys_flag", w.ConfirmDestroysFlag)
 	w.OutsideWindowFlag = t.nonEmpty("outside_window_flag", w.OutsideWindowFlag)
-	w.OutsideWindowMinReason = t.int("outside_window_min_reason", w.OutsideWindowMinReason)
+	w.OutsideWindowMinReason = t.atLeastOne("outside_window_min_reason", w.OutsideWindowMinReason)
+	w.PreflightWorkflow = strings.TrimSpace(t.str("preflight_workflow", w.PreflightWorkflow))
+	if strings.Contains(w.PreflightWorkflow, "/") {
+		t.errf("preflight_workflow", "a workflow file name such as \"preflight.yml\", not a path")
+		w.PreflightWorkflow = ""
+	}
+	w.RefuseConflicting = t.boolean("refuse_conflicting", w.RefuseConflicting)
 
 	if raw, ok := t.get("ceremony_window"); ok {
 		m, isTable := raw.(map[string]any)
@@ -779,6 +797,7 @@ func (p *parser) parseMaintenanceWindow(wt *table, cfg *Config) {
 	w.AppliedLabel = t.nonEmpty("applied_label", w.AppliedLabel)
 	w.FailedLabel = t.nonEmpty("failed_label", w.FailedLabel)
 	w.PendingLabel = t.nonEmpty("pending_label", w.PendingLabel)
+	w.RevertedLabel = t.nonEmpty("reverted_label", w.RevertedLabel)
 	w.ManifestLabel = t.nonEmpty("manifest_label", w.ManifestLabel)
 	w.ManifestTitle = t.nonEmpty("manifest_title", w.ManifestTitle)
 	if !strings.Contains(w.ManifestTitle, nightPlaceholder) {
@@ -882,7 +901,7 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.HoldTagPrefix = t.nonEmpty("hold_tag_prefix", w.HoldTagPrefix)
 	w.ListOtherPRs = t.boolean("list_other_prs", w.ListOtherPRs)
 	w.ReleaseNowCommand = t.nonEmpty("release_now_command", w.ReleaseNowCommand)
-	w.ReleaseNowMinReason = t.int("release_now_min_reason", w.ReleaseNowMinReason)
+	w.ReleaseNowMinReason = t.atLeastOne("release_now_min_reason", w.ReleaseNowMinReason)
 	w.ReleaseNowDispatch, w.ReleaseNowCommentOnly = t.dispatchMode("release_now_dispatch", w.ReleaseNowDispatch, w.ReleaseNowCommentOnly)
 	w.ReleaseNowDispatchEvent = t.nonEmpty("release_now_dispatch_event", w.ReleaseNowDispatchEvent)
 	w.ApplyWorkflow = strings.TrimSpace(t.str("apply_workflow", w.ApplyWorkflow))
@@ -942,7 +961,7 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	w.ServerLane = t.boolean("server_lane", w.ServerLane)
 	w.LaneQueuedLabel = t.nonEmpty("lane_queued_label", w.LaneQueuedLabel)
 	w.LaneHeldLabel = t.nonEmpty("lane_held_label", w.LaneHeldLabel)
-	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine} {
+	for key, dst := range map[string]**regexp.Regexp{"blocked_line": &w.BlockedLine, "unblocked_line": &w.UnblockedLine, "required_line": &w.RequiredLine} {
 		if s := strings.TrimSpace(t.str(key, "")); s != "" {
 			if re, err := regexp.Compile("(?m)" + s); err != nil {
 				t.errf(key, "not a regular expression: %s", err)
@@ -953,6 +972,12 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	}
 	if w.UnblockedLine != nil && w.BlockedLine == nil {
 		t.warnf("unblocked_line", "has no effect without blocked_line")
+	}
+	if repos, ok := t.repos("required_line_repos"); ok {
+		w.RequiredLineRepos = repos
+		if len(repos) > 0 && w.RequiredLine == nil {
+			t.warnf("required_line_repos", "has no effect without required_line")
+		}
 	}
 	for _, ph := range placeholderRE.FindAllString(w.DeployApprovalComment, -1) {
 		switch ph {

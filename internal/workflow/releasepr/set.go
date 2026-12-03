@@ -86,8 +86,8 @@ func (w *Workflow) setExcludes(app workflow.App, cand *model.PR, me string) stri
 	if !app.Config().GitHub.WriteAllowed(cand.Repo) {
 		return "read-only here (allowed_repos)"
 	}
-	if line := w.blockedLine(cand); line != "" {
-		return "blocked: " + line
+	if what, _ := w.blockedWhy(cand); what != "" {
+		return "blocked: " + what
 	}
 	switch {
 	case cand.IsDraft:
@@ -220,6 +220,16 @@ func (w *Workflow) approveSet(app workflow.App, members []setMember, left []setL
 		}
 	}
 	app.Flash(fmt.Sprintf("approving %d releases as %s...", n, me))
+	if now {
+		// every command releases whatever its head is when the lane reads
+		// it, the members you approved earlier too: each head must still
+		// be the one listed above, or nothing is posted
+		for _, m := range members {
+			if !workflow.HeadStillForCommand(app, m.pr, w.cfg.ReleaseNowCommand+" on the set") {
+				return
+			}
+		}
+	}
 	var failed []string
 	approved := 0
 	for _, m := range members {

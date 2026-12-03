@@ -37,14 +37,13 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			return t
 		}
 	}
-	// a body that says the release job will refuse it (blocked_line):
-	// nothing moves until a fix or an unblocking line, unless it is on its
-	// way already or a refusal (with its reason) says more
+	// a release the release job will refuse (a conflict, no gate line, a
+	// body that says BLOCKED): nothing moves until what clears it, unless
+	// it is on its way already or a refusal (with its reason) says more
 	if pr.State != "MERGED" {
-		if line := w.blockedLine(pr); line != "" {
+		if what, clears := w.blockedWhy(pr); what != "" {
 			if p, ok := w.progressOf(pr); !ok || (!w.inFlight(pr) && p.Phase != PhaseRefused) {
-				return workflow.Turn{Kind: workflow.TurnFailed, What: "blocked: " + line,
-					Verb: "a fix, or an unblocking line in its body, clears it"}
+				return workflow.Turn{Kind: workflow.TurnFailed, What: "blocked: " + what, Verb: clears}
 			}
 		}
 	}
@@ -56,7 +55,15 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			}
 			return workflow.Turn{Kind: workflow.TurnDone, What: "merged by hand"}
 		case PhasePending:
+			switch p.PendingWhy {
+			case PendingNoRun:
+				return workflow.Others("its deploy run to start (a later outcome comment settles it)")
+			case PendingRunning:
+				return workflow.Others("its deploy run to end (a later outcome comment settles it)")
+			}
 			return depWaitTurn(dep, hasDep)
+		case PhaseReverted:
+			return workflow.Turn{Kind: workflow.TurnFailed, What: "release FAILED VERIFICATION", Verb: w.revertedNext()}
 		case PhaseReleased:
 			return workflow.Turn{Kind: workflow.TurnDone, What: "released"}
 		case PhaseBypassed:
@@ -78,6 +85,11 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 		case PhaseBumped, PhaseRolled:
 			return workflow.Others("the next window")
 		case PhaseHeld:
+			if p.LaneResumes {
+				// a crash, not a release ahead: the lane resumes it, and a
+				// second command is not wanted
+				return workflow.Others("the release lane (a re-run resumes it; no new command)")
+			}
 			if me != "" && strings.EqualFold(pr.Author.Login, me) {
 				return workflow.Others("an approver (it is yours)")
 			}

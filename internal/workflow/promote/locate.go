@@ -485,18 +485,20 @@ func place(c *Change, in Inputs, backmerges map[int]bool) {
 		}
 		c.Where = OnStage
 		n := c.Promo.Number
+		// a unit carrying both tags is held, as the release cut reads it:
+		// hold wins, so a half-finished flip never releases a unit
 		switch {
-		case in.Go[n]:
-			c.Tag = "go"
 		case in.Hold[n]:
 			c.Tag = "hold"
+		case in.Go[n]:
+			c.Tag = "go"
 		}
 		if c.Tag == "go" {
 			for _, u := range in.Units {
 				if u == n {
 					break
 				}
-				if !in.Go[u] {
+				if !in.Go[u] || in.Hold[u] {
 					c.BlockedBy, c.BlockedByBackmerge = u, backmerges[u]
 					break
 				}

@@ -375,6 +375,20 @@ and stops the rest when one does not verify. dillodash then:
   - one held because a release ahead of it did not verify reads
     `held · A` and is on your turn: `A` posts the command again. Its
     approval stands, so no second review is posted.
+- **reads the lane's comments** on the release (from a `[bots]` login or
+  the window's `conductor_bot`), the newest since the command:
+  - `**Held:** <cause>, so this release did not start (…)`: the held
+    row's card shows the lane's own cause (its first clause, such as
+    `rel:web#40 ahead of it in the release lane ended deploy_failed`);
+  - `**Held:** the release lane crashed (…) before it reached this
+    release`, when the lane says a re-run resumes it with no new
+    command: `held · lane crashed`, the lane's turn, not yours, and
+    nothing urges a second command;
+  - `**Resumed:** …` after a crash clears the hold: the release reads
+    `queued in lane` again, even before the label follows;
+  - ``**Waiting:** <release> … is `deploy_pending` …``: `queued in lane`,
+    `waiting behind <release> (deploy pending)`, until that release has
+    its verdict.
 
 Leave `server_lane` off unless the manifest repo runs such a lane:
 without it the set's NOW is not offered, and a NOW on one release asks
@@ -401,16 +415,45 @@ review that does not stand. dillodash shows why and what moves it on:
   before anything is posted. Its turn shows the line and that a fix or
   an unblocking line clears it; `A`'s NOW confirm warns that the release
   job will refuse it; the whole-set NOW leaves it out, with the line as
-  the reason. For example:
+  the reason. Say the release tooling writes one verdict line per cut,
+  `**Release gate 2.1: pass**`, `**Release gate 2.1: tracked**` or
+  `**Release gate 2.1: BLOCKED**`, and a waiver as
+  `Release-Waiver: acme/web#12`:
 
   ```toml
   [workflows.release_pr]
-  blocked_line = '^\*\*Gate [0-9.]+: BLOCKED\*\*'   # the gate line the release tooling writes
-  unblocked_line = '^Waiver: '                        # a waiver line that lets it through
+  required_line = '^\*\*Release gate [0-9.]+: '                          # any verdict line
+  blocked_line = '^\*\*Release gate [0-9.]+: (BLOCKED|tracked)\*\*'      # both verdicts that need a waiver
+  unblocked_line = '^Release-Waiver: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+[ \t]*$'   # only owner/repo#N counts
+  required_line_repos = ["acme/web", "acme/api"]                        # the repos the gate runs in
   ```
 
-  Both are off by default. dillodash never edits a release's body: the
-  line that unblocks it is the author's or the tooling's to add.
+  `blocked_line` covers `tracked` as well as `BLOCKED`: both need a
+  waiver before the release job takes the release.
+  `unblocked_line` asks for the `owner/repo#N` shape, so a waiver line
+  that names no issue clears nothing. When a body has several verdict
+  lines (those matching `required_line`), the **last** one decides, as
+  the release job reads it: a `BLOCKED` followed by a `pass` is not
+  blocked. Without `required_line`, the last `blocked_line` match is the
+  one shown.
+
+  All four are off by default. dillodash never edits a release's body:
+  the line that unblocks it is the author's or the tooling's to add.
+- **No gate line at all.** With `required_line` set, a release whose body
+  has no matching line reads blocked the same way, with the reason `no
+  gate line`: the row's chip, the turn, the NOW warning and the
+  whole-set NOW all say so. An `unblocked_line` does not clear it: the
+  release tooling has to write the gate line, so a re-cut does.
+  `required_line` never applies to a hotfix (a head under
+  `hotfix_prefix`), and with `required_line_repos` set only to releases
+  in those repos (empty: every release repo), matching a release job
+  that gates only some repos and only release cuts.
+
+- **A conflict with the production branch.** A release GitHub reports
+  as conflicting with its base reads `blocked: conflicts with main`
+  before NOW and is left out of the whole-set NOW: the release job, and
+  GitHub's merge, refuse it until it is re-cut. GitHub's `UNKNOWN`
+  (still computing) is not a conflict.
 
 ## Live progress
 
@@ -434,12 +477,29 @@ phase: *setup*, *validating*, *merging*, *approving envs*, *deploying*,
 *verifying* (the alarms are read after a settle: the manifest item's
 `settle_s`, five minutes when it has none), *finishing*. On the
 release PR the job leaves an outcome comment and the conductor's labels
-(`applied_label`, `failed_label`, `pending_label`). dillodash reads these
+(`applied_label`, `failed_label`, `pending_label`, `reverted_label`).
+dillodash reads these
 headings, each followed by ` (<how>)`: `## Released`, `## Release NOT
 RUN`, `## Release FAILED: merge refused`, `## Release merged; the deploy
-is WAITING on an environment approval`, `## Release FAILED: the deploy did
-not succeed`, `## Release UNVERIFIABLE`, and `## Release FAILED
-VERIFICATION, NOT reverted`. Any other heading is not an outcome. The
+is WAITING on an environment approval`, `## Release merged; the deploy is
+WAITING: no deploy run has started yet`, `## Release merged; the deploy is
+WAITING: the deploy run is still running`, `## Release FAILED: the deploy
+did not succeed`, `## Release UNVERIFIABLE`, `## Release FAILED
+VERIFICATION, NOT reverted`, and `## Release FAILED VERIFICATION and was
+REVERTED at the runtime`. Any other heading is not an outcome.
+
+The three WAITING headings are not an ending, though the job's run ends
+green on them: the release reads `deploy waiting · D` (an environment
+approval), `deploy waiting: no deploy run yet`, or `deploy still running`,
+and its comments keep being read, whatever its labels and however long
+ago it merged, until a later outcome comment (the settle job's `##
+Released`, `## Release FAILED: the deploy did not succeed`, `## Release
+UNVERIFIABLE` or `## Release FAILED VERIFICATION, NOT reverted`) settles
+it. A release REVERTED at the runtime reads `reverted`, a failure, and
+its next step: an approver merges a revert PR into the production branch;
+until then a push to it redeploys the release. `reverted_label` in
+`[workflows.maintenance_window]` (default `window:reverted`) names the label the
+conductor puts on such a release, read like `applied_label`. The
 job may also say `## Deployed — verifying` the moment the deploy
 succeeds, before the settle: not an outcome, but the time the settle
 meter counts from, and, with the run out of sight, the release reads

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
@@ -44,6 +45,14 @@ type Workflow struct {
 	cfg    *config.TerraformApproveConfig
 	window *config.MaintenanceWindowConfig // nil = no window workflow
 	hooks  *markdown.Hooks
+	pf     pfCache // preflight verdicts that hold for the session
+
+	// reviewOwed holds the PRs whose /approve posted this session but
+	// whose review approval then failed, by head: the row reads approved
+	// (the command is the operative approval), so without this the next
+	// A would say "your review stands" and the merge would never get it.
+	owedMu     sync.Mutex
+	reviewOwed map[model.Ident]string
 }
 
 func init() {
@@ -108,10 +117,26 @@ func (w *Workflow) Classify(pr, listed *model.PR, me string, localApproved bool)
 	return nil
 }
 
+// ChipNote adds "preflight running" or "preflight failed" beside the
+// PR's chip while preflight is not green on its head (nobody can approve
+// it yet); nothing when it passed or is not known.
+func (w *Workflow) ChipNote(pr, listed *model.PR) (string, string) {
+	if p, ok := PreflightOf(pr, listed); ok && (pr.State == "" || pr.State == "OPEN") {
+		switch p.State {
+		case PreflightRunning:
+			return PreflightRunningLabel, "chip.state"
+		case PreflightFailed:
+			return PreflightFailedLabel, "chip.fail"
+		}
+	}
+	return "", ""
+}
+
 // EnrichDetail stores the ids of the plan workflow's runs for the PR's
 // head (HeadPlanRuns), which retire digests a run for an older head
-// posted. Advisory: on any error it is left out and the validator stays
-// the backstop.
+// posted, and, with preflight_workflow set, the preflight verdict on the
+// head (ExtPreflight). Advisory: on any error both are left out (A reads
+// preflight again before posting) and the validator stays the backstop.
 func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed *model.PR) {
 	if pr.HeadRefOid == "" || gh == nil {
 		return
@@ -128,6 +153,19 @@ func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed
 		}
 	}
 	pr.Set(HeadPlanRuns, ids)
+	if w.cfg.PreflightWorkflow != "" {
+		pr.Set(ExtPreflight, preflightFromHeadRuns(runs, w.cfg.PreflightWorkflow, pr.HeadRefOid))
+	}
+}
+
+// candidates are the PR's plan candidates, the window conductor's
+// comments included when the window workflow is on.
+func (w *Workflow) candidates(pr *model.PR) []Candidate {
+	conductor := ""
+	if w.window != nil {
+		conductor = w.window.ConductorBot
+	}
+	return extractPlanCandidates(pr, w.cfg, conductor)
 }
 
 // ---- detail card ----
@@ -135,7 +173,7 @@ func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed
 // DetailCards draws the PR's plans in a rounded card: one row per stack
 // with its state, plan-id, destroy count and maintenance-window verdict.
 func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int) []text.Line {
-	cands := ExtractPlanCandidates(pr, w.cfg)
+	cands := w.candidates(pr)
 	if len(cands) == 0 {
 		return nil
 	}
@@ -159,6 +197,10 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			glyph, cstyle = "applied", "chip.plan.done"
 		case c.State == StateLive && c.Outcome != "":
 			glyph, cstyle = "warn", "chip.plan.warn"
+		case c.State == StateLive && c.Queue != "" && c.QueueVoid:
+			glyph, cstyle = "warn", "chip.plan.warn"
+		case c.State == StateLive && c.Queue != "":
+			glyph, cstyle = "window", "chip.plan.done"
 		case c.State == StateLive && c.Approved:
 			glyph, cstyle = "shield", "chip.plan.done"
 			if isRefused {
@@ -200,7 +242,11 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			if v.Shadow {
 				t += " (advisory)"
 			}
-			segs = append(segs, text.S("  ", "text"), text.S(strings.ReplaceAll(t, " ", "\u00a0"), markdown.VerdictStyle(v.Verdict)))
+			style := markdown.VerdictStyle(v.Verdict)
+			if v.Unclassified {
+				style = "verdict.notrev" // the dispatcher's fail-safe reading
+			}
+			segs = append(segs, text.S("  ", "text"), text.S(strings.ReplaceAll(t, " ", "\u00a0"), style))
 		}
 		out = append(out, scenes.CardLines(segs, width, inner)...)
 	}
@@ -216,6 +262,9 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 	state := pr.State
 	if state == "" {
 		state = "OPEN"
+	}
+	if anyLive && !allApplied && state == "OPEN" {
+		out = append(out, w.gateLines(pr, listed, width, inner)...)
 	}
 	if anyLive && allApplied && state == "OPEN" {
 		out = append(out, scenes.CardLines([]text.Seg{
@@ -267,13 +316,26 @@ func (w *Workflow) queueNightPhrase(now time.Time) string {
 // shows it, posts it, then submits the review the merge needs.
 func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	cfg := w.cfg
-	allPlans := ExtractPlanCandidates(pr, cfg)
+	allPlans := w.candidates(pr)
 	if len(allPlans) == 0 {
 		return false
 	}
 	me := app.Me()
 	where := model.Ref(pr.Repo, pr.Number, app.MultiRepo())
 	cmd := cfg.ApproveCommand
+	if w.owesReview(pr, me) {
+		pick := app.Pick(fmt.Sprintf("your %s on %s posted, but its review approval failed", cmd, where),
+			[]string{"submit the review approval now (no second " + cmd + ")", "go on to the plans"})
+		switch pick {
+		case 0:
+			w.retryReview(app, pr, where)
+			return true
+		case 1:
+		default:
+			app.Notice("approve canceled")
+			return true
+		}
+	}
 	// Your review may already stand (a plan queued for a window you now
 	// apply NOW): the command is still offered, the review is not repeated.
 	reviewed := workflow.IApproved(app, pr)
@@ -326,6 +388,17 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		return true
 	}
 
+	// What the validator refuses whatever the plan: say it and post
+	// nothing (a plain review above is not an approve and is unaffected).
+	if why := w.conflictRefusal(pr); why != "" {
+		app.Notice(where + " " + why)
+		return true
+	}
+	if why := w.preflightRefusal(app, pr, listed); why != "" {
+		app.Notice(why)
+		return true
+	}
+
 	var cand Candidate
 	if len(cands) == 1 {
 		cand = cands[0]
@@ -348,12 +421,22 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		cand = cands[i]
 	}
 
+	// an outcome the same command cannot get past (a stale or reverted
+	// plan, a paged failure): say what moves it instead of posting
+	if !cand.Applied && cand.Outcome != "" && DeadEnd(cand.Retry) {
+		app.Notice(fmt.Sprintf("%s NOT posted on %s: the last attempt reads: %s. Next: %s.", cmd, where, cand.Outcome, cand.Next))
+		return true
+	}
 	note := ""
 	switch {
 	case cand.Applied:
 		note = "\nNote: this plan is already APPLIED."
 	case cand.Outcome != "":
-		note = fmt.Sprintf("\nNote: the last attempt reads: %s. Re-posting the same %s resumes it.", cand.Outcome, cmd)
+		note = fmt.Sprintf("\nNote: the last attempt reads: %s.\nNext: %s.", cand.Outcome, cand.Next)
+	case cand.Queue != "" && cand.QueueVoid:
+		note = fmt.Sprintf("\nNote: %s — the earlier %s no longer stands; this approves it again.", cand.Queue, cmd)
+	case cand.Queue != "":
+		note = fmt.Sprintf("\nNote: %s — the window applies it; post again only to apply now (%s).", cand.Queue, cfg.OutsideWindowFlag)
 	case cand.Approved:
 		note = fmt.Sprintf("\nNote: an %s is already posted; this re-posts it.", cmd)
 	}
@@ -375,6 +458,12 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	outside := ""
 	verdict, hasVerdict := PlanVerdicts(pr, digestBot(w.cfg))[cand.PlanID]
 	disruptive := hasVerdict && IsDisruptive(verdict)
+	if hasVerdict && verdict.Unclassified && !cand.Ceremony && w.window != nil {
+		// the dispatcher reads a failed classification as disruptive and
+		// not revertible: so does the queue-or-now question
+		verdict = Verdict{Verdict: UnclassifiedVerdict + " (fail-safe: disruptive · NOT revertible)", Unclassified: true}
+		disruptive = true
+	}
 	reasonPrompt := func(extra string) (string, bool) {
 		return app.Prompt(fmt.Sprintf("Why can't this wait for the window? The reason goes on the PR%s "+
 			"(at least %d characters, no double quotes); Esc cancels:", extra, cfg.OutsideWindowMinReason),
@@ -464,6 +553,10 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	// the confirm says so, and what (the window cases said it above).
 	switch {
 	case cand.Applied || strings.Contains(note, "\nWindow:"):
+	case hasVerdict && verdict.Unclassified && outside == "":
+		// no verdict to route on: the dispatcher classifies it again,
+		// and reads a failure as an attended night
+		note += "\nWindow: " + UnclassifiedVerdict + " — the dispatcher classifies again (fail-safe: an attended night)."
 	case disruptive && !verdict.Shadow && outside == "":
 		// disruptive, but dillodash has no window of its own to say
 		// when: the dispatcher decides
@@ -536,6 +629,11 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		app.Flash(fmt.Sprintf("posted %s — approving the review...", cmd))
 		if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
 			reviewNote = fmt.Sprintf(" (review approval failed: %s)", err)
+			if ghapi.Ambiguous(err) || ghapi.IsRateLimit(err) {
+				// a passing failure: A offers the review again
+				reviewNote = fmt.Sprintf(" (review approval failed: %s — A offers it again)", err)
+				w.noteReviewOwed(pr)
+			}
 		}
 	}
 	flagNote := ""
@@ -595,7 +693,7 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 		return "", false
 	}
 	var live []Candidate
-	for _, c := range ExtractPlanCandidates(pr, w.cfg) {
+	for _, c := range w.candidates(pr) {
 		if c.State == StateLive && !c.Applied {
 			live = append(live, c)
 		}
@@ -606,12 +704,26 @@ func (w *Workflow) ApproveOffer(f workflow.Focus) (string, bool) {
 		return "", false
 	case len(live) > 1:
 		return cmd + " a plan", true
+	case live[0].Outcome != "" && live[0].Retry == RetryPaged:
+		// A says why it posts nothing
+		return cmd + ": paged, re-run nothing", true
+	case live[0].Outcome != "" && live[0].Retry == RetryNever:
+		return cmd + ": don't approve again", true
+	case live[0].Outcome != "" && DeadEnd(live[0].Retry):
+		return cmd + ": re-plan first", true
 	case live[0].Set:
 		return cmd + " plan-set", true
 	case live[0].Ceremony:
 		return cmd + " ceremony", true
 	}
 	return cmd + " plan", true
+}
+
+// DeadEnd reports an outcome the same approve cannot get past: it is
+// refused the same way (re-plan), a human is paged, or no approve fixes
+// it.
+func DeadEnd(retry string) bool {
+	return retry == RetryReplan || retry == RetryPaged || retry == RetryNever
 }
 
 // appliesWhat names what an approve applies: the stack, or a plan-set's
@@ -628,4 +740,50 @@ func appliesWhat(c Candidate) string {
 		return fmt.Sprintf("%s and %d more", strings.Join(names[:3], ", "), len(names)-3)
 	}
 	return strings.Join(names, ", ")
+}
+
+// noteReviewOwed records that pr's review approval failed after its
+// /approve posted, at the head on screen.
+func (w *Workflow) noteReviewOwed(pr *model.PR) {
+	w.owedMu.Lock()
+	defer w.owedMu.Unlock()
+	if w.reviewOwed == nil {
+		w.reviewOwed = map[model.Ident]string{}
+	}
+	w.reviewOwed[model.Ident{Repo: pr.Repo, Number: pr.Number}] = pr.HeadRefOid
+}
+
+// owesReview: pr's review approval failed after its /approve, the head
+// is still the one approved (a push needs a new plan anyway), and GitHub
+// doesn't show your approval since (a review that landed after all, or
+// one given on the web).
+func (w *Workflow) owesReview(pr *model.PR, me string) bool {
+	w.owedMu.Lock()
+	defer w.owedMu.Unlock()
+	id := model.Ident{Repo: pr.Repo, Number: pr.Number}
+	head, ok := w.reviewOwed[id]
+	if ok && (model.ShaMoved(head, pr.HeadRefOid) || pr.MyApprovalStands(me)) {
+		delete(w.reviewOwed, id)
+		return false
+	}
+	return ok
+}
+
+// retryReview offers the review approval the merge still needs: the
+// /approve stands and is not posted again.
+func (w *Workflow) retryReview(app workflow.App, pr *model.PR, where string) {
+	app.Flash(fmt.Sprintf("approving %s as %s...", where, app.Me()))
+	if !workflow.HeadStill(app, pr, "review approval") {
+		return
+	}
+	if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
+		app.Fail(fmt.Sprintf("review approval of %s failed again: %s — A tries again", where, err))
+		return
+	}
+	w.owedMu.Lock()
+	delete(w.reviewOwed, model.Ident{Repo: pr.Repo, Number: pr.Number})
+	w.owedMu.Unlock()
+	app.OK(fmt.Sprintf("review-approved %s as %s (the %s stands)", where, app.Me(), w.cfg.ApproveCommand))
+	app.BumpDetail()
+	app.Refresh(true)
 }

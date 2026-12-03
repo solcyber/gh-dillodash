@@ -60,7 +60,7 @@ fragment ListPR on PullRequest {
             totalCount
             nodes {
               __typename
-              ... on CheckRun { name status conclusion }
+              ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
               ... on StatusContext { context state description }
             }
           }
@@ -225,7 +225,7 @@ query($owner: String!, $name: String!, $prod: String!,
 fragment RelPR on PullRequest {
   number title body isDraft reviewDecision updatedAt createdAt
   headRefName headRefOid
-  state mergeStateStatus mergedAt mergeCommit { oid }
+  state mergeable mergeStateStatus mergedAt mergeCommit { oid }
   baseRefName additions deletions
   author { login }
   labels(first: 10) { nodes { name } }
@@ -234,7 +234,7 @@ fragment RelPR on PullRequest {
     associatedPullRequests(first: 5) { nodes { number baseRefName mergedAt mergeCommit { oid } } }
     statusCheckRollup {
     state contexts(first: 50) { totalCount nodes { __typename
-      ... on CheckRun { name status conclusion }
+      ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
       ... on StatusContext { context state description } } } } } } }
 }`
 

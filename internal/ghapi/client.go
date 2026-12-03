@@ -226,6 +226,11 @@ type Client interface {
 	// first, one page of 50: how a release finds the run that carries it
 	// in another repo.
 	WorkflowFileRuns(ctx context.Context, repo model.Repo, file, event string, since time.Time) ([]model.WorkflowRun, error)
+	// WorkflowHeadRuns is one page (1-based, 100 a page) of a workflow
+	// file's runs, newest first: those on headSHA (the workflow's head
+	// index, which can lag a run that just finished), or with headSHA ""
+	// its newest runs.
+	WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error)
 	// RunJobs is a run's jobs with their steps (the latest attempt).
 	RunJobs(ctx context.Context, repo model.Repo, runID int64) ([]model.WorkflowJob, error)
 
@@ -621,6 +626,15 @@ func (c *GitHub) graphql(ctx context.Context, query string, variables map[string
 	payload := map[string]any{"query": query, "variables": variables}
 	body, hdrs, err := c.do(ctx, http.MethodPost, rawURL, payload, acceptJSON)
 	if err != nil {
+		status := 0
+		if e, ok := AsError(err); ok {
+			status = e.Status
+		}
+		// a canceled context never sent it (or no longer waits for it):
+		// no line, or the trace counts a request that never went out
+		if !errors.Is(err, context.Canceled) {
+			c.usage.recordGQLFail(ctx, query, status, IsRateLimit(err))
+		}
 		return nil, nil, err
 	}
 	var out struct {
@@ -644,6 +658,7 @@ func (c *GitHub) graphql(ctx context.Context, query string, variables map[string
 				e.RetryAt, _ = retryAt(http.StatusTooManyRequests, e0.Message, hdrs, clock.Now())
 			}
 		}
+		c.usage.recordGQLFail(ctx, query, http.StatusOK, !e.RetryAt.IsZero())
 		return nil, out.Errors, e
 	}
 	cost := 1 // a mutation, or a query GitHub did not price

@@ -35,14 +35,15 @@ type TeamMembership struct {
 // TeamMember reads org/team, then login's membership in it. A 403 or 404
 // on the team itself means the token cannot see it (unreadable, no
 // error); a 404 on the membership, with the team readable, means login
-// is not a member.
+// is not a member. A rate-limited 403 is an error, not "unreadable": the
+// caller would otherwise remember a passing limit as the token's reach.
 func (c *GitHub) TeamMember(ctx context.Context, org, team, login string) (TeamMembership, error) {
 	base := "orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(team)
 	var t struct {
 		Slug string `json:"slug"`
 	}
 	if err := c.restJSON(ctx, http.MethodGet, base, nil, &t); err != nil {
-		if e, ok := AsError(err); ok && (e.Status == http.StatusForbidden || e.Status == http.StatusNotFound) {
+		if e, ok := AsError(err); ok && !e.IsRateLimit() && (e.Status == http.StatusForbidden || e.Status == http.StatusNotFound) {
 			return TeamMembership{}, nil
 		}
 		return TeamMembership{}, err
@@ -51,7 +52,7 @@ func (c *GitHub) TeamMember(ctx context.Context, org, team, login string) (TeamM
 		State string `json:"state"`
 	}
 	if err := c.restJSON(ctx, http.MethodGet, base+"/memberships/"+url.PathEscape(login), nil, &m); err != nil {
-		if e, ok := AsError(err); ok {
+		if e, ok := AsError(err); ok && !e.IsRateLimit() {
 			switch e.Status {
 			case http.StatusNotFound:
 				return TeamMembership{Readable: true}, nil
@@ -383,6 +384,22 @@ func (c *GitHub) WorkflowFileRuns(ctx context.Context, repo model.Repo, file, ev
 		return nil, err
 	}
 	return page.WorkflowRuns, nil
+}
+
+// WorkflowHeadRuns is one page (1-based, 100 a page) of a workflow
+// file's runs, newest first: those on headSHA, or with headSHA "" its
+// newest runs.
+func (c *GitHub) WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error) {
+	q := fmt.Sprintf("per_page=100&page=%d", max(1, page))
+	if headSHA != "" {
+		q += "&head_sha=" + url.QueryEscape(headSHA)
+	}
+	var out runsPage
+	path := repoPath(repo, "actions/workflows/"+url.PathEscape(file)+"/runs?"+q)
+	if err := c.restJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.WorkflowRuns, nil
 }
 
 // RunJobs is a run's jobs with their steps; GitHub's default filter

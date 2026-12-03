@@ -229,7 +229,7 @@ func (in *Installer) fetch(ctx context.Context, tag string, asset *ghapi.Release
 		os.Remove(path)
 		return "", fmt.Errorf("checksum mismatch: %s's sha256 is %s, the release says %s — nothing installed", asset.Name, got[:12], want[:12])
 	}
-	if err := in.attest(ctx, path); err != nil {
+	if err := in.attest(ctx, path, tag); err != nil {
 		os.Remove(path)
 		return "", err
 	}
@@ -241,15 +241,17 @@ func (in *Installer) fetch(ctx context.Context, tag string, asset *ghapi.Release
 }
 
 // attest checks the build attestation with gh: the binary was built by
-// this repo's release workflow. No gh, or no attestation, refuses.
-func (in *Installer) attest(ctx context.Context, path string) error {
+// this repo's release workflow, from the tag being installed. No gh, or
+// no attestation, refuses.
+func (in *Installer) attest(ctx context.Context, path, tag string) error {
 	if in.Run == nil {
 		return errors.New("build attestation not checked (no gh to run) — nothing installed")
 	}
-	// --signer-workflow: built by the release workflow itself, not by
-	// any workflow run that can write to the repo
+	// --cert-identity: built by the release workflow itself (not by any
+	// workflow run that can write to the repo), on this release's own
+	// tag: an older signed binary attached to a newer release is refused
 	out, err := in.Run(ctx, []string{"gh", "attestation", "verify", path, "--repo", Repo.String(),
-		"--signer-workflow", Repo.String() + "/.github/workflows/release.yml"})
+		"--cert-identity", SignerIdentity(tag)})
 	if err != nil {
 		why := firstLine(string(out))
 		if why == "" {
@@ -465,4 +467,10 @@ func (u *Updater) Install(ctx context.Context, st Status) Result {
 		return Result{Version: rel.Tag, Err: fmt.Errorf("you rolled back from %s — auto-update waits for a newer release (gh dillodash update installs it now)", rel.Tag)}
 	}
 	return u.Installer.Install(ctx, rel, st.Running)
+}
+
+// SignerIdentity is the certificate identity a release binary's build
+// attestation carries: the release workflow, run on the release's tag.
+func SignerIdentity(tag string) string {
+	return "https://github.com/" + Repo.String() + "/.github/workflows/release.yml@refs/tags/" + tag
 }

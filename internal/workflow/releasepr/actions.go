@@ -179,7 +179,13 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		}
 	}
 	app.Flash(fmt.Sprintf("approving %s as %s...", wh, me))
-	if !workflow.HeadStill(app, pr, "approval") {
+	if body != "" {
+		// the review is pinned to the head shown; the release-now after
+		// it is not, so a head that can't be re-read refuses both
+		if !workflow.HeadStillForCommand(app, pr, "approval and "+w.cfg.ReleaseNowCommand) {
+			return true
+		}
+	} else if !workflow.HeadStill(app, pr, "approval") {
 		return true
 	}
 	if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
@@ -260,6 +266,11 @@ func (w *Workflow) approvedNow(app workflow.App, pr *model.PR, wh, me, nowLabel 
 	}
 	body, ok := w.nowBody(app, fmt.Sprintf("post that on %s as %s? (no second review: yours stands)", wh, me)+w.blockedWarning(pr))
 	if !ok {
+		return true
+	}
+	// your approval was of the head you read then; the command releases
+	// whatever the head is now
+	if !workflow.HeadStillForCommand(app, pr, w.cfg.ReleaseNowCommand) {
 		return true
 	}
 	w.postNow(app, pr, body, wh+":", wh+":", wh+":")
@@ -577,11 +588,17 @@ func deployOf(pr, listed *model.PR) (deploys.State, bool) {
 	return deploys.State{}, false
 }
 
-// blockedWarning is a NOW question's warning when the release's body says
-// the release job will refuse it (blocked_line), "" otherwise.
+// blockedWarning is a NOW question's warning when the release job will
+// refuse the release (blockedWhy), "" otherwise.
 func (w *Workflow) blockedWarning(pr *model.PR) string {
-	if line := w.blockedLine(pr); line != "" {
-		return "\nwarning: its body says \"" + line + "\": the release job will refuse it until a fix or an unblocking line"
+	what, _ := w.blockedWhy(pr)
+	switch {
+	case what == "":
+		return ""
+	case strings.HasPrefix(what, "conflicts with "):
+		return "\nwarning: it " + what + ": the release job will refuse it until it is re-cut"
+	case what == "no gate line":
+		return "\nwarning: its body has no gate line: the release job will refuse it until a re-cut writes one"
 	}
-	return ""
+	return "\nwarning: its body says \"" + what + "\": the release job will refuse it until a fix or an unblocking line"
 }

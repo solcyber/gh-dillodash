@@ -98,6 +98,10 @@ type Client struct {
 	// FileRuns are WorkflowFileRuns' answers keyed "owner/name:file"; the
 	// fake filters them by event and by created at or after since.
 	FileRuns map[string][]model.WorkflowRun
+	// HeadIndexLag makes WorkflowHeadRuns with a head SHA answer nothing
+	// (GitHub's head index not caught up yet); its pages without one
+	// still list the runs.
+	HeadIndexLag bool
 	// Jobs are RunJobs' answers per run id.
 	Jobs map[int64][]model.WorkflowJob
 	// Files are PRFiles' answers.
@@ -136,6 +140,11 @@ type Client struct {
 	BlobSHAs map[string]string
 	BlobData map[string]string
 	Heads    map[string]string
+	// HeadReads, then AnyHead, are the heads PRHead answers for a PR not
+	// in PRs: a test that hands a workflow its PR directly says what
+	// GitHub would answer when the head is read again before a post.
+	HeadReads map[model.Ident]string
+	AnyHead   string
 	// NextPR is the number CreatePR hands back (0: 900).
 	NextPR int
 
@@ -434,8 +443,15 @@ func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (strin
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	p, ok := f.PRs[model.Ident{Repo: repo, Number: number}]
+	id := model.Ident{Repo: repo, Number: number}
+	p, ok := f.PRs[id]
 	if !ok {
+		if h, ok := f.HeadReads[id]; ok {
+			return h, "OPEN", nil
+		}
+		if f.AnyHead != "" {
+			return f.AnyHead, "OPEN", nil
+		}
 		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo)}
 	}
 	return p.HeadRefOid, p.State, nil
@@ -800,6 +816,32 @@ func (f *Client) WorkflowRuns(ctx context.Context, repo model.Repo, headSHA stri
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]model.WorkflowRun(nil), f.Runs[headSHA]...), nil
+}
+
+// WorkflowHeadRuns is FileRuns["owner/name:file"], newest first, on
+// headSHA when one is given (nothing under HeadIndexLag), one page of
+// 100.
+func (f *Client) WorkflowHeadRuns(ctx context.Context, repo model.Repo, file, headSHA string, page int) ([]model.WorkflowRun, error) {
+	if err := f.fail("head_runs"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if headSHA != "" && f.HeadIndexLag {
+		return nil, nil
+	}
+	var out []model.WorkflowRun
+	for _, r := range f.FileRuns[repo.String()+":"+file] {
+		if headSHA == "" || r.HeadSHA == headSHA {
+			out = append(out, r)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	lo := (max(1, page) - 1) * 100
+	if lo >= len(out) {
+		return nil, nil
+	}
+	return out[lo:min(len(out), lo+100)], nil
 }
 
 // WorkflowFileRuns is FileRuns["owner/name:file"] narrowed to the event
