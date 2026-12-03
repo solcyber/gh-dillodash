@@ -63,6 +63,11 @@ func (m *Model) attention() attention {
 func (m *Model) noteInput() {
 	was := m.attention()
 	m.lastInput = fx.Now()
+	// a key is typed into a focused terminal, whatever focus report was
+	// lost on the way (tmux across window switches, a reattach)
+	if m.focusKnown {
+		m.focused = true
+	}
 	if was != attended {
 		m.catchUp()
 	}
