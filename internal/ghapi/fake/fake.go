@@ -121,6 +121,8 @@ type Client struct {
 	Compares map[string]ghapi.CompareResult
 	// Tags are TagRefs' answers per repo (filtered by prefix).
 	Tags map[model.Repo][]string
+	// Branches are BranchRefs' answers per repo (filtered by prefix).
+	Branches map[model.Repo][]string
 	// Orgs are OrgRepos' answers.
 	Orgs map[string][]model.RepoListing
 	// RepoRulesets are Rulesets' answers.
@@ -1036,6 +1038,22 @@ func (f *Client) MergedSince(ctx context.Context, repo model.Repo, first, stage 
 		}
 	}
 	out.FirstCount, out.StageCount = len(out.First), len(out.Stage)
+	return out, nil
+}
+
+// BranchRefs serves Branches[repo] under prefix.
+func (f *Client) BranchRefs(ctx context.Context, repo model.Repo, prefix string) ([]string, error) {
+	if err := f.fail("branch_refs"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, b := range f.Branches[repo] {
+		if strings.HasPrefix(b, prefix) {
+			out = append(out, b)
+		}
+	}
 	return out, nil
 }
 

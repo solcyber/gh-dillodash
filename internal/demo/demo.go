@@ -139,6 +139,9 @@ func Config() *config.Config {
 	dp := config.DefaultDeployments()
 	dp.Follow = []config.DeploymentFollow{{Repo: Repos[1], Environments: []string{"beta", "release"}}}
 	cfg.Deployments = dp
+	fr := config.DefaultFailedRuns()
+	fr.Follow = []config.FailedRunsFollow{{Repo: Repos[0], Workflow: "lander.yml", BranchGlob: "land/*", LookbackHours: config.DefaultFailedRunsLookbackHours}}
+	cfg.FailedRuns = fr
 	return cfg
 }
 
@@ -205,6 +208,31 @@ func deployments(gh *fake.Client) {
 		8801: {{State: "success", Description: "deployed to beta", CreatedAt: at(62 * time.Minute)}},
 		8802: {{State: "waiting", Description: "waiting for store review", LogURL: "https://ci.example.com/acme/web-portal/8802", CreatedAt: at(74 * time.Hour)}},
 	}
+}
+
+// failedRuns are the infra lander's runs (the failed runs section): the
+// lander runs on a dispatch, so each run names its branch in its title.
+// land/docs-typo failed and its branch is still there (a row); land/old-note
+// failed but its branch is gone (resolved: no row); land/notes passed.
+func failedRuns(gh *fake.Client) {
+	infra := Repos[0]
+	run := func(id int64, n int, branch, conclusion string, age time.Duration) model.WorkflowRun {
+		return model.WorkflowRun{ID: id, RunNumber: n, Name: "lander", Path: ".github/workflows/lander.yml", Status: "completed", Conclusion: conclusion,
+			Event: "repository_dispatch", DisplayTitle: "land " + branch, HeadBranch: "main", HeadSHA: fmt.Sprintf("%013x", id), Actor: actor("bob"), RunAttempt: 1,
+			HTMLURL: fmt.Sprintf("https://github.com/acme/infra/actions/runs/%d", id), CreatedAt: at(age + time.Minute), UpdatedAt: at(age)}
+	}
+	if gh.FileRuns == nil {
+		gh.FileRuns = map[string][]model.WorkflowRun{}
+	}
+	gh.FileRuns[infra.String()+":lander.yml"] = []model.WorkflowRun{
+		run(7201, 88, "land/docs-typo", "failure", 35*time.Minute),
+		run(7202, 87, "land/notes", "success", 3*time.Hour),
+		run(7203, 86, "land/old-note", "failure", 9*time.Hour),
+	}
+	if gh.Branches == nil {
+		gh.Branches = map[model.Repo][]string{}
+	}
+	gh.Branches[infra] = append(gh.Branches[infra], "land/docs-typo")
 }
 
 // promotions is the three-tier path of the portal (the promote section):
@@ -441,6 +469,7 @@ func Client() *fake.Client {
 	gh.Jobs = map[int64][]model.WorkflowJob{4062601: {job}}
 	waitingRuns(gh)
 	deployments(gh)
+	failedRuns(gh)
 	promotions(gh)
 	gh.Releases = map[model.Repo]ghapi.ReleaseRepo{portal: {Name: portal.Name, PRs: []*model.PR{&rel, flight}, ProdOid: "aaaa0001", StageOid: "cccc0003"}}
 	gh.Tags = map[model.Repo][]string{portal: {"go/905", "hold/907"}}

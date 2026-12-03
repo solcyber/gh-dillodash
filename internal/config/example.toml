@@ -245,6 +245,25 @@ repo = "acme/infra"
 environments = ["staging", "production"]    # environment names as GitHub shows them
 
 # ============================================================================
+# Workflow: failed runs
+# Work that reaches its base branch through a workflow instead of a PR (a
+# lander that checks a pushed branch, moves it on and deletes it): when its
+# run fails there is no PR to show it. Each branch whose newest run of the
+# followed workflow failed is a row, and yours, while the branch exists;
+# deleting the branch or a newer run that passes clears it. Two reads per
+# follow entry every every_secs. Repeat the follow table per workflow.
+# ============================================================================
+[workflows.failed_runs]
+enabled = false
+# every_secs = 300                          # read the runs and branches this often (floor 60)
+
+[[workflows.failed_runs.follow]]
+repo = "acme/infra"
+workflow = "lander.yml"                     # the workflow file's name, not a path
+branch_glob = "land/*"                      # the run's branch, else a word of its title (a dispatched run names its branch in its run-name)
+# lookback_hours = 48                       # read the runs created in the last this many hours
+
+# ============================================================================
 # Dispatch — the workflows X may run (nothing else is ever dispatched).
 # Each entry is a workflow file run with workflow_dispatch, or a
 # repository_dispatch event; X picks one, asks each input, shows the exact

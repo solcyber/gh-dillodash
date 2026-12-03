@@ -17,6 +17,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
+	"github.com/solcyber/gh-dillodash/internal/workflow/failedruns"
 	"github.com/solcyber/gh-dillodash/internal/workflow/releasepr"
 	"github.com/solcyber/gh-dillodash/internal/workflow/waitingruns"
 )
@@ -330,6 +331,17 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 	} else {
 		on("deployments", false, "")
 	}
+	if fr := cfg.FailedRuns; fr != nil {
+		var repos []model.Repo
+		for _, f := range fr.Follow {
+			repos = append(repos, f.Repo)
+		}
+		on("failed_runs", true, fmt.Sprintf("  %s in %s; read every %ds",
+			plural(len(fr.Follow), "workflow"), joinRepos(repos), fr.EverySecs))
+		failedRunsReach(ctx, w, fr, gh)
+	} else {
+		on("failed_runs", false, "")
+	}
 	if listed > 0 && readOnly == listed {
 		failed = true
 		fmt.Fprintln(w, "write: FAILED: every review repo is read-only to this token, so the dashboard could only watch — gh auth switch to an account with push, or ask for it")
@@ -543,6 +555,25 @@ func deploymentsReach(ctx context.Context, w io.Writer, dp *config.DeploymentsCo
 			case len(deps) == 0:
 				fmt.Fprintf(w, "    note: %s %s: no deployment yet (check the environment's name)\n", f.Repo, env)
 			}
+		}
+	}
+}
+
+// failedRunsReach reads each followed workflow's runs and branches once:
+// a workflow file that is not there yet, or a token that cannot read
+// them, is a warning (never a failure; the workflow may not have landed).
+func failedRunsReach(ctx context.Context, w io.Writer, fr *config.FailedRunsConfig, gh ghapi.Client) {
+	for _, f := range fr.Follow {
+		_, err := gh.WorkflowHeadRuns(ctx, f.Repo, f.Workflow, "", 1)
+		switch {
+		case isNotFound(err):
+			fmt.Fprintf(w, "    warning: %s %s: no such workflow (%s) — check the file name, and that the token can see %s\n", f.Repo, f.Workflow, verbose(err), f.Repo)
+		case err != nil:
+			fmt.Fprintf(w, "    warning: %s %s: runs not readable (%s) — the token needs Actions: Read on %s\n", f.Repo, f.Workflow, verbose(err), f.Repo)
+		}
+		prefix := failedruns.GlobPrefix(f.BranchGlob)
+		if _, err := gh.BranchRefs(ctx, f.Repo, prefix); err != nil && !isNotFound(err) {
+			fmt.Fprintf(w, "    warning: %s branches under %q: not readable (%s) — the token needs Contents: Read on %s\n", f.Repo, prefix, verbose(err), f.Repo)
 		}
 	}
 }
