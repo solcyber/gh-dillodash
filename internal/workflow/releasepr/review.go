@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
@@ -179,7 +180,15 @@ func (w *Workflow) refire(app workflow.App, pr *model.PR, wh string, id int64) {
 	}
 	app.Flash(fmt.Sprintf("firing %s on %s...", w.cfg.ReleaseNowDispatchEvent, target))
 	if err := app.GH().Dispatch(app.Context(), target, w.cfg.ReleaseNowDispatchEvent, payload); err != nil {
-		app.Fail(fmt.Sprintf("%s: %s was not told (%s): press M to merge by hand", wh, target, err))
+		if ghapi.Ambiguous(err) {
+			// it may have landed: the release job may be starting, and a
+			// hand merge now would race it. Restart the clock instead.
+			w.noteRefired(pr, app.Now(), id)
+			app.Fail(fmt.Sprintf("%s: telling %s may have failed (%s) — watching for the release run; A offers it again if none starts", wh, target, err))
+			app.RefreshSoon(45 * time.Second)
+			return
+		}
+		app.Fail(fmt.Sprintf("%s: %s was not told (%s) — A fires it again", wh, target, err))
 		return
 	}
 	w.noteRefired(pr, app.Now(), id)
