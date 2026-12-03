@@ -489,7 +489,7 @@ func TestNightSegs(t *testing.T) {
 	// Thursday the night asks for nothing and names the next one
 	mw.AttendedDays = []time.Weekday{time.Tuesday, time.Thursday}
 	segs = segsText(w.NightSegs(app, night, at("2026-10-21T19:00:00Z")))
-	check(t, "header: not an attended night, before the cutoff", strings.Contains(segs, "not an attended night — held items wait for Thu (W attends tonight anyway)") && !strings.Contains(segs, "needs /attend"))
+	check(t, "header: not an attended night, before the cutoff", strings.Contains(segs, "not an attended night (W attends tonight anyway)") && !strings.Contains(segs, "needs /attend"))
 	segs = segsText(w.NightSegs(app, night, at("2026-10-22T01:20:00Z")))
 	check(t, "header: not an attended night, past the cutoff", strings.Contains(segs, "not an attended night: held items roll to Thu") && !strings.Contains(segs, "nobody attending"))
 	mw.AttendedDays = []time.Weekday{time.Wednesday}

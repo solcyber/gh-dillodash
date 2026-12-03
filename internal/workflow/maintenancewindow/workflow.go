@@ -570,9 +570,9 @@ func (w *Workflow) NightSegs(app workflow.App, night string, now time.Time) []te
 		day, attended := nightDay(night, w.cfg)
 		switch {
 		case !attended && now.Before(cutoff):
-			// not a night anyone is expected to attend: say when the
-			// next one is, calmly; W still posts the command
-			segs = append(segs, text.S(fmt.Sprintf("  not an attended night — held items wait for %s (W attends tonight anyway)", shortDay(w.cfg.NextAttended(day))), "sum.info"))
+			// not a night anyone is expected to attend: said calmly; W still
+			// posts the command (one approval covers the night)
+			segs = append(segs, text.S("  not an attended night (W attends tonight anyway)", "sum.info"))
 		case !attended:
 			segs = append(segs, text.S(fmt.Sprintf("  not an attended night: held items roll to %s", shortDay(w.cfg.NextAttended(day))), "sum.info"))
 		case now.Before(cutoff):
