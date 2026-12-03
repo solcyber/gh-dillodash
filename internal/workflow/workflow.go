@@ -166,6 +166,14 @@ type ApproveOfferer interface {
 	ApproveOffer(f Focus) (label string, ok bool)
 }
 
+// ChipNoter is a workflow that adds a second chip beside a PR's chip on
+// its row and its detail header ("preflight running"), never in place of
+// it: the PR's own chip, and whether it needs you, stay as they are.
+// listed is the PR's list row on the detail, nil on the list.
+type ChipNoter interface {
+	ChipNote(pr, listed *model.PR) (label, style string)
+}
+
 // InlinePattern is a markdown inline highlighter: a regexp matched
 // against inline text, and the segments a match renders as.
 type InlinePattern = markdown.InlinePattern

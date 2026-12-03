@@ -56,6 +56,48 @@ flags, the minimum reason length, the ceremony window.
 
 Drafts are refused, and so is approving your own PR.
 
+## Preflight and conflicts
+
+Some validators refuse an `/approve` for reasons outside the plan. Two
+keys teach `A` to say so instead of posting a command that will only be
+refused. Both are off by default; `M` is unaffected.
+
+```toml
+[workflows.terraform_approve]
+preflight_workflow = "preflight.yml"   # must pass on the PR's head first
+refuse_conflicting = true              # a PR that conflicts with its base is refused
+```
+
+- **`preflight_workflow`** names the Actions workflow file whose run must
+  succeed on the PR's head. A successful run on the head passes. If none
+  has passed, the newest run decides: still queued or running reads
+  `running`, otherwise `failed`. A canceled or skipped run gives way to
+  an older run of the same workflow that finished. No such run reads
+  `missing`. A row whose preflight is running or failed wears a
+  `preflight running` or `preflight failed` chip beside its own chip
+  (`awaiting review` stays, and so does whether it is on you). Each
+  refresh reads the workflow's newest 100 runs once per repo, the repos
+  side by side. A repo whose listed heads all passed is not read again
+  (a pass is permanent), and a repo without the workflow is asked once
+  per session. The plans card gives the verdict on the head. While preflight
+  is not green, `A` explains (`preflight is still running on <sha> — the
+  validator refuses /approve until it passes`, `preflight failed on
+  <sha> — fix and push`) and posts nothing. When the verdict is not known
+  to be green (the list's runs did not name the head, or it was running
+  when the detail loaded), `A` reads the workflow's runs on the head
+  before it decides. GitHub's head index can lag a run that has just
+  finished, so when it has nothing `A` also reads the workflow's newest
+  runs (two pages of 100) for the head. Only a run that is still going,
+  one that failed, or no run after both reads makes it refuse. A read
+  that fails posts nothing either.
+- **`refuse_conflicting`**: when GitHub reports the PR as conflicting
+  with its base (`mergeable` is `CONFLICTING`), `A` says `conflicts with
+  <base> — rebase first; the validator refuses it` and posts nothing.
+  GitHub's `UNKNOWN` (still computing) is not a conflict.
+
+A PR with no live plan still gets the plain review `A` offers it: that
+is not an `/approve`.
+
 ## The protocol the bot must speak
 
 Comments are read from the bot login `digest_bot` (default

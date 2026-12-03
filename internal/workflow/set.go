@@ -415,6 +415,22 @@ func (s *Set) Classify(pr, listed *model.PR, me string, localApproved bool) *Cla
 	return nil
 }
 
+// ChipNote is the first workflow's second chip for the PR (ChipNoter),
+// "" when none adds one.
+func (s *Set) ChipNote(pr, listed *model.PR) (label, style string) {
+	if s == nil || pr == nil {
+		return "", ""
+	}
+	for _, w := range s.Items {
+		if n, ok := w.(ChipNoter); ok {
+			if label, style := n.ChipNote(pr, listed); label != "" {
+				return label, style
+			}
+		}
+	}
+	return "", ""
+}
+
 // SearchText concatenates every workflow's search text for the row.
 func (s *Set) SearchText(row Row) string {
 	if s == nil {

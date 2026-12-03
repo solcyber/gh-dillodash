@@ -45,6 +45,7 @@ type Workflow struct {
 	cfg    *config.TerraformApproveConfig
 	window *config.MaintenanceWindowConfig // nil = no window workflow
 	hooks  *markdown.Hooks
+	pf     pfCache // preflight verdicts that hold for the session
 
 	// reviewOwed holds the PRs whose /approve posted this session but
 	// whose review approval then failed, by head: the row reads approved
@@ -116,10 +117,26 @@ func (w *Workflow) Classify(pr, listed *model.PR, me string, localApproved bool)
 	return nil
 }
 
+// ChipNote adds "preflight running" or "preflight failed" beside the
+// PR's chip while preflight is not green on its head (nobody can approve
+// it yet); nothing when it passed or is not known.
+func (w *Workflow) ChipNote(pr, listed *model.PR) (string, string) {
+	if p, ok := PreflightOf(pr, listed); ok && (pr.State == "" || pr.State == "OPEN") {
+		switch p.State {
+		case PreflightRunning:
+			return PreflightRunningLabel, "chip.state"
+		case PreflightFailed:
+			return PreflightFailedLabel, "chip.fail"
+		}
+	}
+	return "", ""
+}
+
 // EnrichDetail stores the ids of the plan workflow's runs for the PR's
 // head (HeadPlanRuns), which retire digests a run for an older head
-// posted. Advisory: on any error it is left out and the validator stays
-// the backstop.
+// posted, and, with preflight_workflow set, the preflight verdict on the
+// head (ExtPreflight). Advisory: on any error both are left out (A reads
+// preflight again before posting) and the validator stays the backstop.
 func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed *model.PR) {
 	if pr.HeadRefOid == "" || gh == nil {
 		return
@@ -136,6 +153,9 @@ func (w *Workflow) EnrichDetail(ctx context.Context, gh ghapi.Client, pr, listed
 		}
 	}
 	pr.Set(HeadPlanRuns, ids)
+	if w.cfg.PreflightWorkflow != "" {
+		pr.Set(ExtPreflight, preflightFromHeadRuns(runs, w.cfg.PreflightWorkflow, pr.HeadRefOid))
+	}
 }
 
 // ---- detail card ----
@@ -224,6 +244,9 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 	state := pr.State
 	if state == "" {
 		state = "OPEN"
+	}
+	if anyLive && !allApplied && state == "OPEN" {
+		out = append(out, w.gateLines(pr, listed, width, inner)...)
 	}
 	if anyLive && allApplied && state == "OPEN" {
 		out = append(out, scenes.CardLines([]text.Seg{
@@ -344,6 +367,17 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		app.OK(fmt.Sprintf("review-approved %s as %s (no %s posted — no live plan)", where, me, cmd))
 		app.Celebrate(false)
 		app.Refresh(true)
+		return true
+	}
+
+	// What the validator refuses whatever the plan: say it and post
+	// nothing (a plain review above is not an approve and is unaffected).
+	if why := w.conflictRefusal(pr); why != "" {
+		app.Notice(where + " " + why)
+		return true
+	}
+	if why := w.preflightRefusal(app, pr, listed); why != "" {
+		app.Notice(why)
 		return true
 	}
 
