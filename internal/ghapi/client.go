@@ -262,13 +262,13 @@ type Client interface {
 	// most six in flight. A rate limit fails the whole call.
 	ReleasePRs(ctx context.Context, repos []model.Repo, prodBranch, stageBranch string) (map[model.Repo]ReleaseRepo, error)
 
-	// Promotion (the promote workflow). PromotePRs reads one repo's PRs
-	// merged into first and stage since a date and open into stage.
-	// IsAncestor reports a on b's history. PRCommits is a PR's own
+	// Promotion (the promote workflow). PromoteSearch reads the PRs into
+	// one branch of several repos, merged since a moment or open, in one
+	// search where it can (PromoteQuery). IsAncestor reports a on b's history. PRCommits is a PR's own
 	// commits with their parents (up to 250, as GitHub lists them). CommitChange is a commit's
 	// parents and files; BlobAt a path's blob sha at a ref (exists false
 	// on a 404); BlobBase64 a blob's content; BranchHead a branch's tip.
-	PromotePRs(ctx context.Context, repo model.Repo, first, stage, prod string, since time.Time) (PromoteSet, error)
+	PromoteSearch(ctx context.Context, q PromoteQuery) (PromoteFound, error)
 	IsAncestor(ctx context.Context, repo model.Repo, a, b string) (bool, error)
 	PRCommits(ctx context.Context, repo model.Repo, number int) ([]CompareCommit, error)
 	CommitChange(ctx context.Context, repo model.Repo, sha string) (model.CommitChange, error)

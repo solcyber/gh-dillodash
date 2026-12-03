@@ -126,7 +126,7 @@ type Client struct {
 	// FileData is FileContents' answer, keyed "owner/name:path".
 	FileData map[string][]byte
 
-	// Promote are PromotePRs' answers per repo; Ancestors IsAncestor's,
+	// Promote are PromoteSearch's answers per repo; Ancestors IsAncestor's,
 	// keyed "a..b" (absent: false); Changes CommitChange's per sha;
 	// BlobSHAs BlobAt's, keyed "ref:path" (absent: no such file);
 	// BlobData BlobBase64's per blob sha; Heads BranchHead's, keyed
@@ -134,6 +134,11 @@ type Client struct {
 	// CommitOnBranch moves it to "c0mmit<n>".
 	Promote   map[model.Repo]ghapi.PromoteSet
 	Ancestors map[string]bool
+	// PromoteAsked are the queries PromoteSearch was asked, in order;
+	// PromoteCap, when set, is the most PRs a search of several repos
+	// answers before it names them Short.
+	PromoteAsked []ghapi.PromoteQuery
+	PromoteCap   int
 	// Commits are PRCommits' answers (absent: none).
 	Commits  map[model.Ident][]ghapi.CompareCommit
 	Changes  map[string]model.CommitChange
@@ -1121,14 +1126,54 @@ func (f *Client) DirFiles(ctx context.Context, repo model.Repo, path string) ([]
 
 // ---- promotion ----
 
-// PromotePRs serves Promote[repo].
-func (f *Client) PromotePRs(ctx context.Context, repo model.Repo, first, stage, prod string, since time.Time) (ghapi.PromoteSet, error) {
+// PromoteSearch serves the field of Promote[repo] that q.Kind names, for
+// each repo asked, a merged PR only when it merged at or after q.Since
+// (on its day, unless Exact). One read per call (op "promote_prs");
+// PromoteAsked records the queries. With PromoteCap set, a search of
+// several repos that matches more than that many PRs serves only the
+// first PromoteCap and names its repos Short, as a search past GitHub's
+// cap does.
+func (f *Client) PromoteSearch(ctx context.Context, q ghapi.PromoteQuery) (ghapi.PromoteFound, error) {
 	if err := f.fail("promote_prs"); err != nil {
-		return ghapi.PromoteSet{}, err
+		return ghapi.PromoteFound{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.Promote[repo], nil
+	f.PromoteAsked = append(f.PromoteAsked, q)
+	since := q.Since
+	if !q.Exact {
+		since = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	out := ghapi.PromoteFound{PRs: map[model.Repo][]*model.PR{}}
+	n := 0
+	for _, r := range q.Repos {
+		set := f.Promote[r]
+		var prs []*model.PR
+		switch q.Kind {
+		case "first":
+			prs = set.FirstMerged
+		case "stage":
+			prs = set.StageMerged
+		case "prod":
+			prs = set.ProdMerged
+		default:
+			prs = set.StageOpen
+		}
+		for _, p := range prs {
+			if !q.Open && p.MergedAt != nil && p.MergedAt.Before(since) {
+				continue
+			}
+			n++
+			if f.PromoteCap > 0 && len(q.Repos) > 1 && n > f.PromoteCap {
+				continue
+			}
+			out.PRs[r] = append(out.PRs[r], p)
+		}
+	}
+	if f.PromoteCap > 0 && len(q.Repos) > 1 && n > f.PromoteCap {
+		out.Short = append(out.Short, q.Repos...)
+	}
+	return out, nil
 }
 
 // PRCommits serves Commits[repo#number].

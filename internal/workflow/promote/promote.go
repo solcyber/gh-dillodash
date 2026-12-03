@@ -113,6 +113,11 @@ type Workflow struct {
 	// commits: a PR's own commits by repo, number and head; a merged PR's
 	// never change, and an open one's change only with its head
 	commits map[string][]ghapi.CompareCommit
+	// merged: each repo's PRs merged into a tier, kept between refreshes
+	// so a refresh searches only what merged since the last one
+	// (searchSets); fullAt is the last whole read, zero after a Flush
+	merged map[string]*keptMerged
+	fullAt time.Time
 }
 
 var (
@@ -135,7 +140,7 @@ func init() {
 // New builds the workflow from its config.
 func New(cfg *config.PromoteConfig) *Workflow {
 	return &Workflow{cfg: cfg, last: map[model.Repo]RepoState{}, ancestry: map[string]bool{}, runs: map[string]runsCached{}, commits: map[string][]ghapi.CompareCommit{},
-		noRunnerAfter: deploys.NoRunnerAfter}
+		merged: map[string]*keptMerged{}, noRunnerAfter: deploys.NoRunnerAfter}
 }
 
 // Name is "promote".
@@ -158,27 +163,63 @@ func (w *Workflow) ProvidesDeploys() bool { return true }
 // beside the list reads.
 func (w *Workflow) ListFree() bool { return true }
 
-// Refresh reads each repo's promotion PRs, staging's units ahead of
-// production and their tags, places every change, and reads the runs on
-// each change's tier commit. A repo that can't be read keeps its last
-// rows with a warning; a rate limit stops the refresh with the last
-// state.
+// Refresh reads the promotion PRs of every repo at once (searchSets),
+// and each repo's staging units ahead of production and their tags
+// beside them; then it places every change and reads the runs on each
+// change's tier commit. A repo that can't be read keeps its last rows
+// with a warning; a rate limit stops the refresh with the last state.
 func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo, _ []*model.PR, _ []*model.Issue) (workflow.State, []string, error) {
 	st := &State{}
 	var warns []string
-	since := clock.Now().AddDate(0, 0, -w.cfg.LookbackDays)
-	// the repos side by side (the client caps what is in flight); a rate
-	// limit cancels the rest, which would only meet the same wall
+	now := clock.Now()
+	since := now.AddDate(0, 0, -w.cfg.LookbackDays)
+	// the searches and every repo's compare and tags side by side (the
+	// client caps what is in flight); a rate limit cancels the rest,
+	// which would only meet the same wall
+	var (
+		sets    map[model.Repo]ghapi.PromoteSet
+		setErrs map[model.Repo]error
+	)
+	fetched := make([]repoFetch, len(w.cfg.Repos))
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() (err error) {
+		defer workflow.Recover(&err)
+		sets, setErrs, err = w.searchSets(gctx, gh, now, since)
+		return err
+	})
+	for i, repo := range w.cfg.Repos {
+		g.Go(func() error {
+			fetched[i] = w.fetchRepo(gctx, gh, repo)
+			if ghapi.IsRateLimit(fetched[i].err) {
+				return fetched[i].err
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		if !ghapi.IsRateLimit(err) {
+			// a search that panicked: every repo keeps its last rows
+			for _, repo := range w.cfg.Repos {
+				warns = append(warns, fmt.Sprintf("promote: %s: %s", repo.Name, err))
+			}
+			return w.lastState(warns), warns, nil
+		}
+		return w.lastState(warns), warns, err
+	}
 	type read struct {
 		rs    RepoState
 		notes []string
 		err   error
 	}
 	reads := make([]read, len(w.cfg.Repos))
-	g, gctx := errgroup.WithContext(ctx)
+	g, gctx = errgroup.WithContext(ctx)
 	for i, repo := range w.cfg.Repos {
+		if err := firstErr(setErrs[repo], fetched[i].err); err != nil {
+			reads[i].err = err
+			continue
+		}
 		g.Go(func() error {
-			rs, notes, err := w.readRepo(gctx, gh, repo, since)
+			rs, notes, err := w.readRepo(gctx, gh, repo, sets[repo], fetched[i])
 			reads[i] = read{rs, notes, err}
 			if ghapi.IsRateLimit(err) {
 				return err
@@ -225,44 +266,49 @@ func (w *Workflow) lastState(warns []string) *State {
 	return st
 }
 
-func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Repo, since time.Time) (RepoState, []string, error) {
-	rs := RepoState{Repo: repo}
-	// four independent reads at once; the first error in this order wins
+// repoFetch is what a repo's rows need beside its PRs: the compare of
+// production...staging and the go and hold tags.
+type repoFetch struct {
+	cmp              ghapi.CompareResult
+	goTags, holdTags []string
+	err              error
+}
+
+// fetchRepo reads a repo's compare and tags side by side; the first
+// error in that order wins.
+func (w *Workflow) fetchRepo(ctx context.Context, gh ghapi.Client, repo model.Repo) repoFetch {
 	var (
-		set              ghapi.PromoteSet
-		cmp              ghapi.CompareResult
-		goTags, holdTags []string
-		errs             [4]error
-		wg               sync.WaitGroup
+		f    repoFetch
+		errs [3]error
+		wg   sync.WaitGroup
 	)
-	wg.Add(4)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		defer workflow.Recover(&errs[0])
-		set, errs[0] = gh.PromotePRs(ctx, repo, w.cfg.First(), w.cfg.Stage(), w.cfg.Prod(), since)
+		f.cmp, errs[0] = gh.Compare(ctx, repo, w.cfg.Prod(), w.cfg.Stage())
 	}()
 	go func() {
 		defer wg.Done()
 		defer workflow.Recover(&errs[1])
-		cmp, errs[1] = gh.Compare(ctx, repo, w.cfg.Prod(), w.cfg.Stage())
+		f.goTags, errs[1] = gh.TagRefs(ctx, repo, w.cfg.GoTagPrefix)
 	}()
 	go func() {
 		defer wg.Done()
 		defer workflow.Recover(&errs[2])
-		goTags, errs[2] = gh.TagRefs(ctx, repo, w.cfg.GoTagPrefix)
-	}()
-	go func() {
-		defer wg.Done()
-		defer workflow.Recover(&errs[3])
-		holdTags, errs[3] = gh.TagRefs(ctx, repo, w.cfg.HoldTagPrefix)
+		f.holdTags, errs[2] = gh.TagRefs(ctx, repo, w.cfg.HoldTagPrefix)
 	}()
 	wg.Wait()
-	if errs[1] != nil {
-		errs[1] = fmt.Errorf("comparing %s...%s: %w", w.cfg.Prod(), w.cfg.Stage(), errs[1])
+	if errs[0] != nil {
+		errs[0] = fmt.Errorf("comparing %s...%s: %w", w.cfg.Prod(), w.cfg.Stage(), errs[0])
 	}
-	if err := firstErr(errs[:]...); err != nil {
-		return rs, nil, err
-	}
+	f.err = firstErr(errs[:]...)
+	return f
+}
+
+func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Repo, set ghapi.PromoteSet, f repoFetch) (RepoState, []string, error) {
+	rs := RepoState{Repo: repo}
+	cmp, goTags, holdTags := f.cmp, f.goTags, f.holdTags
 	units, ahead, ok := StageOrder(cmp)
 	in := Inputs{
 		Repo: repo, First: w.cfg.First(), Stage: w.cfg.Stage(), Prod: w.cfg.Prod(),
@@ -556,10 +602,12 @@ func (w *Workflow) pruneRuns(repo model.Repo, keep map[string]bool) {
 	}
 }
 
-// Flush forgets every cached run (workflow.Flusher): r reads them again.
+// Flush forgets every cached run (workflow.Flusher) and asks for a
+// whole read of the merged PRs: r reads them again.
 func (w *Workflow) Flush() {
 	w.mu.Lock()
 	w.runs = map[string]runsCached{}
+	w.fullAt = time.Time{}
 	w.mu.Unlock()
 }
 

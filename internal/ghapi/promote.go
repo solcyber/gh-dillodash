@@ -31,23 +31,28 @@ type PromoteSet struct {
 }
 
 // promoteFirst is one search's page (GitHub's most); promoteMax the
-// most PRs a search reads, page after page.
+// most PRs a search reads per repo, page after page; promoteSearchCap
+// the most any search answers (GitHub's own limit).
 const (
-	promoteFirst = 100
-	promoteMax   = 200
+	promoteFirst     = 100
+	promoteMax       = 200
+	promoteSearchCap = 1000
 )
+
+// promoteQualMax keeps one search's repo qualifiers short enough that
+// the whole text stays under GitHub's 256 characters: more repos split
+// into more searches.
+const promoteQualMax = 140
 
 const promotePRFields = `number title body state isDraft createdAt mergedAt
       headRefName headRefOid baseRefName mergeable mergeStateStatus
       mergeCommit { oid } author { login }
-      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }`
-
-// promoteAliases are the searches, in the order their errors are told.
-var promoteAliases = []string{"first", "stage", "open", "prod"}
+      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
+      repository { nameWithOwner }`
 
 // promoteSearchQuery is one search's page: the first ($after null) or
-// the next. Each search is its own request so the four run side by side:
-// GitHub answers four aliased searches about as slowly as it would one
+// the next. Each search is its own request so the searches run side by
+// side: GitHub answers aliased searches about as slowly as it would one
 // after another.
 func promoteSearchQuery() string {
 	return "query($q: String!, $after: String) {\n  " + rateLimitField +
@@ -63,34 +68,90 @@ type promoteSearch struct {
 	Nodes []json.RawMessage `json:"nodes"`
 }
 
-// PromoteSearches is the search text PromotePRs sends, by alias (tests
-// and the fake read it).
-func PromoteSearches(repo model.Repo, first, stage, prod string, since time.Time) map[string]string {
-	r := "repo:" + repo.String()
-	day := since.UTC().Format("2006-01-02")
-	return map[string]string{
-		"first": fmt.Sprintf("%s is:pr is:merged base:%s merged:>=%s sort:updated-desc", r, first, day),
-		"stage": fmt.Sprintf("%s is:pr is:merged base:%s merged:>=%s sort:updated-desc", r, stage, day),
-		"open":  fmt.Sprintf("%s is:pr is:open base:%s sort:updated-desc", r, stage),
-		"prod":  fmt.Sprintf("%s is:pr is:merged base:%s merged:>=%s sort:updated-desc", r, prod, day),
-	}
+// PromoteQuery is one of the promote workflow's searches: the PRs into
+// Base in Repos, merged since Since (Open: the open ones; Since is not
+// read). Kind names the search in notes ("first", "stage", "open",
+// "prod"; the fake serves PromoteSet's field by it).
+type PromoteQuery struct {
+	Kind  string
+	Repos []model.Repo
+	Base  string
+	Open  bool
+	// Since bounds a merged search to its day; with Exact, to the moment
+	// itself (a read of what merged since the last one).
+	Since time.Time
+	Exact bool
 }
 
-// PromotePRs reads one repo's promotion PRs: four searches side by
-// side, each paging on by cursor up to promoteMax. A search that fails
-// fails the call (the view would otherwise say a change is where it
-// isn't).
-func (c *GitHub) PromotePRs(ctx context.Context, repo model.Repo, first, stage, prod string, since time.Time) (PromoteSet, error) {
-	var out PromoteSet
-	q := PromoteSearches(repo, first, stage, prod, since)
-	type result struct {
-		prs  []*model.PR
-		note string
-		err  error
+// PromoteFound is a search's PRs by repo. Short are the repos a search
+// of several repos may have cut short (it matched more PRs than it
+// reads): read them one at a time. Notes say what a one-repo search
+// left out past its promoteMax.
+type PromoteFound struct {
+	PRs   map[model.Repo][]*model.PR
+	Short []model.Repo
+	Notes []string
+}
+
+// PromoteText is the search text for q over repos (tests and the fake
+// read it).
+func PromoteText(q PromoteQuery, repos []model.Repo) string {
+	var b strings.Builder
+	for _, r := range repos {
+		b.WriteString("repo:" + r.String() + " ")
 	}
-	results := make([]result, len(promoteAliases))
+	if q.Open {
+		fmt.Fprintf(&b, "is:pr is:open base:%s sort:updated-desc", q.Base)
+		return b.String()
+	}
+	since := q.Since.UTC().Format("2006-01-02")
+	if q.Exact {
+		since = q.Since.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	fmt.Fprintf(&b, "is:pr is:merged base:%s merged:>=%s sort:updated-desc", q.Base, since)
+	return b.String()
+}
+
+// promoteGroups splits repos into searches whose qualifiers stay under
+// promoteQualMax.
+func promoteGroups(repos []model.Repo) [][]model.Repo {
+	var out [][]model.Repo
+	var cur []model.Repo
+	n := 0
+	for _, r := range repos {
+		q := len("repo:"+r.String()) + 1
+		if len(cur) > 0 && n+q > promoteQualMax {
+			out = append(out, cur)
+			cur, n = nil, 0
+		}
+		cur = append(cur, r)
+		n += q
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// PromoteSearch runs q: one search for all its repos (more when their
+// qualifiers would not fit one), side by side, each paging on by cursor
+// until it has read every match, up to promoteMax a repo or GitHub's
+// 1000. A search of several repos that matched more than that names its
+// repos in Short; a one-repo search notes what it left out. A search
+// that fails fails the call (the view would otherwise say a change is
+// where it isn't).
+func (c *GitHub) PromoteSearch(ctx context.Context, q PromoteQuery) (PromoteFound, error) {
+	out := PromoteFound{PRs: map[model.Repo][]*model.PR{}}
+	groups := promoteGroups(q.Repos)
+	type result struct {
+		prs   []*model.PR
+		count int
+		read  int
+		err   error
+	}
+	results := make([]result, len(groups))
 	var wg sync.WaitGroup
-	for i, alias := range promoteAliases {
+	for i, g := range groups {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -99,43 +160,42 @@ func (c *GitHub) PromotePRs(ctx context.Context, repo model.Repo, first, stage, 
 					results[i] = result{err: fmt.Errorf("panic: %v", p)}
 				}
 			}()
-			prs, note, err := c.promoteSearch(ctx, repo, q[alias])
-			results[i] = result{prs, note, err}
+			limit := min(promoteMax*len(g), promoteSearchCap)
+			prs, count, read, err := c.promoteSearch(ctx, g, PromoteText(q, g), limit)
+			results[i] = result{prs, count, read, err}
 		}()
 	}
 	wg.Wait()
-	for i, alias := range promoteAliases {
+	for i, g := range groups {
 		r := results[i]
 		if r.err != nil {
-			return PromoteSet{}, r.err
+			return PromoteFound{}, r.err
 		}
-		if r.note != "" {
-			out.Notes = append(out.Notes, r.note)
+		for _, p := range r.prs {
+			out.PRs[p.Repo] = append(out.PRs[p.Repo], p)
 		}
-		switch alias {
-		case "first":
-			out.FirstMerged = r.prs
-		case "stage":
-			out.StageMerged = r.prs
-		case "prod":
-			out.ProdMerged = r.prs
-		default:
-			out.StageOpen = r.prs
+		if r.count <= r.read {
+			continue
 		}
+		if len(g) > 1 {
+			out.Short = append(out.Short, g...)
+			continue
+		}
+		out.Notes = append(out.Notes, fmt.Sprintf("promote: %s: showing %d of %d PRs for %q", g[0].Name, r.read, r.count, PromoteText(q, g)))
 	}
 	return out, nil
 }
 
-// promoteSearch reads one search's PRs, page after page up to
-// promoteMax; note says what a full page left out.
-func (c *GitHub) promoteSearch(ctx context.Context, repo model.Repo, query string) ([]*model.PR, string, error) {
+// promoteSearch reads one search's PRs, page after page up to limit:
+// count is what it matched, read what came back. A PR is placed in its
+// repository (the one repo of a one-repo search).
+func (c *GitHub) promoteSearch(ctx context.Context, repos []model.Repo, query string, limit int) (prs []*model.PR, count, read int, err error) {
 	var nodes []json.RawMessage
-	count := 0
 	after := any(nil)
 	for {
 		data, errs, err := c.graphql(ctx, promoteSearchQuery(), map[string]any{"q": query, "after": after})
 		if err != nil {
-			return nil, "", err
+			return nil, 0, 0, err
 		}
 		var s promoteSearch
 		ok, err := data.get("s", &s)
@@ -149,32 +209,44 @@ func (c *GitHub) promoteSearch(ctx context.Context, repo model.Repo, query strin
 					msg = e.Message
 				}
 			}
-			return nil, "", fmt.Errorf("searching %s: %s", query, msg)
+			return nil, 0, 0, fmt.Errorf("searching %s: %s", query, msg)
 		}
 		if after == nil {
 			count = s.IssueCount
 		}
 		nodes = append(nodes, s.Nodes...)
-		if !s.PageInfo.HasNextPage || s.PageInfo.EndCursor == "" || len(nodes) >= promoteMax || len(s.Nodes) == 0 {
+		if !s.PageInfo.HasNextPage || s.PageInfo.EndCursor == "" || len(nodes) >= limit || len(s.Nodes) == 0 {
 			break
 		}
 		after = s.PageInfo.EndCursor
 	}
-	var prs []*model.PR
+	byName := make(map[string]model.Repo, len(repos))
+	for _, r := range repos {
+		byName[strings.ToLower(r.String())] = r
+	}
 	for _, raw := range nodes {
-		var pr model.PR
+		var pr struct {
+			model.PR
+			Repository struct {
+				NameWithOwner string `json:"nameWithOwner"`
+			} `json:"repository"`
+		}
 		if json.Unmarshal(raw, &pr) != nil || pr.Number == 0 {
 			continue
 		}
-		pr.Repo = repo
-		p := pr
+		p := pr.PR
+		repo, ok := byName[strings.ToLower(pr.Repository.NameWithOwner)]
+		switch {
+		case ok:
+		case len(repos) == 1:
+			repo = repos[0]
+		default:
+			continue // not one of the asked repos: a renamed one
+		}
+		p.Repo = repo
 		prs = append(prs, &p)
 	}
-	note := ""
-	if count > len(nodes) {
-		note = fmt.Sprintf("promote: %s: showing %d of %d PRs for %q", repo.Name, len(nodes), count, query)
-	}
-	return prs, note, nil
+	return prs, count, len(nodes), nil
 }
 
 // IsAncestor reports whether commit a is on b's history (a == b counts):

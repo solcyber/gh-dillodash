@@ -324,11 +324,11 @@ func budgetFake(t *testing.T) *fake.Client {
 // budgetGraphQL is every fake read that is a GraphQL request on the
 // real client, and how many requests one call of it costs in this
 // fixture (the list reads four repos a request; each release repo is
-// a request of its own; a promote repo is four searches).
+// a request of its own; a promote search is one request).
 func budgetGraphQL() map[string]int {
 	return map[string]int{
 		"list": (len(budgetReview) + 3) / 4, "requested": 1, "requested_orgs": 1, "open_into": 1,
-		"releases": len(budgetRelease), "promote_prs": 4, "pr_detail": 1, "pr_head": 1, "issue_detail": 1,
+		"releases": len(budgetRelease), "promote_prs": 1, "pr_detail": 1, "pr_head": 1, "issue_detail": 1,
 		"users": 1, "comments": 1, "labelled": 1, "fortress": 1, "since": 1,
 	}
 }
@@ -401,11 +401,11 @@ func TestRefreshBudget(t *testing.T) {
 		t.Errorf("the list is not the fixture's: %d PRs", len(h.m.allPRs))
 	}
 
-	wantFirst := budget{graphql: 27, rest: 55, reads: map[string]int{
+	wantFirst := budget{graphql: 15, rest: 55, reads: map[string]int{
 		"list": 1, "requested": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
 		"compare": 5, "tags": 10, "pr_commits": 4, "repo_waiting_runs": 3, "workflow_runs": 33,
 	}}
-	wantSteady := budget{graphql: 27, rest: 26, reads: map[string]int{
+	wantSteady := budget{graphql: 15, rest: 26, reads: map[string]int{
 		"list": 1, "requested": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
 		"compare": 5, "tags": 10, "repo_waiting_runs": 3, "workflow_runs": 8,
 	}}
