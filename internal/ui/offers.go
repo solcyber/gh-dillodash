@@ -360,7 +360,7 @@ func (m *Model) rowSubject(row workflow.Row) string {
 		if rk, ok := m.wf.RowKinds()[row.Kind]; ok {
 			var parts []string
 			if rk.NumText != nil {
-				parts = append(parts, rk.NumText(row))
+				parts = append(parts, m.foldRef(row.Ident().Repo, rk.NumText(row)))
 			}
 			if rk.Title != nil {
 				if t := rk.Title(row); len(parts) == 0 || t != parts[0] {
@@ -386,7 +386,7 @@ func (m *Model) rowRef(row workflow.Row) string {
 		}
 	}
 	if rk, ok := m.wf.RowKinds()[row.Kind]; ok && rk.NumText != nil {
-		return rk.NumText(row)
+		return m.foldRef(row.Ident().Repo, rk.NumText(row))
 	}
 	return ""
 }

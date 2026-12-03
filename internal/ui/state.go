@@ -638,6 +638,26 @@ func spansOwners(repos []model.Repo) bool {
 	return false
 }
 
+// namesRepo reports a repo the dashboard names beside a number (where's
+// rule): any repo when several are configured, else one other than the
+// reviewed repo.
+func (m *Model) namesRepo(repo model.Repo) bool {
+	return m.multi || m.multiOwner || len(m.repos) == 0 || repo != m.repos[0]
+}
+
+// foldRef is a workflow row's number as where would name it: num with
+// the repo in front ("repo#N", "owner/repo#N", "repo:env") when the repo
+// is named, else num alone.
+func (m *Model) foldRef(repo model.Repo, num string) string {
+	switch {
+	case repo.Name == "" || !m.namesRepo(repo):
+		return num
+	case m.multiOwner:
+		return workflow.Fold(repo.String(), num)
+	}
+	return workflow.Fold(repo.Name, num)
+}
+
 // where names a PR or issue for headings and status messages: "#N" when
 // repo is the only review repo, "repo#N" when several are configured or
 // the item comes from elsewhere (a release repo), and "owner/repo#N"
