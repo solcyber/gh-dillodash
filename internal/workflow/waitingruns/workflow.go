@@ -774,7 +774,7 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 		"age":      3,
 	}
 	if w.multi(app) {
-		cols["repo"] = min(24, max(repoW, maxw(items, func(it *Item) string { return it.Repo.Name }, 24)))
+		cols["repo"] = min(workflow.RepoCap(width), max(repoW, maxw(items, func(it *Item) string { return it.Repo.Name }, workflow.RepoCap(width))))
 	}
 	// narrow: the chips, what D acts on, never go
 	return fit(cols, width, numW, "age", "branch", "actor", "workflow", "repo")
@@ -818,7 +818,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	// the icon cell stays when the glyph set has no shield (ascii), so
 	// the row lines up with the PR rows' columns
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("shield"), 1)+" ", "icon.queued")}
-	segs = append(segs, text.S(text.Pad(text.Ellip(it.Num(), L["num"]), L["num"])+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, it.Repo.Name, it.Num())+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}
