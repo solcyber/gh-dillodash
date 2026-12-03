@@ -52,6 +52,12 @@
   `not scheduled tonight: … (why)`, `rolled: …`, or `removed from the
   window by @…`. A removal, or a roll because the approval no longer
   validated, says the approve no longer stands, and `A` approves again.
+- **A plan whose window classification failed no longer "applies at
+  once".** A digest's unbolded `Window (…): classification unavailable`
+  line was read as no verdict, so `A`'s confirm said the plan applies at
+  once. The card now shows `classification unavailable`, and the confirm
+  says the dispatcher classifies it again (fail-safe: an attended
+  night).
 
 ### Changed
 

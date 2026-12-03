@@ -154,6 +154,11 @@ var (
 	NotADigestRE = regexp.MustCompile(`(?m)^(## (Apply |Window apply |Plan-set |Ceremony )|\*\*(Apply|Ceremony) refused|Auto-generated apply-log entry)`)
 	// WindowVerdictRE is the "Window (...): **verdict**" line in a digest.
 	WindowVerdictRE = regexp.MustCompile(`(?m)^Window \(([^)]*)\):\s*\*\*([^*\n]+)\*\*`)
+	// UnclassifiedRE is the unbolded "Window (...): classification
+	// unavailable ..." line a digest carries when the plan bot could not
+	// classify the plan: no verdict, and the dispatcher classifies it
+	// again (fail-safe: as disruptive and not revertible).
+	UnclassifiedRE = regexp.MustCompile(`(?m)^Window \(([^)]*)\):\s*classification unavailable`)
 	// NoWindowRE is the "Window: **n/a ...**" line of a repo that applies
 	// on approval and has no maintenance window: nothing queues, so a
 	// plain approve applies (the same as a digest with no Window line).

@@ -124,6 +124,11 @@ https://github.com/<owner>/<repo>/actions/runs/<run id>
   where the verdict is `non-disruptive`, `disruptive · revertible` or
   `disruptive · NOT revertible`. A note containing `shadow` marks it
   advisory.
+- An unbolded `Window (<note>): classification unavailable …` line means
+  the plan bot could not classify the plan. The card shows
+  `classification unavailable`, and `A`'s confirm says the dispatcher
+  classifies it again (fail-safe: an attended night) instead of
+  "Applies at once".
 - A repo that applies on approval, with no maintenance window, writes
   `Window: **n/a (apply on approval)**` (or `**n/a**`), or leaves the line
   out. Either way the plan is never disruptive: `A` posts a plain

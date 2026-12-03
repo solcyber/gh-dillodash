@@ -242,7 +242,11 @@ func (w *Workflow) DetailCards(app workflow.App, pr, listed *model.PR, width int
 			if v.Shadow {
 				t += " (advisory)"
 			}
-			segs = append(segs, text.S("  ", "text"), text.S(strings.ReplaceAll(t, " ", "\u00a0"), markdown.VerdictStyle(v.Verdict)))
+			style := markdown.VerdictStyle(v.Verdict)
+			if v.Unclassified {
+				style = "verdict.notrev" // the dispatcher's fail-safe reading
+			}
+			segs = append(segs, text.S("  ", "text"), text.S(strings.ReplaceAll(t, " ", "\u00a0"), style))
 		}
 		out = append(out, scenes.CardLines(segs, width, inner)...)
 	}
@@ -543,6 +547,10 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 	// the confirm says so, and what (the window cases said it above).
 	switch {
 	case cand.Applied || strings.Contains(note, "\nWindow:"):
+	case hasVerdict && verdict.Unclassified:
+		// no verdict to route on: the dispatcher classifies it again,
+		// and reads a failure as an attended night
+		note += "\nWindow: " + UnclassifiedVerdict + " — the dispatcher classifies again (fail-safe: an attended night)."
 	case disruptive && !verdict.Shadow && outside == "":
 		// disruptive, but dillodash has no window of its own to say
 		// when: the dispatcher decides

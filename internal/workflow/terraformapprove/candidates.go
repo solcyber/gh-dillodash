@@ -79,7 +79,13 @@ type Verdict struct {
 	// None is a repo without a maintenance window ("n/a (apply on
 	// approval)"): never disruptive, nothing queues.
 	None bool
+	// Unclassified: the plan bot could not classify the plan; the
+	// dispatcher classifies it again (fail-safe: an attended night).
+	Unclassified bool
 }
+
+// UnclassifiedVerdict is the verdict an unclassified plan reads as.
+const UnclassifiedVerdict = "classification unavailable"
 
 // HeadPlanRuns is the Ext key EnrichDetail stores the ids of the plan
 // workflow's runs for the PR's head under ([]int64).
@@ -604,7 +610,9 @@ func PlanVerdicts(pr *model.PR, bot string) map[string]Verdict {
 				Shadow: strings.Contains(strings.ToLower(mV[1]), "shadow")}
 		}
 		if mID != nil && mV == nil {
-			if mN := NoWindowRE.FindStringSubmatch(body); mN != nil {
+			if UnclassifiedRE.MatchString(body) {
+				out[mID[1]] = Verdict{Verdict: UnclassifiedVerdict, Unclassified: true}
+			} else if mN := NoWindowRE.FindStringSubmatch(body); mN != nil {
 				out[mID[1]] = Verdict{Verdict: strings.TrimSpace(mN[1]), None: true}
 			}
 		}
@@ -642,8 +650,9 @@ func PlanVerdicts(pr *model.PR, bot string) map[string]Verdict {
 }
 
 // IsDisruptive reads a verdict: "disruptive ..." but not "non-disruptive".
+// An unclassified plan is not: the dispatcher decides.
 func IsDisruptive(v Verdict) bool {
-	if v.None {
+	if v.None || v.Unclassified {
 		return false
 	}
 	t := strings.ToLower(v.Verdict)
