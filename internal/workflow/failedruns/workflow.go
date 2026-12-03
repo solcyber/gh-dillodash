@@ -567,10 +567,10 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 		"age":      3,
 	}
 	if multi || app.MultiRepo() {
-		cols["repo"] = min(24, max(repoW, len(first.Name)))
+		cols["repo"] = min(workflow.RepoCap(width), max(repoW, text.Width(first.Name)))
 		for _, r := range items {
 			if it, ok := r.Item.(*Item); ok {
-				cols["repo"] = min(24, max(cols["repo"], text.Width(it.Repo.Name)))
+				cols["repo"] = min(workflow.RepoCap(width), max(cols["repo"], text.Width(it.Repo.Name)))
 			}
 		}
 	}
@@ -600,7 +600,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	}
 	now := app.Now()
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("fail"), 1)+" ", "ci.fail")}
-	segs = append(segs, text.S(text.Pad(text.Ellip(it.Num(), L["num"]), L["num"])+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, it.Repo.Name, it.Num())+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}

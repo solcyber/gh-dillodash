@@ -964,7 +964,7 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 				maxRepo = max(maxRepo, text.Width(c.Repo.Name))
 			}
 		}
-		cols["repo"] = min(24, max(repoW, maxRepo))
+		cols["repo"] = min(workflow.RepoCap(width), max(repoW, maxRepo))
 	}
 	return fit(cols, width, numW, "age", "author", "deploy", "repo")
 }
@@ -994,7 +994,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		return nil
 	}
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("branch"), 1)+" ", "icon.queued")}
-	segs = append(segs, text.S(text.Pad(fmt.Sprintf("#%d", c.Number()), L["num"])+" ", "num"))
+	segs = append(segs, text.S(workflow.NumCell(L, c.Repo.Name, fmt.Sprintf("#%d", c.Number()))+" ", "num"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(c.Repo.Name, rw), rw)+" ", "stack"))
 	}

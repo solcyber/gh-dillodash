@@ -924,11 +924,14 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 	m.listTop = max(0, min(m.listTop, max(0, n-visible)))
 	first := max(0, min(m.glideTo("list", m.listTop), max(0, n-visible)))
 	L := m.listLayout(w)
-	// "your turn" rows end with their key's chip: their columns are fitted
-	// to what is left, so a column drops before the title is crushed
-	Lpin := L
-	if cw := m.turnChipW(); cw > 0 {
-		Lpin = m.listLayout(w - cw - 1)
+	// "your turn" is a table of its own (pinLayout); its rows end with
+	// their key's chip, so they are fitted to what is left, and a column
+	// drops before the title is crushed
+	cw := m.turnChipW()
+	Lpin := m.pinLayout(w, w-cw-1)
+	LpinChip := Lpin
+	if cw > 0 {
+		LpinChip = m.pinLayout(w-cw-1, w-cw-1)
 	}
 	now := fx.Now()
 	trail := map[int]float64{}
@@ -938,7 +941,7 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 		}
 	}
 	breathe := scenes.Breathe(fx.Ambient, theme.Current() == theme.Mono)
-	laid := m.layRows(first, visible, w, L, Lpin)
+	laid := m.layRows(first, visible, w, L, Lpin, LpinChip)
 	for i := 0; i < visible && first+i < n; i++ {
 		idx := first + i
 		row := m.rows[idx]
@@ -995,7 +998,7 @@ type laidRow struct {
 // row ends with what its key does (the section is a to-do list): it is
 // laid out to stop short of that chip, so its text ends on an
 // ellipsis, not cut under it.
-func (m *Model) layRows(first, visible, w int, L, Lpin map[string]workflow.Layout) map[int]laidRow {
+func (m *Model) layRows(first, visible, w int, L, Lpin, LpinChip map[string]workflow.Layout) map[int]laidRow {
 	n := len(m.rows)
 	lo, hi := first, min(n, first+visible)
 	for lo > 0 && m.rows[lo-1].Kind != "header" {
@@ -1021,9 +1024,10 @@ func (m *Model) layRows(first, visible, w int, L, Lpin map[string]workflow.Layou
 			lr := laidRow{rowW: w}
 			lay := L[row.Kind]
 			if pinned(row) {
+				lay = Lpin[row.Kind]
 				if chip := m.turnChip(row); chip != nil {
 					if x := w - 1 - text.SegsWidth(chip); x > w/2 {
-						lr.chip, lr.chipX, lr.rowW, lay = chip, x, x-1, Lpin[row.Kind]
+						lr.chip, lr.chipX, lr.rowW, lay = chip, x, x-1, LpinChip[row.Kind]
 					}
 				}
 			}

@@ -310,7 +310,7 @@ func fitTo(cols workflow.Layout, w, numW, room int, dropOrder ...string) workflo
 	return cols
 }
 
-func repoWidth(items []workflow.Row) int {
+func repoWidth(items []workflow.Row, width int) int {
 	n := 0
 	for _, it := range items {
 		var name string
@@ -324,7 +324,7 @@ func repoWidth(items []workflow.Row) int {
 			n = wd
 		}
 	}
-	return min(24, n)
+	return min(workflow.RepoCap(width), n)
 }
 
 // maxSegs is the widest rendering among the rows, capped.
@@ -339,7 +339,7 @@ func maxSegs(items []workflow.Row, f func(workflow.Row) []text.Seg, limit int) i
 }
 
 func (w *Workflow) releaseLayout(app workflow.App, items []workflow.Row, width, numW, repoW int) workflow.Layout {
-	if rw := repoWidth(items); rw > repoW {
+	if rw := repoWidth(items, width); rw > repoW {
 		repoW = rw
 	}
 	me := app.Me()
@@ -369,8 +369,8 @@ func (w *Workflow) releaseLayout(app workflow.App, items []workflow.Row, width, 
 	return fitTo(cols, width, numW, 12, "kind", "repo")
 }
 
-func (w *Workflow) stageLayout(_ workflow.App, items []workflow.Row, _, numW, repoW int) workflow.Layout {
-	if rw := repoWidth(items); rw > repoW {
+func (w *Workflow) stageLayout(_ workflow.App, items []workflow.Row, width, numW, repoW int) workflow.Layout {
+	if rw := repoWidth(items, width); rw > repoW {
 		repoW = rw
 	}
 	return workflow.Layout{"num": numW, "repo": repoW}
@@ -494,7 +494,7 @@ func (w *Workflow) releaseSegs(app workflow.App, row workflow.Row, L workflow.La
 	if f := app.Fx(); f != nil {
 		numStyle = scenes.NumStyle(f, fmt.Sprintf("%s#%d", pr.Repo.Name, pr.Number), "num")
 	}
-	segs = append(segs, text.S(text.Pad(fmt.Sprintf("#%d", pr.Number), L["num"])+" ", numStyle))
+	segs = append(segs, text.S(workflow.NumCell(L, pr.Repo.Name, fmt.Sprintf("#%d", pr.Number))+" ", numStyle))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(pr.Repo.Name, rw), rw)+" ", "stack"))
 	}
@@ -560,7 +560,7 @@ func (w *Workflow) stageSegs(_ workflow.App, row workflow.Row, L workflow.Layout
 	if g := glyphs.G("stage"); g != "" {
 		segs = append(segs, text.S(g+" ", "icon.queued"))
 	}
-	segs = append(segs, text.S(text.Pad("stage", L["num"])+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, s.Repo.Name, "stage")+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(s.Repo.Name, rw), rw)+" ", "stack"))
 	}
