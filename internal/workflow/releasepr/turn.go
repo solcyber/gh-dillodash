@@ -55,7 +55,15 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 			}
 			return workflow.Turn{Kind: workflow.TurnDone, What: "merged by hand"}
 		case PhasePending:
+			switch p.PendingWhy {
+			case PendingNoRun:
+				return workflow.Others("its deploy run to start (a later outcome comment settles it)")
+			case PendingRunning:
+				return workflow.Others("its deploy run to end (a later outcome comment settles it)")
+			}
 			return depWaitTurn(dep, hasDep)
+		case PhaseReverted:
+			return workflow.Turn{Kind: workflow.TurnFailed, What: "release FAILED VERIFICATION", Verb: w.revertedNext()}
 		case PhaseReleased:
 			return workflow.Turn{Kind: workflow.TurnDone, What: "released"}
 		case PhaseBypassed:

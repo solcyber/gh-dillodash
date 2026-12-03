@@ -770,7 +770,16 @@ func (w *Workflow) progressCard(app workflow.App, pr *model.PR, p Progress, widt
 		if p.OutcomeOnly() {
 			out = append(out, scenes.CardLines([]text.Seg{text.S("  no run seen — the outcome only, from the PR's "+p.Source, "faint")}, width, inner)...)
 		}
-		if p.Phase == PhasePending {
+		if p.Phase == PhaseReverted {
+			out = append(out, scenes.CardLines([]text.Seg{text.S("  "+w.revertedNext(), "sum.attn")}, width, inner)...)
+		}
+		if p.Phase == PhasePending && (p.PendingWhy == PendingNoRun || p.PendingWhy == PendingRunning) {
+			hint := "  nothing failed: no deploy run has started yet; don't dispatch it by hand. A later outcome comment settles it"
+			if p.PendingWhy == PendingRunning {
+				hint = "  nothing failed: the deploy run is still running; don't cancel or re-run it. A later outcome comment settles it"
+			}
+			out = append(out, scenes.CardLines([]text.Seg{text.S(hint, "muted")}, width, inner)...)
+		} else if p.Phase == PhasePending {
 			hint, st := fmt.Sprintf("  D approves the waiting environment (if you review it); then swap %s for %s by hand", w.pendingLabel(), w.appliedLabel()), "sum.attn"
 			if autoOnly(pr) {
 				hint, st = "  the waiting environment is approved automatically; D is yours only if that doesn't happen", "muted"

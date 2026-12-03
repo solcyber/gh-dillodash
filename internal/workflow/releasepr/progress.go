@@ -48,7 +48,8 @@ const (
 	PhaseFinishing   = "finishing"
 
 	PhaseReleased     = "released"
-	PhasePending      = "deploy waiting" // merged; the deploy waits on an environment approval (window:pending)
+	PhasePending      = "deploy waiting" // merged; the deploy waits: on an environment approval, for its run to start, or for its run to end (window:pending); a later outcome comment settles it
+	PhaseReverted     = "reverted"       // merged, failed verification and was reverted at the runtime; the production branch still holds the merge
 	PhaseFailed       = "failed"
 	PhaseRefused      = "refused"
 	PhaseUnverifiable = "unverifiable"
@@ -69,7 +70,7 @@ var runPhases = []string{PhaseSetup, PhaseValidating, PhaseMerging, PhaseApprovi
 var terminalPhases = map[string]bool{
 	PhaseReleased: true, PhasePending: true, PhaseFailed: true, PhaseRefused: true, PhaseUnverifiable: true,
 	PhaseNotRun: true, PhaseRolled: true, PhaseBumped: true, PhaseCanceled: true, PhaseLost: true,
-	PhaseHeld: true, PhaseBypassed: true,
+	PhaseHeld: true, PhaseBypassed: true, PhaseReverted: true,
 }
 
 // Terminal reports a phase that ends the tracking.
@@ -151,6 +152,9 @@ type Progress struct {
 	MergeSHA  string
 	Approver  string // from the outcome comment, when it says
 	Night     string // the window night, when on one
+	// PendingWhy is what a deploy-waiting release waits for:
+	// PendingNoRun, PendingRunning, or PendingEnv.
+	PendingWhy string
 
 	DeployDone, DeployTotal int // the app repo's runs on the merge, from the deploy state
 
@@ -378,14 +382,23 @@ func (w *Workflow) noteTracks(ctx context.Context, gh ghapi.Client, st *State, n
 	return warns
 }
 
-// candidate reports a release worth reading comments for.
+// candidate reports a release worth reading comments for. A release
+// whose deploy waits stays one until a later outcome comment settles it,
+// whatever its labels and however long ago it merged.
 func (w *Workflow) candidate(pr *model.PR, now time.Time) bool {
 	if w.win != nil {
-		for _, l := range []string{w.win.ScheduledLabel, w.win.AppliedLabel, w.win.FailedLabel, w.win.PendingLabel} {
+		for _, l := range []string{w.win.ScheduledLabel, w.win.AppliedLabel, w.win.FailedLabel, w.win.PendingLabel, w.win.RevertedLabel} {
 			if l != "" && pr.Labels.Has(l) {
 				return true
 			}
 		}
+	}
+	w.mu.Lock()
+	t, ok := w.progress[pr.Ident()]
+	pending := ok && t.cur.Phase == PhasePending
+	w.mu.Unlock()
+	if pending {
+		return true
 	}
 	switch pr.State {
 	case "OPEN", "":
@@ -784,6 +797,14 @@ func (w *Workflow) announce(app workflow.App, pr *model.PR) {
 		app.OK(msg + w.laneNote(pr))
 		app.Launch()
 	case PhasePending:
+		if p.PendingWhy == PendingNoRun || p.PendingWhy == PendingRunning {
+			what := "no deploy run has started yet"
+			if p.PendingWhy == PendingRunning {
+				what = "its deploy run is still running"
+			}
+			app.Notice(fmt.Sprintf("%s merged; %s — followed until a later outcome comment settles it", wh, what))
+			break
+		}
 		msg := fmt.Sprintf("%s merged; its deploy waits on an environment approval", wh)
 		if envs := waitingEnvs(pr); envs != "" {
 			msg = fmt.Sprintf("%s merged; its deploy waits on %s", wh, envs)
@@ -814,6 +835,8 @@ func (w *Workflow) announce(app workflow.App, pr *model.PR) {
 		app.Fail(msg)
 	case PhaseBypassed:
 		app.Fail(fmt.Sprintf("%s was merged outside the release job — %s", wh, p.Detail))
+	case PhaseReverted:
+		app.Fail(fmt.Sprintf("%s release FAILED VERIFICATION and was %s", wh, w.revertedNext()))
 	case PhaseRefused:
 		msg := fmt.Sprintf("%s release refused", wh)
 		if p.Detail != "" {
@@ -859,12 +882,23 @@ func (w *Workflow) progressTimeout() time.Duration {
 	return time.Duration(w.cfg.ProgressTimeoutSecs) * time.Second
 }
 
+// What a deploy-waiting release waits for (Progress.PendingWhy).
+const (
+	PendingEnv     = "env"     // a required-reviewer environment approval
+	PendingNoRun   = "no-run"  // no deploy run has started yet
+	PendingRunning = "running" // the deploy run is still running
+)
+
+// RevertedNext is a reverted release's next step; {branch} is the
+// production branch.
+const RevertedNext = "reverted at the runtime — an approver merges a revert PR into {branch}; until then a push to {branch} redeploys this release"
+
 // ---- derivation ----
 
 // Comment grammar: the outcome comment the release job leaves, and the
 // refusal the dispatcher posts when the command is not accepted.
 var (
-	outcomeHeadRE = regexp.MustCompile(`(?m)^## (Released|Release NOT RUN|Release FAILED: merge refused|Release merged; the deploy is WAITING on an environment approval|Release FAILED: the deploy did not succeed|Release UNVERIFIABLE|Release FAILED VERIFICATION, NOT reverted)(?: ?\(|\s*$)`)
+	outcomeHeadRE = regexp.MustCompile(`(?m)^## (Released|Release NOT RUN|Release FAILED: merge refused|Release merged; the deploy is WAITING on an environment approval|Release merged; the deploy is WAITING: no deploy run has started yet|Release merged; the deploy is WAITING: the deploy run is still running|Release FAILED: the deploy did not succeed|Release UNVERIFIABLE|Release FAILED VERIFICATION, NOT reverted|Release FAILED VERIFICATION and was REVERTED at the runtime)(?: ?\(|\s*$)`)
 	outcomeLineRE = regexp.MustCompile("(?m)^Outcome: `([a-z_]+)`(?: — (.*))?$")
 	mergeLineRE   = regexp.MustCompile(`(?m)^Merge: ([0-9a-f]{7,40})`)
 	runLineRE     = regexp.MustCompile(`(?m)^Run: (\S+)`)
@@ -875,6 +909,7 @@ var (
 // outcome is what an outcome comment says.
 type outcome struct {
 	phase, id, detail, sha, url, approver string
+	pendingWhy                            string
 	at                                    time.Time
 }
 
@@ -894,7 +929,13 @@ func outcomeOf(c model.Comment) (outcome, bool) {
 	case "Release FAILED: merge refused":
 		o.phase = PhaseRefused
 	case "Release merged; the deploy is WAITING on an environment approval":
-		o.phase = PhasePending
+		o.phase, o.pendingWhy = PhasePending, PendingEnv
+	case "Release merged; the deploy is WAITING: no deploy run has started yet":
+		o.phase, o.pendingWhy = PhasePending, PendingNoRun
+	case "Release merged; the deploy is WAITING: the deploy run is still running":
+		o.phase, o.pendingWhy = PhasePending, PendingRunning
+	case "Release FAILED VERIFICATION and was REVERTED at the runtime":
+		o.phase = PhaseReverted
 	case "Release UNVERIFIABLE":
 		o.phase = PhaseUnverifiable
 	default:
@@ -1099,19 +1140,25 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 		if out.url != "" && p.RunURL == "" {
 			p.RunURL = out.url
 		}
-		p.Approver = out.approver
+		p.Approver, p.PendingWhy = out.approver, out.pendingWhy
 		if p.Started.IsZero() {
 			p.Started = out.at
 		}
 		if p.Phase == PhasePending && w.win != nil {
 			// the comment stays; the labels say how it ended once someone
-			// swaps window:pending by hand
+			// swaps window:pending by hand (the settle's own comment, newer,
+			// wins above)
 			switch {
 			case w.win.AppliedLabel != "" && pr.Labels.Has(w.win.AppliedLabel):
-				p.Phase, p.Outcome = PhaseReleased, "verified"
+				p.Phase, p.Outcome, p.PendingWhy = PhaseReleased, "verified", ""
+			case w.win.RevertedLabel != "" && pr.Labels.Has(w.win.RevertedLabel):
+				p.Phase, p.PendingWhy = PhaseReverted, ""
 			case w.win.FailedLabel != "" && pr.Labels.Has(w.win.FailedLabel):
-				p.Phase = PhaseFailed
+				p.Phase, p.PendingWhy = PhaseFailed, ""
 			}
+		}
+		if p.Phase == PhaseReverted {
+			p.FailPhase = PhaseVerifying
 		}
 		return p
 	case run != nil:
@@ -1142,6 +1189,9 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 		switch {
 		case w.win.AppliedLabel != "" && pr.Labels.Has(w.win.AppliedLabel):
 			p.Phase, p.Terminal, p.Source, p.Outcome = PhaseReleased, true, "label", "verified"
+			return p
+		case w.win.RevertedLabel != "" && pr.Labels.Has(w.win.RevertedLabel):
+			p.Phase, p.Terminal, p.Source, p.Outcome = PhaseReverted, true, "label", "reverted"
 			return p
 		case w.win.FailedLabel != "" && pr.Labels.Has(w.win.FailedLabel):
 			p.Phase, p.Terminal, p.Source = PhaseFailed, true, "label"
@@ -1500,7 +1550,15 @@ func (w *Workflow) progressChipText(p Progress, el string) string {
 	case PhaseReleased:
 		return markOK() + "released"
 	case PhasePending:
+		switch p.PendingWhy {
+		case PendingNoRun:
+			return "deploy waiting: no deploy run yet"
+		case PendingRunning:
+			return "deploy still running"
+		}
 		return "deploy waiting · D"
+	case PhaseReverted:
+		return markErr() + "reverted"
 	case PhaseFailed:
 		return markErr() + "release FAILED"
 	case PhaseBypassed:
@@ -1550,7 +1608,7 @@ func progressStyle(p Progress) string {
 		return "chip.act"
 	case PhaseLaneQueued:
 		return "chip.sched"
-	case PhaseFailed, PhaseRefused, PhaseUnverifiable, PhaseBypassed:
+	case PhaseFailed, PhaseRefused, PhaseUnverifiable, PhaseBypassed, PhaseReverted:
 		return "chip.fail"
 	case PhaseRolled:
 		return "chip.rolled"
@@ -1581,6 +1639,15 @@ func (w *Workflow) pendingLabel() string {
 		return w.win.PendingLabel
 	}
 	return config.DefaultMaintenanceWindow().PendingLabel
+}
+
+// revertedNext is RevertedNext with the production branch filled in.
+func (w *Workflow) revertedNext() string {
+	b := w.cfg.ProductionBranch
+	if b == "" {
+		b = "the production branch"
+	}
+	return strings.ReplaceAll(RevertedNext, "{branch}", b)
 }
 
 func (w *Workflow) appliedLabel() string {

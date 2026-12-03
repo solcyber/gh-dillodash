@@ -58,6 +58,25 @@
   once. The card now shows `classification unavailable`, and the confirm
   says the dispatcher classifies it again (fail-safe: an attended
   night).
+- **A release whose deploy is still waiting no longer reads released.**
+  The release job's `## Release merged; the deploy is WAITING: no deploy
+  run has started yet` and `… the deploy run is still running` comments
+  were missed, and its run ends green on them, so the row read
+  `released`. It now reads `deploy waiting: no deploy run yet` or
+  `deploy still running`, and is followed until a later outcome comment
+  settles it.
+- **A release reverted at the runtime reads `reverted`.** The `## Release
+  FAILED VERIFICATION and was REVERTED at the runtime` comment was
+  missed. The row now reads `reverted`, a failure, and says what comes
+  next: an approver merges a revert PR into the production branch, and
+  until then a push to it redeploys the release.
+
+### Added
+
+- **`reverted_label`** (`[workflows.maintenance_window]`, unset by
+  default): the label the conductor puts on a release that failed
+  verification and was reverted at the runtime, read beside
+  `applied_label`, `failed_label` and `pending_label`.
 
 ### Changed
 

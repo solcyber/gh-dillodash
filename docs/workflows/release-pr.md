@@ -463,12 +463,29 @@ phase: *setup*, *validating*, *merging*, *approving envs*, *deploying*,
 *verifying* (the alarms are read after a settle: the manifest item's
 `settle_s`, five minutes when it has none), *finishing*. On the
 release PR the job leaves an outcome comment and the conductor's labels
-(`applied_label`, `failed_label`, `pending_label`). dillodash reads these
+(`applied_label`, `failed_label`, `pending_label`, and `reverted_label`
+when set). dillodash reads these
 headings, each followed by ` (<how>)`: `## Released`, `## Release NOT
 RUN`, `## Release FAILED: merge refused`, `## Release merged; the deploy
-is WAITING on an environment approval`, `## Release FAILED: the deploy did
-not succeed`, `## Release UNVERIFIABLE`, and `## Release FAILED
-VERIFICATION, NOT reverted`. Any other heading is not an outcome. The
+is WAITING on an environment approval`, `## Release merged; the deploy is
+WAITING: no deploy run has started yet`, `## Release merged; the deploy is
+WAITING: the deploy run is still running`, `## Release FAILED: the deploy
+did not succeed`, `## Release UNVERIFIABLE`, `## Release FAILED
+VERIFICATION, NOT reverted`, and `## Release FAILED VERIFICATION and was
+REVERTED at the runtime`. Any other heading is not an outcome.
+
+The three WAITING headings are not an ending, though the job's run ends
+green on them: the release reads `deploy waiting · D` (an environment
+approval), `deploy waiting: no deploy run yet`, or `deploy still running`,
+and its comments keep being read, whatever its labels and however long
+ago it merged, until a later outcome comment (the settle job's `##
+Released`, `## Release FAILED: the deploy did not succeed`, `## Release
+UNVERIFIABLE` or `## Release FAILED VERIFICATION, NOT reverted`) settles
+it. A release REVERTED at the runtime reads `reverted`, a failure, and
+its next step: an approver merges a revert PR into the production branch;
+until then a push to it redeploys the release. `reverted_label` in
+`[workflows.maintenance_window]` (unset by default) names the label the
+conductor puts on such a release, read like `applied_label`. The
 job may also say `## Deployed — verifying` the moment the deploy
 succeeds, before the settle: not an outcome, but the time the settle
 meter counts from, and, with the run out of sight, the release reads
