@@ -85,6 +85,11 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 		case PhaseBumped, PhaseRolled:
 			return workflow.Others("the next window")
 		case PhaseHeld:
+			if p.LaneResumes {
+				// a crash, not a release ahead: the lane resumes it, and a
+				// second command is not wanted
+				return workflow.Others("the release lane (a re-run resumes it; no new command)")
+			}
 			if me != "" && strings.EqualFold(pr.Author.Login, me) {
 				return workflow.Others("an approver (it is yours)")
 			}

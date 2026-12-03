@@ -375,6 +375,19 @@ and stops the rest when one does not verify. dillodash then:
   - one held because a release ahead of it did not verify reads
     `held · A` and is on your turn: `A` posts the command again. Its
     approval stands, so no second review is posted.
+- **reads the lane's comments** on the release (from a `[bots]` login or
+  the window's `conductor_bot`), the newest since the command:
+  - `**Held:** <cause>, so this release did not start (…)`: the held
+    row's card shows the lane's own cause (its first clause, such as
+    `rel:web#40 ahead of it in the release lane ended deploy_failed`);
+  - `**Held:** the release lane crashed (…) before it reached this
+    release`, when the lane says a re-run resumes it with no new
+    command: `held · lane crashed`, the lane's turn, not yours, and
+    nothing urges a second command;
+  - `**Resumed:** …` after a crash clears the hold: the release reads
+    `queued in lane` again, even before the label follows;
+  - ``**Waiting:** <release> … is `deploy_pending` …``: `queued in lane`,
+    `waiting behind <release> (deploy pending)`.
 
 Leave `server_lane` off unless the manifest repo runs such a lane:
 without it the set's NOW is not offered, and a NOW on one release asks

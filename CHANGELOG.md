@@ -70,6 +70,14 @@
   missed. The row now reads `reverted`, a failure, and says what comes
   next: an approver merges a revert PR into the production branch, and
   until then a push to it redeploys the release.
+- **A release the lane holds says why, and a crash hold asks nothing of
+  you.** A held release always read "a release ahead of it in the lane
+  did not verify". It now shows the lane's own cause. A hold because the
+  lane itself crashed, which the lane resumes on its own, reads `held ·
+  lane crashed` and is the lane's turn, so nothing urges a second
+  `/release-now`; the lane's `Resumed` comment puts it back in the
+  queue. A release waiting behind one whose deploy is pending reads
+  `waiting behind … (deploy pending)`.
 
 ### Added
 

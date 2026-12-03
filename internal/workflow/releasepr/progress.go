@@ -28,6 +28,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
 	"github.com/solcyber/gh-dillodash/internal/keymap"
 	"github.com/solcyber/gh-dillodash/internal/model"
+	"github.com/solcyber/gh-dillodash/internal/text"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
 
@@ -155,6 +156,9 @@ type Progress struct {
 	// PendingWhy is what a deploy-waiting release waits for:
 	// PendingNoRun, PendingRunning, or PendingEnv.
 	PendingWhy string
+	// LaneResumes: held by a crash of the release lane, which resumes it
+	// on its own (its command stands): no second command is wanted.
+	LaneResumes bool
 
 	DeployDone, DeployTotal int // the app repo's runs on the merge, from the deploy state
 
@@ -1006,6 +1010,67 @@ func (w *Workflow) verifyingOf(c model.Comment) (time.Time, bool) {
 	return c.CreatedAt, true
 }
 
+// The release lane's words on a release it queued: "**Held:** <cause>,
+// so this release did not start (<rule>). ...", "**Held:** the release
+// lane crashed (...) before it reached this release. ...", "**Resumed:**
+// the release lane picked this release up again ..." and "**Waiting:**
+// <after> is `deploy_pending`: ...".
+var (
+	laneHeldRE    = regexp.MustCompile(`(?m)^\*\*Held:\*\*\s*([^\n]+)`)
+	laneResumedRE = regexp.MustCompile(`(?m)^\*\*Resumed:\*\*`)
+	laneWaitingRE = regexp.MustCompile("(?m)^\\*\\*Waiting:\\*\\*\\s*`?([^`\\s]+)`?[^\\n]*? is `?deploy_pending`?")
+)
+
+// laneWord is the release lane's newest word on a release.
+type laneWord struct {
+	kind    string // "held", "resumed", "waiting"
+	cause   string // held: the lane's cause, its first clause; waiting: what it waits behind
+	resumes bool   // held by a crash, and the lane resumes it with no new command
+}
+
+// laneWordOf is the newest lane word a bot posted at or after since, or
+// nil. w.mu is held by the caller.
+func (w *Workflow) laneWordOf(comments []model.Comment, since time.Time) *laneWord {
+	var out *laneWord
+	var at time.Time
+	for _, c := range comments {
+		if c.CreatedAt.Before(since) || (out != nil && c.CreatedAt.Before(at)) {
+			continue
+		}
+		login := c.Author.Login
+		if !w.bots.IsBot(login) && (w.win == nil || !config.IsLogin(login, w.win.ConductorBot)) {
+			continue
+		}
+		var lw *laneWord
+		switch {
+		case laneResumedRE.MatchString(c.Body):
+			lw = &laneWord{kind: "resumed"}
+		case laneWaitingRE.MatchString(c.Body):
+			lw = &laneWord{kind: "waiting", cause: laneWaitingRE.FindStringSubmatch(c.Body)[1]}
+		case laneHeldRE.MatchString(c.Body):
+			body := laneHeldRE.FindStringSubmatch(c.Body)[1]
+			lw = &laneWord{kind: "held", cause: laneCause(body)}
+			lw.resumes = strings.HasPrefix(lw.cause, "the release lane crashed") && strings.Contains(c.Body, "with no new")
+		}
+		if lw != nil {
+			out, at = lw, c.CreatedAt
+		}
+	}
+	return out
+}
+
+// laneCause is a hold's cause, its first clause: up to ", so this
+// release", " before it reached" or a parenthesis, without backticks.
+func laneCause(s string) string {
+	s = strings.ReplaceAll(s, "`", "")
+	for _, cut := range []string{", so this release", " before it reached", " ("} {
+		if i := strings.Index(s, cut); i > 0 {
+			s = s[:i]
+		}
+	}
+	return text.Ellip(strings.TrimSuffix(strings.TrimSpace(s), "."), 140)
+}
+
 // refusedREFor is the dispatcher's refusal of the command.
 func refusedREFor(cmd string) *regexp.Regexp {
 	if cmd == "" {
@@ -1221,17 +1286,34 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 		// a command this session just posted re-queues a held release:
 		// the label lags the manifest repo's enqueue by a minute or so
 		justPosted := !t.nowPostedAt.IsZero() && now.Sub(t.nowPostedAt) < laneRelabelLag
-		if l := w.cfg.LaneHeldLabel; l != "" && pr.Labels.Has(l) && !justPosted {
+		// the lane's own word says why it holds, and a resume after a
+		// crash clears the hold before the label follows
+		word := w.laneWordOf(t.comments, cmdAt)
+		resumed := word != nil && word.kind == "resumed"
+		if l := w.cfg.LaneHeldLabel; l != "" && pr.Labels.Has(l) && !justPosted && !resumed {
 			p.Phase, p.Terminal, p.Source = PhaseHeld, true, "label"
 			p.Detail = "a release ahead of it in the lane did not verify — its approval stands; A releases it again"
+			if word != nil && word.kind == "held" && word.cause != "" {
+				p.Detail = word.cause + " — its approval stands; A releases it again"
+				if word.resumes {
+					p.LaneResumes = true
+					p.Detail = word.cause + " — its command stands: a re-run of the lane resumes it, no new command"
+				}
+			}
 			return p
 		}
-		if l := w.cfg.LaneQueuedLabel; l != "" && pr.Labels.Has(l) {
+		if l := w.cfg.LaneQueuedLabel; resumed || (l != "" && pr.Labels.Has(l)) {
 			p.Phase, p.Source, p.Since = PhaseLaneQueued, "label", cmdAt
 			if p.Since.IsZero() {
 				p.Since = t.firstSeen
 			}
 			p.Detail = "the release lane runs it after the releases ahead of it, one at a time"
+			switch {
+			case resumed:
+				p.Detail = "the release lane resumed it after its crash; it starts at its turn"
+			case word != nil && word.kind == "waiting":
+				p.Detail = "waiting behind " + word.cause + " (deploy pending)"
+			}
 			return p
 		}
 	}
@@ -1536,6 +1618,9 @@ func (w *Workflow) progressChipText(p Progress, el string) string {
 	case PhaseLaneQueued:
 		return "queued in lane " + el
 	case PhaseHeld:
+		if p.LaneResumes {
+			return "held · lane crashed"
+		}
 		return "held · A"
 	case PhaseNotTold:
 		if p.MergeSHA != "" {
