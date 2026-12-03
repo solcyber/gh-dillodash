@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.12.0] — 2026-12-03
+
+Safety, and reading what the pipeline says. Every write was re-checked against what it acts on, and every comment the release and approval pipeline posts reads as what it means.
 
 ### Added
 
@@ -25,20 +27,6 @@
   whole-set NOW.
 - `config check` lists what `A` checks before it posts and what reads a
   release blocked.
-
-### Fixed
-
-- **The last gate line decides.** With several verdict lines in a
-  release body (the lines `required_line` matches), the last one is the
-  verdict, as the release job reads it: an earlier `BLOCKED` followed by
-  a `pass` no longer reads blocked.
-- **The blocked line is the line that matched.** A release body that
-  quoted the blocked text earlier in a sentence showed that sentence
-  instead of the gate line.
-## Unreleased
-
-### Added
-
 - **`reverted_label`** (`[workflows.maintenance_window]`, default
   `window:reverted`): the label the conductor puts on a release that failed
   verification and was reverted at the runtime, read beside
@@ -60,6 +48,48 @@
 
 ### Fixed
 
+- **Release NOW re-reads the head before the command, every time.** `A`
+  on a release you approved earlier, and the whole-set NOW, posted the
+  release-now command without reading the head again, so a push after
+  your approval would have released code you never reviewed. Every
+  release-now post now reads the head after your answer, and refuses
+  when it moved, can't be read, or the PR merged or closed meanwhile.
+- **A rate-limited team read is no longer remembered as "can't read the
+  team".** One secondary rate limit turned `approvers_team` off (or,
+  strict, refused every post) until a restart. A "not a member" answer
+  now stands for ten minutes, so being added to the team needs no
+  restart.
+- **A review approval that failed after `/approve` is offered again.**
+  After a 5xx, timeout or rate limit, `A` offers the review the merge
+  still needs, beside the plans, until GitHub shows it.
+- **A timed-out dispatch says it may have gone, never NOT.** `X` and the
+  release-now refire no longer invite a second run or a hand merge; they
+  watch for the run. `X`'s follower skips the runs that were there
+  before it, instead of trusting the local clock.
+- **A go/hold flip can't leave a unit untagged.** The new tag goes on
+  first; a unit carrying both reads held, as the release cut reads it,
+  and `P` finishes a flip that stopped halfway.
+- **Self-update checks the attestation against the release's own tag**
+  (`--cert-identity …/release.yml@refs/tags/<tag>`).
+- A minimum reason length of 0 is raised to 1 with a warning, and an
+  approval recorded with no head counts for no head.
+- **A canceled duplicate run no longer reads as a failure.** Two runs of
+  one workflow started together, one canceled by its concurrency group,
+  showed `× <check>` on a release beside the run that passed. In a CI
+  cluster (the Actions route and the check rollup) a canceled run now
+  gives way to a sibling of the same workflow and check started near
+  it; one canceled well after (a hung job) still shows. A tier counts
+  only push runs on its own branch.
+- **`--trace-requests` writes a line for a failed or rate-limited
+  GraphQL post** (`"error": "rate limited"` or `"error"`), which it
+  dropped before.
+- **The last gate line decides.** With several verdict lines in a
+  release body (the lines `required_line` matches), the last one is the
+  verdict, as the release job reads it: an earlier `BLOCKED` followed by
+  a `pass` no longer reads blocked.
+- **The blocked line is the line that matched.** A release body that
+  quoted the blocked text earlier in a sentence showed that sentence
+  instead of the gate line.
 - **A plan the policy rails refused reads refused.** The apply
   workflow's `**Apply refused: the policy rails on main deny this plan**`
   and `… could not be evaluated` comments, and its `## Apply REFUSED —
@@ -109,6 +139,10 @@
   looking live. When the plan-set trailer (which records the head each
   plan run planned) names the plan, its head sha now decides, in the
   list, on the card and for `A`.
+
+### Dependencies
+
+- bubbletea 2.2.0 and x/ansi 0.12.0.
 
 ## [2.11.1] — 2026-12-01
 
