@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +24,10 @@ type Set struct {
 	ctx   *Context
 	kinds map[string]RowKind
 	keys  []Key
+	// polled is each poller's last read (its poll's start, or the
+	// refresh that read it again), on the UI's clock
+	pollMu sync.Mutex
+	polled map[string]time.Time
 }
 
 // Load builds every registered workflow the config enables.
@@ -362,28 +367,143 @@ func (s *Set) PollEvery(app App) time.Duration {
 	return d
 }
 
-// PollAll runs every poller's Poll (worker goroutine); patches keyed by
-// name. The first error (by the Poller contract, a rate limit) stops the
-// loop; the patches gathered so far still come back.
-func (s *Set) PollAll(ctx context.Context, gh ghapi.Client) (map[string]any, error) {
-	out := map[string]any{}
+// pollSlack lets a poller due a moment from now go with the ones due
+// now, rather than wake the dashboard again for it alone.
+const pollSlack = time.Second
+
+// NextPoll is how long until the first live poller is due: its own
+// cadence (stretched by every: the dashboard's attention and budget)
+// after its last read, never less than zero; ok is false when nothing
+// is live. UI goroutine.
+func (s *Set) NextPoll(app App, now time.Time, every func(time.Duration) time.Duration) (time.Duration, bool) {
 	if s == nil {
-		return out, nil
+		return 0, false
 	}
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	var next time.Duration
+	ok := false
 	for _, w := range s.Items {
-		p, ok := w.(Poller)
-		if !ok {
+		p, isP := w.(Poller)
+		if !isP || !p.Live(app) {
 			continue
 		}
-		patch, err := p.Poll(ghapi.WithSource(ctx, w.Name()), gh)
-		if patch != nil {
-			out[w.Name()] = patch
+		e := every(p.PollEvery())
+		if e <= 0 {
+			continue
 		}
-		if err != nil {
-			return out, err
+		d := max(s.polled[w.Name()].Add(e).Sub(now), 0)
+		if !ok || d < next {
+			next, ok = d, true
 		}
 	}
-	return out, nil
+	return next, ok
+}
+
+// DuePollers is the live pollers due at now (within pollSlack), in
+// order, each marked read at now. UI goroutine.
+func (s *Set) DuePollers(app App, now time.Time, every func(time.Duration) time.Duration) []string {
+	if s == nil {
+		return nil
+	}
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	var out []string
+	for _, w := range s.Items {
+		p, isP := w.(Poller)
+		if !isP || !p.Live(app) {
+			continue
+		}
+		e := every(p.PollEvery())
+		if e <= 0 || s.polled[w.Name()].Add(e).After(now.Add(pollSlack)) {
+			continue
+		}
+		if s.polled == nil {
+			s.polled = map[string]time.Time{}
+		}
+		s.polled[w.Name()] = now
+		out = append(out, w.Name())
+	}
+	return out
+}
+
+// Polled marks every poller read at now: a refresh re-derived what
+// they watch. UI goroutine.
+func (s *Set) Polled(now time.Time) {
+	if s == nil {
+		return
+	}
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	if s.polled == nil {
+		s.polled = map[string]time.Time{}
+	}
+	for _, w := range s.Items {
+		if _, ok := w.(Poller); ok {
+			s.polled[w.Name()] = now
+		}
+	}
+}
+
+// PollAll runs the named pollers' Poll side by side (worker goroutine);
+// patches keyed by name. One poller's error never skips another: every
+// patch comes back, and the error returned is the first rate limit
+// (which pauses polling and refreshing alike), else the first other
+// failure (a poller that panicked).
+func (s *Set) PollAll(ctx context.Context, gh ghapi.Client, names []string) (map[string]any, error) {
+	out := map[string]any{}
+	if s == nil || len(names) == 0 {
+		return out, nil
+	}
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	type result struct {
+		name  string
+		patch any
+		err   error
+	}
+	var results []*result
+	var wg sync.WaitGroup
+	for _, w := range s.Items {
+		p, ok := w.(Poller)
+		if !ok || !want[w.Name()] {
+			continue
+		}
+		r := &result{name: w.Name()}
+		results = append(results, r)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if v := recover(); v != nil {
+					r.err = fmt.Errorf("poll failed: %v", v)
+				}
+			}()
+			r.patch, r.err = p.Poll(ghapi.WithSource(ctx, r.name), gh)
+		}()
+	}
+	wg.Wait()
+	var limit, other error
+	for _, r := range results {
+		if r.patch != nil {
+			out[r.name] = r.patch
+		}
+		switch {
+		case r.err == nil:
+		case ghapi.IsRateLimit(r.err):
+			if limit == nil {
+				limit = r.err
+			}
+		case other == nil:
+			other = r.err
+		}
+	}
+	if limit != nil {
+		return out, limit
+	}
+	return out, other
 }
 
 // ApplyPolls hands each poller its patch on the UI goroutine.

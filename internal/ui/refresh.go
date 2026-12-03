@@ -531,6 +531,7 @@ func (m *Model) applyRefresh(out *refreshResult) {
 		// FAILED) keeps its message over this pass's own
 		spoke := m.msgSeq != seq
 		m.refreshSeq++
+		m.wf.Polled(pollClock())
 		m.schedulePoll() // the refresh re-derived everything a poll watches
 		if out.hasFortress && m.fortress != nil {
 			m.fortress.data = out.fortress
