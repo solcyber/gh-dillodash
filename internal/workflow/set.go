@@ -136,6 +136,16 @@ func (s *Set) Empty() bool { return s == nil || len(s.Items) == 0 }
 // the list reads instead of after them.
 type ListFree interface{ ListFree() bool }
 
+// Prefetcher is a workflow whose Refresh reads the list but can send
+// some of its reads before the list lands: Start calls Prefetch beside
+// the list reads, and the workflow's Refresh, after the list, uses what
+// it read. Prefetch must not block (it starts its own goroutines) and
+// must recover their panics; a Refresh that never comes (the list
+// failed) leaves its reads unused.
+type Prefetcher interface {
+	Prefetch(ctx context.Context, gh ghapi.Client, repos []model.Repo)
+}
+
 // Refreshing is a set refresh in flight: Start set off the list-free
 // workflows, Finish runs the rest and gathers everything.
 type Refreshing struct {
@@ -173,8 +183,9 @@ func Recover(err *error) {
 	}
 }
 
-// Start sets off the list-free workflows (ListFree); the others wait for
-// Finish, which needs the list.
+// Start sets off the list-free workflows (ListFree) and the early reads
+// of the others (Prefetcher); the others wait for Finish, which needs
+// the list.
 func (s *Set) Start(ctx context.Context, gh ghapi.Client, repos []model.Repo) *Refreshing {
 	r := &Refreshing{s: s, gh: gh, repos: repos}
 	r.ctx, r.cancel = context.WithCancel(ctx)
@@ -185,6 +196,8 @@ func (s *Set) Start(ctx context.Context, gh ghapi.Client, repos []model.Repo) *R
 	for i, w := range s.Items {
 		if lf, ok := w.(ListFree); ok && lf.ListFree() {
 			r.runs[i] = r.start(w, nil, nil)
+		} else if pf, ok := w.(Prefetcher); ok {
+			pf.Prefetch(ghapi.WithSource(r.ctx, w.Name()), gh, repos)
 		}
 	}
 	return r

@@ -133,12 +133,39 @@ func (w *Workflow) covers(repo model.Repo) bool {
 }
 
 // pfCache is what the session knows of preflight beyond one refresh: a
-// head that passed (a success is permanent) and a repo without the
-// workflow (its listing answered 404).
+// head that passed (a success is permanent), a repo without the
+// workflow (its listing answered 404), the repos the last refresh read
+// (need) and this refresh's early reads of them (early).
 type pfCache struct {
 	mu         sync.Mutex
 	passed     map[string]bool // headKey
 	noWorkflow map[model.Repo]bool
+	need       []model.Repo
+	early      *pfEarly
+}
+
+// pfEarly is one refresh's preflight reads sent beside the list
+// (Prefetch). planned is fixed when it starts; runs, a repo read without
+// an error, is complete once done is closed.
+type pfEarly struct {
+	planned map[model.Repo]bool
+	done    chan struct{}
+	runs    map[model.Repo][]model.WorkflowRun
+}
+
+// takeEarly hands Refresh the early reads once.
+func (c *pfCache) takeEarly() *pfEarly {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.early
+	c.early = nil
+	return e
+}
+
+func (c *pfCache) setNeed(repos []model.Repo) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.need = repos
 }
 
 func (c *pfCache) isPassed(key string) bool {
@@ -171,16 +198,61 @@ func (c *pfCache) noteMissing(repo model.Repo) {
 	c.noWorkflow[repo] = true
 }
 
+// Prefetch sends, beside the list reads, the preflight reads the last
+// refresh made (its repos with a head that had not passed), so a steady
+// refresh does not wait for the list before sending them. Refresh uses
+// them and reads only the repos they leave out. The first refresh knows
+// no heads yet and prefetches nothing.
+func (w *Workflow) Prefetch(ctx context.Context, gh ghapi.Client, _ []model.Repo) {
+	file := w.cfg.PreflightWorkflow
+	if file == "" || gh == nil {
+		return
+	}
+	e := &pfEarly{planned: map[model.Repo]bool{}, done: make(chan struct{}), runs: map[model.Repo][]model.WorkflowRun{}}
+	w.pf.mu.Lock()
+	need := append([]model.Repo(nil), w.pf.need...)
+	for _, repo := range need {
+		if !w.pf.noWorkflow[repo] {
+			e.planned[repo] = true
+		}
+	}
+	w.pf.early = e // replaces any a refresh that never reached Refresh left
+	w.pf.mu.Unlock()
+	go func() {
+		defer close(e.done)
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for repo := range e.planned {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var err error
+				defer workflow.Recover(&err)
+				var runs []model.WorkflowRun
+				runs, err = gh.WorkflowHeadRuns(ctx, repo, file, "", 1)
+				if err == nil {
+					mu.Lock()
+					e.runs[repo] = runs
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+	}()
+}
+
 // Refresh reads, when preflight_workflow is set, the preflight
 // workflow's newest runs once per repo with an open PR (the repos side
 // by side), so a row shows a red or running preflight without its
 // detail. A repo is not read when every listed head there already
 // passed this session, nor once it answered that it has no such
 // workflow. A head those runs do not name stays unknown (A reads it
-// before posting). Advisory: a read that fails is a warning; only a rate
-// limit is returned.
+// before posting). A repo Prefetch read beside the list is not read
+// again (one that failed there is). Advisory: a read that fails is a
+// warning; only a rate limit is returned.
 func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo, prs []*model.PR, _ []*model.Issue) (workflow.State, []string, error) {
 	file := w.cfg.PreflightWorkflow
+	early := w.pf.takeEarly()
 	if file == "" || gh == nil {
 		return nil, nil, nil
 	}
@@ -212,16 +284,37 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 			}
 		}
 	}
+	w.pf.setNeed(toRead)
 	runsOf := make([][]model.WorkflowRun, len(toRead))
 	errs := make([]error, len(toRead))
 	var wg sync.WaitGroup
-	for i, repo := range toRead {
+	read := func(i int, repo model.Repo) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer workflow.Recover(&errs[i])
 			runsOf[i], errs[i] = gh.WorkflowHeadRuns(ctx, repo, file, "", 1)
 		}()
+	}
+	// the repos the early reads left out go now; then the early reads
+	// stand in for theirs, and one that failed is read again
+	for i, repo := range toRead {
+		if early == nil || !early.planned[repo] {
+			read(i, repo)
+		}
+	}
+	if early != nil {
+		<-early.done
+		for i, repo := range toRead {
+			if !early.planned[repo] {
+				continue
+			}
+			if runs, ok := early.runs[repo]; ok {
+				runsOf[i] = runs
+			} else {
+				read(i, repo)
+			}
+		}
 	}
 	wg.Wait()
 	var warns []string
