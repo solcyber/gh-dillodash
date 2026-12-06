@@ -237,11 +237,19 @@ var start = time.Now()
 // comes out the same on every render.
 var SpinnerClock = func() time.Duration { return time.Since(start) }
 
-// SpinnerFrame is the spinner glyph for this instant, ten frames a second.
+// SpinnerStill holds every spinner on its first frame (subdued mode):
+// the glyph still says "working", and nothing on the screen turns.
+var SpinnerStill = false
+
+// SpinnerFrame is the spinner glyph for this instant, ten frames a
+// second; its first frame, always, while SpinnerStill.
 func SpinnerFrame() string {
 	frames := []rune(G("spinner"))
 	if len(frames) == 0 {
 		return ""
+	}
+	if SpinnerStill {
+		return string(frames[0])
 	}
 	n := int(SpinnerClock().Milliseconds()/100) % len(frames)
 	return string(frames[n])

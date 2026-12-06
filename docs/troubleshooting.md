@@ -37,7 +37,7 @@ every repo.
 | The `releases` section is missing a repo enrolled today | Discovery is cached for a day. Delete `$XDG_CACHE_HOME/dillodash/release-repos-<org>.json` (default `~/.cache/dillodash/`) and press `r`. |
 | A run waiting on an environment is not in `deploys waiting` | Its repo is not in `[workflows.waiting_runs] repos` (`config check` names a repo with a gated environment that a list leaves out; `repos = "auto"` reads every such repo), the warn line says the token cannot read its Actions, or it runs on the merge commit of a merged PR the dashboard lists (a review PR, or a release): then it is that PR's, and `D` on the PR approves it. A run on an open PR's head is listed. |
 | Release rows show no CI | The token cannot read the check rollup and lacks `Actions: read` on the release repos; grant it. Release rows use the same Actions fallback as the review list. |
-| Too much motion, or a slow SSH link | `--motion off` (or `motion = "off"`). Ambient effects rest by themselves after five minutes without a key. |
+| Too much motion, or a slow SSH link | `--motion off` (or `motion = "off"`). Ambient effects rest by themselves after five minutes without a key. For a screen that holds completely still (no spinners, grayscale, the clock to the minute), press `z` or start with `--subdued`. |
 | Detail header says `last 100 of N comments` | GraphQL returns at most 100 comments, the newest. Older ones (and digests in them) are not seen; read the thread on GitHub. |
 | A workflow's command "bounced" | dillodash posts the comment; the bot still validates it and replies on the PR or issue. The reply is shown on the next refresh. |
 

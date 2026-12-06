@@ -91,7 +91,9 @@ func main() {
 			die(fmt.Errorf("%s: %w", s.Name, err))
 		}
 		cols, rows := s.size()
+		ui.SetSubdued(s.Subdued) // its colors are resolved as it is painted
 		write(filepath.Join(*outDir, s.Name+".png"), frames, cols, rows, regular, bold)
+		ui.SetSubdued(false)
 	}
 }
 
@@ -219,7 +221,11 @@ func paint(img *image.RGBA, c *canvas.Canvas, left, top, cw, ch, ascent int, reg
 		var fg, bg color.Color = color.RGBA{204, 204, 204, 255}, black
 		isBold, underline, reverse := false, false, false
 		if cell.Raw != "" {
-			for _, m := range sgrRGB.FindAllStringSubmatch(cell.Raw, -1) {
+			raw := cell.Raw
+			if canvas.RawFilter != nil { // subdued: the scene's grays, as the terminal gets them
+				raw = canvas.RawFilter(raw)
+			}
+			for _, m := range sgrRGB.FindAllStringSubmatch(raw, -1) {
 				// ParseUint with bitSize 8 bounds each channel: a value
 				// over 255 fails to parse and the cell keeps its default.
 				r, er := strconv.ParseUint(m[2], 10, 8)

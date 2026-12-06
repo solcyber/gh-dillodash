@@ -452,6 +452,7 @@ type cacheKey struct {
 	name      string
 	sel, band bool
 	tier      Tier
+	gray      bool
 }
 
 // Setup picks the tier from the terminal's color profile: truecolor and
@@ -652,19 +653,24 @@ func resolveCap(name string, sel bool, tier Tier) resolved {
 }
 
 // Style is the lipgloss style for a style name on the current tier,
-// cached per (name, sel, band, tier). "cap:<chip>" is the chip's cap: its
+// cached per (name, sel, band, tier, gray); in grayscale (SetGray) its
+// colors are the grays of the same luminance. "cap:<chip>" is the chip's cap: its
 // foreground is the chip's background, on the row's background. An
 // unknown name draws as "text".
 func Style(name string, sel, band bool) lipgloss.Style {
 	mu.RLock()
-	tier := current
-	key := cacheKey{name, sel, band, tier}
+	tier, g := current, gray
+	key := cacheKey{name, sel, band, tier, g}
 	st, ok := cache[key]
 	mu.RUnlock()
 	if ok {
 		return st
 	}
-	st = resolve(name, sel, band, tier).style()
+	r := resolve(name, sel, band, tier)
+	if g {
+		r = grayed(r, name, tier)
+	}
+	st = r.style()
 	mu.Lock()
 	cache[key] = st
 	mu.Unlock()
@@ -677,6 +683,7 @@ type runKey struct {
 	extra     text.Attr
 	sel, band bool
 	tier      Tier
+	gray      bool
 }
 
 var (
@@ -695,9 +702,9 @@ func RenderRun(s, name string, extra text.Attr, sel, band bool) string {
 		return ""
 	}
 	mu.RLock()
-	tier := current
+	tier, g := current, gray
 	mu.RUnlock()
-	key := runKey{name, extra, sel, band, tier}
+	key := runKey{name, extra, sel, band, tier, g}
 	runMu.RLock()
 	w, ok := runCache[key]
 	runMu.RUnlock()

@@ -18,6 +18,11 @@ import (
 // code block: both change the background.
 type Renderer func(s string, style string, extra text.Attr, sel, band bool) string
 
+// RawFilter, when set, rewrites each literal SGR prefix (a raw cell's
+// exact colors) as Render writes it: subdued mode's grayscale. Set it
+// from the UI goroutine only, between frames.
+var RawFilter func(sgr string) string
+
 type cell struct {
 	g     string // grapheme; "" for the continuation cell of a wide one
 	width int    // 1 or 2; 0 for a continuation cell
@@ -265,7 +270,11 @@ func (c *Canvas) Render(r Renderer) string {
 				// a run of cells sharing one literal SGR (a wall, a sky)
 				// is written once, not once per cell
 				b.WriteString("\x1b[0m")
-				b.WriteString(ce.raw)
+				if RawFilter != nil {
+					b.WriteString(RawFilter(ce.raw))
+				} else {
+					b.WriteString(ce.raw)
+				}
 				b.WriteString(ce.g)
 				for x+1 < c.W && row[x+1].raw == ce.raw && row[x+1].width == 1 {
 					x++

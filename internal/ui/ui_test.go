@@ -63,6 +63,8 @@ type harness struct {
 
 func newHarness(t *testing.T, repos ...model.Repo) *harness {
 	t.Helper()
+	SetSubdued(false) // a test that pressed z leaves the next one plain
+	t.Cleanup(func() { SetSubdued(false) })
 	fx.Motion = "off"
 	glyphs.Use(glyphs.ASCII)
 	theme.Setup(colorprofile.Ascii, false)

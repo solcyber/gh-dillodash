@@ -630,6 +630,7 @@ func (p *parser) parseDisplay(top *table, cfg *Config, ov Overrides) {
 	d.Theme = t.choice("theme", d.Theme, ThemeChoices)
 	d.Motion = t.choice("motion", d.Motion, MotionChoices)
 	d.Mascot = t.choice("mascot", d.Mascot, MascotChoices)
+	d.Subdued = t.boolean("subdued", d.Subdued)
 	d.Clock = t.boolean("clock", d.Clock)
 	d.ClockTimezone = t.tz("clock_timezone", d.ClockTimezone)
 	d.ClockTZLabel = strings.TrimSpace(t.str("clock_tz_label", d.ClockTZLabel))
@@ -670,6 +671,9 @@ func (p *parser) parseDisplay(top *table, cfg *Config, ov Overrides) {
 	override("--motion", ov.Motion, MotionChoices, &d.Motion)
 	if ov.Mono {
 		d.Theme = "mono"
+	}
+	if ov.Subdued {
+		d.Subdued = true
 	}
 }
 

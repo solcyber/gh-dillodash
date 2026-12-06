@@ -135,6 +135,8 @@ flags:
   --icons SET        nerd | unicode | ascii
   --theme NAME       auto | mono
   --motion MODE      full | off
+  --subdued          start subdued: nothing moves, grayscale, the clock to the
+                     minute (z toggles it; also [display] subdued)
   --mono             no colors, attributes only (also: NO_COLOR)
   --demo             open the dashboard on an offline fixture, no GitHub needed
   --demo-night       replay a manual release night offline
@@ -394,6 +396,7 @@ type flags struct {
 	theme      string
 	motion     string
 	mono       bool
+	subdued    bool
 	trace      string // --trace-requests: one JSON line per GitHub request
 }
 
@@ -416,6 +419,7 @@ func parseFlagsFor(cmd string, args []string) (flags, error) {
 	fs.StringVar(&f.theme, "theme", "", "theme")
 	fs.StringVar(&f.motion, "motion", "", "motion")
 	fs.BoolVar(&f.mono, "mono", false, "no colors")
+	fs.BoolVar(&f.subdued, "subdued", false, "start in subdued mode")
 	fs.StringVar(&f.trace, "trace-requests", "", "append one JSON line per GitHub request to this file")
 	fs.BoolVar(&f.demo, "demo", false, "run on an offline fixture (no GitHub)")
 	fs.BoolVar(&f.demoNight, "demo-night", false, "replay a manual release night offline")
@@ -446,7 +450,7 @@ func parseFlagsFor(cmd string, args []string) (flags, error) {
 }
 
 func (f flags) overrides() config.Overrides {
-	ov := config.Overrides{Repos: f.repos, Icons: f.icons, Theme: f.theme, Motion: f.motion, Mono: f.mono}
+	ov := config.Overrides{Repos: f.repos, Icons: f.icons, Theme: f.theme, Motion: f.motion, Mono: f.mono, Subdued: f.subdued}
 	if f.refreshSet {
 		r := f.refresh
 		ov.RefreshSecs = &r
@@ -479,6 +483,7 @@ func setupDisplay(cfg *config.Config) {
 	mono := cfg.Display.Theme == "mono" || os.Getenv("NO_COLOR") != ""
 	theme.Setup(colorprofile.Detect(os.Stdout, os.Environ()), mono)
 	fx.Motion = cfg.Display.Motion
+	ui.SetSubdued(cfg.Display.Subdued)
 	scenes.Mascot = cfg.Display.Mascot
 }
 
@@ -833,6 +838,9 @@ func runDemo(ctx context.Context, f flags) error {
 	}
 	if f.mono {
 		cfg.Display.Theme = "mono"
+	}
+	if f.subdued {
+		cfg.Display.Subdued = true
 	}
 	if f.refreshSet {
 		cfg.Display.RefreshSecs = f.refresh

@@ -5,7 +5,8 @@
 //
 // Motion is "full" (the default) or "off": off is the static dashboard,
 // every effect a no-op and the loop ticking only for the spinner and the
-// countdowns. Effects decorate; they never hide, delay or animate the text
+// countdowns. Subdued goes further: motion off, the spinners still, and
+// the countdowns in minutes (Countdown, Since, Secs). Effects decorate; they never hide, delay or animate the text
 // a decision rests on. The command, a question and a destroy count are
 // drawn whole on their first frame, and only what is around them moves.
 //
@@ -37,6 +38,11 @@ const (
 
 // Motion is "full" or "off".
 var Motion = "full"
+
+// Subdued is the subdued mode (ui.SetSubdued): motion off, grayscale,
+// spinners still and every on-screen time to the minute, so a dashboard
+// left open changes at most once a minute unless its data does.
+var Subdued = false
 
 // Ambient is set by the app every frame: whether ambient effects play.
 var Ambient = false
@@ -131,6 +137,9 @@ func (f *Fx) Start(name string, secs float64, data map[string]any) {
 
 // Stop ends an effect.
 func (f *Fx) Stop(name string) { delete(f.live, name) }
+
+// StopAll ends every live effect (motion turned off mid-effect).
+func (f *Fx) StopAll() { clear(f.live) }
 
 // Elapsed is the seconds since the effect started, and whether it is live.
 func (f *Fx) Elapsed(name string) (float64, bool) {
@@ -451,4 +460,40 @@ func BurstCells(t float64, y0, x0 int, style string, n int) []Cell {
 		})
 	}
 	return out
+}
+
+// Countdown is a time left as the screen shows it: "4:35", or in subdued
+// mode whole minutes rounded up ("5m"), so it changes once a minute.
+func Countdown(d time.Duration) string {
+	s := max(0, int(math.Ceil(d.Seconds()-0.0005)))
+	if Subdued {
+		return strconv.Itoa((s+59)/60) + "m"
+	}
+	return strconv.Itoa(s/60) + ":" + twoDigits(s%60)
+}
+
+// Since is a time elapsed as the screen shows it: "3:42", or in subdued
+// mode whole minutes ("3m").
+func Since(d time.Duration) string {
+	s := max(0, int(d.Seconds()))
+	if Subdued {
+		return strconv.Itoa(s/60) + "m"
+	}
+	return strconv.Itoa(s/60) + ":" + twoDigits(s%60)
+}
+
+// Secs is a short wait as the screen shows it: "42s", or in subdued mode
+// whole minutes rounded up ("1m").
+func Secs(n int) string {
+	if Subdued {
+		return strconv.Itoa((max(0, n)+59)/60) + "m"
+	}
+	return strconv.Itoa(n) + "s"
+}
+
+func twoDigits(n int) string {
+	if n < 10 {
+		return "0" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
 }

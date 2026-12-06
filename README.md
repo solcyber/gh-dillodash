@@ -154,8 +154,10 @@ The essentials: `enter` opens, `A` approves, `C` comments, `M` merges,
 `D` approves deployments, `X` re-runs or cancels a run, `W` posts
 `/attend`, `/release` or `/window-cancel` for a maintenance window, `U` restarts into an
 update, `/` filters or searches, `d` is fortress mode, `w` steps out of
-the room in the release window (and back in), `?` is the help with every
-key and the glyph legend, `q` quits (`Esc` clears the filter instead).
+the room in the release window (and back in), `z` subdues the dashboard
+(nothing moves, grayscale, the clock to the minute; `--subdued` starts that
+way), `?` is the help with every key and the glyph legend, `q` quits (`Esc`
+clears the filter instead).
 Every key, per view, is in [docs/keys.md](docs/keys.md), which is
 generated from the key table the dashboard itself runs on.
 
@@ -165,7 +167,7 @@ generated from the key table the dashboard itself runs on.
 - [Authentication and token permissions](docs/auth.md): what the `gh`
   token needs on each repo, and GitHub Enterprise.
 - [Display](docs/display.md): the list columns, the chips, the colorblind
-  palette, motion, and `--icons`/`--mono`/`--motion`.
+  palette, motion, subdued mode, and `--icons`/`--mono`/`--motion`/`--subdued`.
 - [Fonts](docs/fonts.md): the bundled Nerd Font and `gh dillodash font`.
 - [Working with an AI agent](docs/agents.md): naming it, its section, handoffs, apply-on-approval repos.
 - [Fortress mode](docs/fortress.md).

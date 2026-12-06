@@ -52,6 +52,10 @@ func SnapshotsWith(ctx context.Context, o Options, so SnapshotOptions, w, h int,
 		fx.Motion = "full"
 		fx.Now = func() float64 { return so.Clock }
 	}
+	// a script that presses z leaves the next shot as it found it (this
+	// defer runs first, so the motion restored after it is the shot's own)
+	wasSubdued := fx.Subdued
+	defer SetSubdued(wasSubdued)
 	m := New(ctx, o)
 	city := so.City
 	if city == "" {

@@ -40,6 +40,7 @@ repos = ["acme/infra"]        # required: one or more "owner/name" (--repo repla
 # icons = "nerd"              # nerd | unicode | ascii
 # theme = "auto"              # auto | mono
 # motion = "full"             # full | off (a still dashboard)
+# subdued = false             # start subdued: still, grayscale, the clock to the minute (z toggles)
 # mascot = "sprite"           # sprite | ascii | none
 # clock = true                # the header clock: UTC, then the same instant in clock_timezone
 # clock_timezone = "America/New_York" # IANA zone of the clock's second time

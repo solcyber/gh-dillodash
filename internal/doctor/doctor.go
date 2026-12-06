@@ -52,6 +52,12 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	for _, warn := range cfg.Warnings {
 		fmt.Fprintf(w, "  warning: %s\n", warn)
 	}
+	d := cfg.Display
+	subdued := "off (z or --subdued turns it on)"
+	if d.Subdued {
+		subdued = "on (z turns it off)"
+	}
+	fmt.Fprintf(w, "display: icons %s · theme %s · motion %s · subdued %s\n", d.Icons, d.Theme, d.Motion, subdued)
 	// config init's example repo is not a repo anyone reviews: say so,
 	// not that the token cannot see it; the sign-in is still checked, so
 	// a new user learns both at once

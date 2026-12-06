@@ -593,16 +593,18 @@ func settleSegs(el, settle time.Duration) []text.Seg {
 			b.WriteRune(shade[0])
 		}
 	}
-	return []text.Seg{text.S("settle ", "faint"), text.S(b.String(), "fx.b4"), text.S(" "+fmtClock(left)+" left", "faint")}
+	return []text.Seg{text.S("settle ", "faint"), text.S(b.String(), "fx.b4"), text.S(" "+fmtLeft(left)+" left", "faint")}
 }
 
-// fmtClock is m:ss.
+// fmtClock is m:ss (whole minutes in subdued mode).
 func fmtClock(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	s := int(d.Seconds())
-	return fmt.Sprintf("%d:%02d", s/60, s%60)
+	return fx.Since(d)
+}
+
+// fmtLeft is the time left, m:ss (whole minutes, rounded up, in subdued
+// mode).
+func fmtLeft(d time.Duration) string {
+	return fx.Countdown(d)
 }
 
 // stateGlyph is the timeline glyph and style for a row state.
@@ -668,7 +670,7 @@ func (w *Workflow) progressCard(app workflow.App, pr *model.PR, p Progress, widt
 		}
 		clock := "T+" + fmtClock(at.Sub(p.Started))
 		if p.Phase == PhaseScheduled && !p.SlotAt.IsZero() && now.Before(p.SlotAt) {
-			clock = "T-" + fmtClock(p.SlotAt.Sub(now))
+			clock = "T-" + fmtLeft(p.SlotAt.Sub(now))
 			if p.SlotEstimate {
 				clock = "est. " + clock
 			}

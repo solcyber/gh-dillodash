@@ -176,6 +176,8 @@ var bindings = []binding{
 		Help: "?  this help (j/k scroll it)", Doc: "help: every key, the glyph legend, the version; `j`/`k` scroll it when it overflows", Do: doHelp},
 	{Views: []string{anyView}, Keys: []widgets.Key{R('e')}, Group: "any",
 		Help: "e  the last message in full", Doc: "the last status or error message in full (the status line cuts a long one with an ellipsis)", Do: doMessage},
+	{Views: []string{anyView}, Keys: []widgets.Key{R(keymap.Subdued)}, Group: "any",
+		Help: "z  subdued: still, gray, the clock to the minute", Doc: "subdued mode on or off: nothing moves (no effects, no animation, spinners hold still), every color turns to the gray of the same lightness, and the clock, every countdown and every age show minutes, so an idle dashboard redraws once a minute. It works over the help and while an action runs; a prompt types it. Off restores the motion mode it replaced. `--subdued` or `[display] subdued = true` starts in it", Do: doSubdued},
 	{Views: []string{anyView}, Keys: []widgets.Key{K("ctrl+c")}, Group: "any",
 		Help: "ctrl-c  quit", Doc: "quit (interrupt); inside a prompt it cancels the prompt", Do: doInterrupt},
 }

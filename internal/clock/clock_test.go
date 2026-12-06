@@ -293,3 +293,11 @@ func TestDual(t *testing.T) {
 		}
 	}
 }
+
+func TestDualMinutes(t *testing.T) {
+	l := ny(t, "")
+	at := time.Date(2026, 11, 3, 4, 12, 33, 450_000_000, time.UTC)
+	if got := l.DualMinutes(at); got != "2026-11-03 04:12 UTC  23:12 EST" {
+		t.Errorf("%q", got)
+	}
+}

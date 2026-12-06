@@ -14,6 +14,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/canvas"
 	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/fx"
+	"github.com/solcyber/gh-dillodash/internal/keymap"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/text"
 	"github.com/solcyber/gh-dillodash/internal/theme"
@@ -137,8 +138,14 @@ func (m *Model) baseTickMS() int {
 	if m.fx.Active() {
 		return fx.FrameMS
 	}
-	if m.animating {
+	if m.animating && !fx.Subdued { // subdued: the spinners hold still
 		return TickMS
+	}
+	if m.animating {
+		// subdued with something live (a release's rail, running CI): its
+		// minutes turn on their own edges, not the wall clock's; a redraw
+		// that changes nothing writes nothing to the terminal
+		return min(subduedLiveMS, m.idleWakeMS())
 	}
 	if m.ambient {
 		return fx.AmbientMS
@@ -154,7 +161,8 @@ const idleMaxMS = 60000
 // when nothing animates: the refresh falling due, the next whole second
 // of a countdown (the header's next refresh, a rate-limit hold, the
 // retry of a failed load), the toast's fade and expiry, the still header
-// clock's next second; else a minute.
+// clock's next second; else a minute. Subdued, the countdowns and the
+// clock show minutes, and the loop wakes for their next minute instead.
 func (m *Model) idleWakeMS() int {
 	now := fx.Now()
 	next := now + idleMaxMS/1000
@@ -163,11 +171,16 @@ func (m *Model) idleWakeMS() int {
 			next = t
 		}
 	}
-	// the fraction of a second until a countdown's next whole second
+	// the fraction of a second until a countdown's next whole second;
+	// subdued, the time until its next whole minute (what it shows)
+	unit := 1.0
+	if fx.Subdued {
+		unit = 60
+	}
 	frac := func(d float64) float64 {
-		f := d - math.Floor(d)
+		f := d - unit*math.Floor(d/unit)
 		if f < 0.005 {
-			f = 1
+			f = unit
 		}
 		return f
 	}
@@ -186,8 +199,13 @@ func (m *Model) idleWakeMS() int {
 		at(m.statusAt + fx.ToastSecs - 0.8)
 		at(m.statusAt + fx.ToastSecs)
 	}
-	if m.clockLoc != nil { // the still clock's next whole wall second
-		at(now + frac(1-float64(clock.Now().Nanosecond())/1e9))
+	if m.clockLoc != nil { // the still clock's next whole wall second (minute, subdued)
+		t := clock.Now()
+		into := float64(t.Nanosecond()) / 1e9
+		if fx.Subdued {
+			into += float64(t.Second())
+		}
+		at(now + frac(unit-into))
 	}
 	return max(50, min(int((next-now)*1000)+5, idleMaxMS))
 }
@@ -401,6 +419,14 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 			}
 		}
 		return nil
+	}
+	if k.Rune == keymap.Subdued && k.Name == "" {
+		// z subdues from anywhere a prompt isn't taking the typing: over
+		// the help (which names it), the splash, a running action
+		if _, splash := m.fx.Elapsed("splash"); splash {
+			m.endSplash()
+		}
+		return doSubdued(m, k, 0, nil)
 	}
 	if _, splash := m.fx.Elapsed("splash"); splash {
 		m.endSplash() // any key skips the splash, and only that

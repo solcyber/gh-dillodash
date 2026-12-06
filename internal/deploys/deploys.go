@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
@@ -439,13 +440,15 @@ func NoRunnerText(j model.WorkflowJob, named bool, waited time.Duration) string 
 }
 
 // FmtSecs is 12s, 7m, 3h05m: a run's age (the release progress clocks
-// use it too).
+// use it too); "<1m" under a minute in subdued mode.
 func FmtSecs(d time.Duration) string {
 	secs := int(d.Seconds())
 	if secs < 0 {
 		secs = 0
 	}
 	switch {
+	case secs < 60 && fx.Subdued:
+		return "<1m" // subdued: minutes only, nothing ticks by the second
 	case secs < 60:
 		return fmt.Sprintf("%ds", secs)
 	case secs < 3600:

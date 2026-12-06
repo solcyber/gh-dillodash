@@ -19,6 +19,7 @@ type shot struct {
 	Night      bool   // on the release-night fixture (--demo-night) instead of the demo's
 	Agent      bool   // on the agent fixture (--demo-agent)
 	Tier       string // "" = truecolor | "256" | "16" | "mono": the color depth it is drawn at
+	Subdued    bool   // painted in subdued mode's grays (Steps press z for its screen)
 }
 
 // The fixture's list, top to bottom: "your turn" first (the cursor
@@ -41,6 +42,7 @@ var shots = []shot{
 	{Name: "pr-diff", Steps: []string{"j", "j", "j", "j", "j", "j", "j", "enter", "f", "enter"}},
 	{Name: "issue-detail", Steps: []string{"G", "enter"}, Expect: []string{"infra#18"}},
 	{Name: "help", Steps: []string{"?"}},
+	{Name: "subdued", Steps: []string{"z"}, Subdued: true, Expect: []string{"subdued: still, gray"}},
 	{Name: "filter", Steps: []string{"/", "infra"}},
 	{Name: "goto", Steps: []string{":", "91"}},
 	{Name: "terraform-approve", Steps: []string{"j", "j", "j", "enter"}, Expect: []string{"infra#41", "plans"}},

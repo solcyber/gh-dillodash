@@ -31,6 +31,7 @@ const (
 	Refresh      = 'r' // refresh now
 	ShowApproved = 's' // show / hide PRs others approved
 	Room         = 'w' // step into or out of the room
+	Subdued      = 'z' // subdued mode: still, gray, the clock to the minute
 )
 
 // S is a key as text, for a message: S(Approve) is "A".

@@ -62,6 +62,7 @@
 | any | `:` | go to `#N`, `repo#N` or `owner/repo#N`: a PR first, then an issue; a bare `#N` opens the listed row with that number in any repo (release rows too), and asks which when several repos list it |
 | any | `?` | help: every key, the glyph legend, the version; `j`/`k` scroll it when it overflows |
 | any | `e` | the last status or error message in full (the status line cuts a long one with an ellipsis) |
+| any | `z` | subdued mode on or off: nothing moves (no effects, no animation, spinners hold still), every color turns to the gray of the same lightness, and the clock, every countdown and every age show minutes, so an idle dashboard redraws once a minute. It works over the help and while an action runs; a prompt types it. Off restores the motion mode it replaced. `--subdued` or `[display] subdued = true` starts in it |
 | any | ctrl+c | quit (interrupt); inside a prompt it cancels the prompt |
 | list | `A` | with `release_pr`, on a release's row: what `A` does in its detail — release NOW alone on a release you approved (or one the window bumped), else approve with the queue-or-now choice |
 | list, detail | `W` | with `maintenance_window`: `/attend`, `/release` or `/window-cancel` on the night's manifest issue, or open it |

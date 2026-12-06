@@ -272,6 +272,37 @@ cycles every hue at a fixed lightness, and the tests sample every frame
 at 30 fps to check); mono terminals keep the moves
 without the colors.
 
+## Subdued
+
+![Subdued mode (z): the same dashboard still and in grays, the clock and the countdown to the minute](shots/subdued.png)
+
+`z`, in any view (over the help too, but not while a prompt takes your
+typing), subdues the dashboard; `z` again brings it back.
+`--subdued` or `subdued = true` in `[display]` starts that way. Subdued
+is for a dashboard left open on a second screen, or for anyone who wants
+it quiet:
+
+- **Nothing moves.** Motion is off (no splash, wipes, glints, confetti or
+  launch), and the spinners that `--motion off` keeps turning hold still
+  on their first frame.
+- **Grayscale.** Every color, the room's, the fortress's and Amos's
+  included, turns to the gray of the same lightness, and gold to a light
+  gray near white. Contrast depends on lightness alone, so every pair
+  keeps its contrast ratio, or gains where gold meets black. What needs a
+  look (gold) is the lightest gray on the screen, and bold, as in mono, so
+  a failing chip never shares the gray of a passing one.
+- **The clock to the minute.** The header clock reads
+  `2026-11-03 04:12 UTC  23:12 EST`. The next-refresh countdown reads
+  `next 5m`, and every other time on the screen shows minutes too: a
+  rate-limit hold, a release's `T-`, `T+` and settle, a run's age
+  (`<1m` under a minute). An idle dashboard redraws once a minute, plus
+  whenever its data changes.
+
+Refreshes and polls still run on time; only the screen holds still. The
+help's last line says `subdued on` or `off`, and `config check` prints the
+display settings. A `z` lasts until the dashboard quits; `subdued = true`
+is the lasting choice.
+
 ## GitHub's budget
 
 Every answer from GitHub carries the token's hourly budgets. The header

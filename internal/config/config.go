@@ -158,6 +158,9 @@ type DisplayConfig struct {
 	Theme       string // auto | mono
 	Motion      string // full | off
 	Mascot      string // sprite | ascii | none
+	// Subdued starts in subdued mode (z toggles it): motion off,
+	// grayscale, spinners still, every time on screen to the minute.
+	Subdued bool
 	// Clock draws the header clock: UTC, then the same instant in
 	// ClockTimezone (labeled ClockTZLabel, or the zone's abbreviation).
 	Clock         bool
@@ -720,6 +723,7 @@ type Overrides struct {
 	Theme       string   // --theme
 	Motion      string   // --motion
 	Mono        bool     // --mono: theme = "mono"
+	Subdued     bool     // --subdued: subdued = true
 }
 
 // Error is one config problem: "<path>: [section] key: why". Path and

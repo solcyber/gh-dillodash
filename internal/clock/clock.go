@@ -176,6 +176,13 @@ func (l *Local) Dual(t time.Time, centis bool) string {
 	return fmt.Sprintf("%s %s UTC  %s %s", u.Format("2006-01-02"), hms(u), hms(lt), l.LabelAt(t))
 }
 
+// DualMinutes is Dual to the minute (subdued mode): "2026-11-03 04:12
+// UTC  23:12 EST".
+func (l *Local) DualMinutes(t time.Time) string {
+	u, lt := t.UTC(), t.In(l.Loc)
+	return fmt.Sprintf("%s %02d:%02d UTC  %02d:%02d %s", u.Format("2006-01-02"), u.Hour(), u.Minute(), lt.Hour(), lt.Minute(), l.LabelAt(t))
+}
+
 // ShortAge is ("3h", style) for an instant, shaded by freshness the way
 // lsd shades dates: the last hour age.0 (bright), the last day age.1
 // (blue), the last week age.2 (gray), older age.3 (dim). Minutes under an

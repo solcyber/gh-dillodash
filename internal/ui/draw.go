@@ -2,8 +2,10 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/canvas"
 	"github.com/solcyber/gh-dillodash/internal/clock"
@@ -158,6 +160,9 @@ type part struct {
 func (m *Model) clockSegs() []text.Seg {
 	live := m.liveClock()
 	s := m.clockLoc.Dual(clock.Now(), live)
+	if fx.Subdued {
+		s = m.clockLoc.DualMinutes(clock.Now())
+	}
 	utc, local, _ := strings.Cut(s, " UTC  ")
 	j := strings.LastIndex(local, " ")
 	pad := ""
@@ -207,10 +212,10 @@ func (m *Model) drawHeader(c *canvas.Canvas, w int) {
 	if refreshing {
 		parts = append(parts, part{2, []text.Seg{text.S("  "+glyphs.SpinnerFrame()+" refreshing", "spin")}})
 	} else if m.loaded {
-		parts = append(parts, part{2, []text.Seg{text.S("  "+glyphs.Ico("sync")+m.lastRefreshWall, "muted")}})
+		parts = append(parts, part{2, []text.Seg{text.S("  "+glyphs.Ico("sync")+m.refreshWall(), "muted")}})
 	}
 	if backoff > 0 {
-		parts = append(parts, part{2, []text.Seg{text.S(fmt.Sprintf("  held %ds", backoff), "budget.low")}})
+		parts = append(parts, part{2, []text.Seg{text.S("  held "+waitText(m.backoff.RateLimitWait(clock.Now())), "budget.low")}})
 	}
 	if rate, which := m.budget(); rate != nil && rate.Limit > 0 {
 		low := rate.Remaining < rate.Limit/5
@@ -225,9 +230,13 @@ func (m *Model) drawHeader(c *canvas.Canvas, w int) {
 	}
 	if !refreshing && backoff <= 0 && m.loaded {
 		left := max(0, int(m.nextRefreshAt-fx.Now()))
+		shown := float64(left)
+		if fx.Subdued { // the meter steps with the minutes it shows
+			shown = math.Ceil(shown/60) * 60
+		}
 		segs := []text.Seg{text.S("  next ", "faint")}
-		segs = append(segs, fx.MeterSegs(float64(left)/max(1, m.refreshEvery()), 5, "meter.ok", "meter.track")...)
-		segs = append(segs, text.S(fmt.Sprintf(" %d:%02d", left/60, left%60), "faint"))
+		segs = append(segs, fx.MeterSegs(min(1, shown/max(1, m.refreshEvery())), 5, "meter.ok", "meter.track")...)
+		segs = append(segs, text.S(" "+fx.Countdown(time.Duration((m.nextRefreshAt-fx.Now())*float64(time.Second))), "faint"))
 		parts = append(parts, part{4, segs})
 	}
 	logo := "hdr.logo.0"
@@ -587,7 +596,7 @@ func (m *Model) drawStatus(c *canvas.Canvas, h, w int) {
 	var segs []text.Seg
 	switch {
 	case backoff > 0:
-		segs = []text.Seg{text.S(fmt.Sprintf(" %srate limited by GitHub — refresh paused %ds; raise refresh_secs if it recurs", glyphs.Ico("warn"), backoff), "toast.warn")}
+		segs = []text.Seg{text.S(fmt.Sprintf(" %srate limited by GitHub — refresh paused %s; raise refresh_secs if it recurs", glyphs.Ico("warn"), waitText(m.backoff.RateLimitWait(clock.Now()))), "toast.warn")}
 	case m.errText != "":
 		segs = []text.Seg{text.S(" ", "text"), text.S(" "+glyphs.G("err")+" ", "chip.err"), text.S(" "+m.errText, "toast.warn")}
 	case m.status != "" && m.statusKind == "spin":
@@ -822,10 +831,10 @@ func (m *Model) drawHelp(c *canvas.Canvas, h, w int) {
 	rows = append(rows, m.wf.LegendRows()...)
 	rows = append(rows,
 		[]text.Seg{label("age"), text.S("<1h ", "age.0"), text.S("<1d ", "age.1"), text.S("<1w ", "age.2"), text.S("older", "age.3")},
-		[]text.Seg{label("colors"), text.S("gold", "sum.attn"), text.S(" needs a look   ", "muted"), text.S("blue", "sum.info"), text.S(" fine or done   ", "muted"), text.S("gray", "muted"), text.S(" everything else", "muted")},
-		[]text.Seg{label("motion"), text.S(string([]rune(glyphs.G("spark"))[min(3, len([]rune(glyphs.G("spark")))-1)])+" ", "num.new"), text.S("new since the last refresh   ", "muted"), text.S("--motion off", "md.inline"), text.S(" stills it all", "muted")},
+		m.colorsLegend(label("colors")),
+		[]text.Seg{label("motion"), text.S(string([]rune(glyphs.G("spark"))[min(3, len([]rune(glyphs.G("spark")))-1)])+" ", "num.new"), text.S("new since the last refresh   ", "muted"), text.S("--motion off", "md.inline"), text.S(" stills it all   ", "muted"), text.S("z", "md.inline"), text.S(" subdued", "muted")},
 		nil,
-		[]text.Seg{text.S(fmt.Sprintf("%s %s icons %s %s theme %s %s motion %s %s refresh every %ds", m.ver, glyphs.G("sep"), glyphs.Active(), glyphs.G("sep"), theme.Current(), glyphs.G("sep"), fx.Motion, glyphs.G("sep"), m.cfg.Display.RefreshSecs), "faint")},
+		[]text.Seg{text.S(fmt.Sprintf("%s %s icons %s %s theme %s %s motion %s %s subdued %s %s refresh every %ds", m.ver, glyphs.G("sep"), glyphs.Active(), glyphs.G("sep"), theme.Current(), glyphs.G("sep"), fx.Motion, glyphs.G("sep"), onOff(fx.Subdued), glyphs.G("sep"), m.cfg.Display.RefreshSecs), "faint")},
 	)
 	if line := m.usageLine(); line != "" {
 		rows = append(rows, []text.Seg{text.S(line, "faint")})
@@ -878,8 +887,7 @@ func (m *Model) drawHelp(c *canvas.Canvas, h, w int) {
 func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 	if !m.loaded {
 		if m.errText != "" {
-			wait := max(0, int(m.nextRefreshAt-fx.Now()))
-			c.PutSegs(3, 2, []text.Seg{text.S(fmt.Sprintf("%scouldn't load %s — retrying in %ds (r retries now); the error is on the status line", glyphs.Ico("warn"), m.reposText(), wait), "toast.warn")}, 0, false, false)
+			c.PutSegs(3, 2, []text.Seg{text.S(fmt.Sprintf("%scouldn't load %s — retrying in %s (r retries now); the error is on the status line", glyphs.Ico("warn"), m.reposText(), waitText(time.Duration(max(0, m.nextRefreshAt-fx.Now())*float64(time.Second)))), "toast.warn")}, 0, false, false)
 		} else {
 			c.PutSegs(3, 2, []text.Seg{text.S(glyphs.SpinnerFrame()+" loading "+m.reposText()+" ...", "spin")}, 0, false, false)
 			if fx.Motion == "full" {
