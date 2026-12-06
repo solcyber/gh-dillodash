@@ -80,7 +80,9 @@ own, such as EST/EDT). The examples below assume the example window.
   PR moves back as gold `re-planned since queued` and counts in "on you";
   dead but a newer plan is approved or applied, it moves back with its
   ordinary chip.
-- **The summary row** counts `N queued tonight`.
+- **The summary row** counts `N queued tonight`, and leaves the count out
+  when nothing is (a release already in the lane, or on its way, has left
+  the night's list).
 
 ## `W`
 

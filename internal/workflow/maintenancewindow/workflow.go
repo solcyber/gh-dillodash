@@ -599,7 +599,10 @@ func nightDay(night string, cfg *config.MaintenanceWindowConfig) (time.Weekday, 
 // shortDay is "Thu".
 func shortDay(d time.Weekday) string { return d.String()[:3] }
 
-// SummarySegs is the "N queued tonight" chip.
+// SummarySegs is the "N queued tonight" chip, left out at 0 like every
+// count of nothing (a release already in the lane or on its way has left
+// the night's list, and "0 queued tonight" beside its "queued in lane"
+// read as a contradiction).
 func (w *Workflow) SummarySegs(app workflow.App) []text.Seg {
 	today := fmtNight(w.cfg.Local().Today(app.Now()))
 	tonight, in := 0, false
@@ -611,11 +614,10 @@ func (w *Workflow) SummarySegs(app workflow.App) []text.Seg {
 			tonight++
 		}
 	}
-	style := "sum.muted"
-	if tonight > 0 {
-		style = "sum.info"
+	if tonight == 0 {
+		return nil
 	}
-	return []text.Seg{text.S(fmt.Sprintf("%s%d queued tonight", glyphs.Ico("window"), tonight), style)}
+	return []text.Seg{text.S(fmt.Sprintf("%s%d queued tonight", glyphs.Ico("window"), tonight), "sum.info")}
 }
 
 // ---- the w key ----

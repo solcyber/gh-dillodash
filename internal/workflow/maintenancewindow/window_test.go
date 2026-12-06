@@ -556,6 +556,9 @@ func TestManifestRowsAndSections(t *testing.T) {
 	check(t, "the section lists the manifest row then the queued row", eq(rowShape(rows), []string{"header:queued for the maintenance window (1)", "header:window 2026-10-26 23:00 ET, tonight", "issue:3891", "queued:3922"}))
 	app.RowList = rows
 	check(t, "the summary counts tonight's queue", segsText(w.SummarySegs(app)) == " 1 queued tonight" || strings.HasSuffix(segsText(w.SummarySegs(app)), "1 queued tonight"))
+	app.RowList = nil
+	check(t, "nothing queued tonight: no chip (a count of nothing is left out)", len(w.SummarySegs(app)) == 0)
+	app.RowList = rows
 	app.ViewName = "list"
 	app.Sel = 2
 	n, pr := w.Target(app)

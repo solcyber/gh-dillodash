@@ -83,8 +83,10 @@ the day after it is enrolled, or at once after the cache file is deleted.
   it, and nothing is blocked by it.
 - **A PR into production that is not a release** (its branch has neither
   prefix) is listed last in its repo, dimmed, with the chip `not a
-  release`. It is not counted, and `A`, `M` and `D` refuse it. Set
-  `list_other_prs = false` to hide them.
+  release`. It is not counted, and `A`, `M` and `D` refuse it. The
+  release job's gates (`required_line`, `blocked_line`, a conflict) are
+  not read for it: it never reads `blocked` and is never a failure in the
+  summary. Set `list_other_prs = false` to hide them.
 - **A queued release** shows under its night in the window section, not
   among the releases; its manifest item id is `rel:<repo>#<N>`. With
   `approval_queues_for_window = true` the approving review itself queues

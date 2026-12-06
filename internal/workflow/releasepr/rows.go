@@ -945,6 +945,12 @@ func (w *Workflow) blockedWhy(pr *model.PR) (what, clears string) {
 	if pr == nil || (pr.State != "" && pr.State != "OPEN") {
 		return "", ""
 	}
+	if w.NotARelease(pr) {
+		// a dependency bump or a docs PR into production is no release:
+		// the release job's gate line and re-cut mean nothing for it
+		// (its row says "not a release"), and it is no failure
+		return "", ""
+	}
 	if strings.EqualFold(pr.Mergeable, "CONFLICTING") {
 		base := pr.BaseRefName
 		if base == "" {
