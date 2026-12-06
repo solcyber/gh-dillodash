@@ -1,5 +1,56 @@
 # Changelog
 
+## [2.17.0] — 2026-12-06
+
+Subdued mode: `z` holds the dashboard still, in grays, to the minute.
+A release GitHub answers for in part lists, flagged, instead of
+vanishing.
+
+### Added
+
+- **Subdued mode.** `z`, in any view, subdues the dashboard; `z` again
+  brings it back. `--subdued` or `[display] subdued = true` starts that
+  way. It is for a dashboard left open on a second screen, or for anyone
+  who wants it quiet.
+  - Nothing moves: motion is off, and the spinners `--motion off` keeps
+    turning hold still.
+  - Every color, the room's, the fortress's and Amos's included, turns to
+    the gray of the same lightness. Gold turns to a light gray near
+    white, so what needs a look is still the lightest thing on the
+    screen, and bold. Every pair keeps its contrast ratio, or gains.
+  - The header clock reads `2026-11-03 04:12 UTC  23:12 EST`. The
+    countdowns, a release's `T-`, `T+` and settle, and a run's age show
+    minutes. An idle dashboard redraws once a minute.
+
+  The help's last line says whether it is on, and `config check` prints
+  the display settings.
+
+### Fixed
+
+- **A release PR no longer vanishes when GitHub answers in part.** When
+  one field of a pull request fails, GitHub returns that whole PR as
+  null and names the field in its errors. The release read skipped it
+  without a word, refresh after refresh, so a release waiting for
+  approval could be missing from the board.
+  - The read now lists the PRs by number too, and reads a nulled one
+    again by its plain fields.
+  - The row lists with the chip `read in part`, and "your turn" asks you
+    to check it on GitHub (`o`). A whole-set approve leaves it out.
+  - The warn line names it, and names any PR GitHub would not answer for
+    at all.
+  - An error under one check the token cannot read still hides only that
+    check, and says nothing.
+- **A PR into production that is no release is never `blocked` or
+  failed.** A dependency bump into the production branch read
+  `not a release` and `blocked: no gate line` side by side, its turn said
+  a re-cut would clear it, and the summary counted it among the failed.
+  The release job's gates are no longer read for it.
+- **No `0 queued tonight`.** The summary read it beside releases whose
+  rows said `queued in lane`. A count of nothing is left out, as every
+  other summary count is.
+- **A PR detail GitHub nulled the same way** says `GitHub would not read
+  #N in <repo>: <error>` instead of "not a pull request".
+
 ## [2.16.0] — 2026-12-03
 
 "Your turn" reads as one table: every row's chip starts in the same

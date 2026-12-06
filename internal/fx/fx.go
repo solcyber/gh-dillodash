@@ -462,13 +462,15 @@ func BurstCells(t float64, y0, x0 int, style string, n int) []Cell {
 	return out
 }
 
-// Countdown is a time left as the screen shows it: "4:35", or in subdued
-// mode whole minutes rounded up ("5m"), so it changes once a minute.
+// Countdown is a time left as the screen shows it: "4:35" (whole seconds,
+// cut), or in subdued mode whole minutes rounded up ("5m"), so it changes
+// once a minute, on the minute the idle loop wakes for.
 func Countdown(d time.Duration) string {
-	s := max(0, int(math.Ceil(d.Seconds()-0.0005)))
 	if Subdued {
+		s := max(0, int(math.Ceil(d.Seconds()-0.0005)))
 		return strconv.Itoa((s+59)/60) + "m"
 	}
+	s := max(0, int(d.Seconds()))
 	return strconv.Itoa(s/60) + ":" + twoDigits(s%60)
 }
 
