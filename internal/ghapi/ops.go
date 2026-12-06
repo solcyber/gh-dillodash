@@ -80,6 +80,13 @@ func (c *GitHub) PRDetail(ctx context.Context, repo model.Repo, number int) (*mo
 		return nil, err
 	}
 	if node.PullRequest == nil {
+		// a field GitHub could not answer for nulls the whole PR: say
+		// that, not "not a pull request"
+		for _, e := range errs {
+			if e.Message != "" && len(e.Path) > 2 && e.pathIs("repository", "pullRequest") {
+				return nil, &Error{Message: fmt.Sprintf("GitHub would not read #%d in %s: %s", number, repo, e.Message)}
+			}
+		}
 		return nil, &Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
 	node.PullRequest.Repo = repo

@@ -171,6 +171,7 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		if queues {
 			q = fmt.Sprintf("approve %s as %s? (queues the release for %s window)", wh, me, night)
 		}
+		q += partialWarning(pr)
 		workflow.PrimeHead(app, pr)
 		if !app.Confirm(q) {
 			workflow.ForgetHead(pr)
@@ -588,9 +589,23 @@ func deployOf(pr, listed *model.PR) (deploys.State, bool) {
 	return deploys.State{}, false
 }
 
+// partialWarning is an approve question's warning when GitHub answered
+// for the release in part: the board has not seen its CI, reviews or
+// merge state, so it cannot have checked them.
+func partialWarning(pr *model.PR) string {
+	if pr.ReadInPart == "" {
+		return ""
+	}
+	return "\nwarning: GitHub read it in part (" + pr.ReadInPart + "): its CI, reviews and merge state are not shown here; check them on GitHub first"
+}
+
 // blockedWarning is a NOW question's warning when the release job will
-// refuse the release (blockedWhy), "" otherwise.
+// refuse the release (blockedWhy), "" otherwise; and partialWarning.
 func (w *Workflow) blockedWarning(pr *model.PR) string {
+	return w.gateWarning(pr) + partialWarning(pr)
+}
+
+func (w *Workflow) gateWarning(pr *model.PR) string {
 	what, _ := w.blockedWhy(pr)
 	switch {
 	case what == "":

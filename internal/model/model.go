@@ -264,6 +264,11 @@ type PR struct {
 	// required checks still running: the earliest start among them
 	// (BlockedState); zero otherwise.
 	BlockedRunningSince time.Time `json:"-"`
+	// ReadInPart is set when GitHub answered for this PR in part (its
+	// full node came back null with an error): the row stands on its
+	// basic fields, without CI, reviews or merge state, and this is the
+	// error GitHub gave. "" for a PR read whole.
+	ReadInPart string `json:"-"`
 
 	// Ext carries per-workflow annotations, keyed by workflow name.
 	Ext map[string]any `json:"-"`

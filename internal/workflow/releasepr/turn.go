@@ -125,8 +125,17 @@ func (w *Workflow) turn(app workflow.App, pr *model.PR) workflow.Turn {
 	if w.NotARelease(pr) {
 		return workflow.Turn{}
 	}
-	label := w.Label(pr, me, workflow.IApproved(app, pr))
 	mine := me != "" && strings.EqualFold(pr.Author.Login, me)
+	// GitHub answered for an open release in part: its reviews and merge
+	// state unseen, the move is to look at it on GitHub (what its
+	// progress says above still wins)
+	if pr.ReadInPart != "" {
+		if mine || pr.IsDraft {
+			return workflow.Others(pr.Author.Login + " (read in part)")
+		}
+		return workflow.You("o", "check it on GitHub: read in part", "release", workflow.PrioReview)
+	}
+	label := w.Label(pr, me, workflow.IApproved(app, pr))
 	switch {
 	case label == LabelNeeds && !mine:
 		return workflow.You(keymap.S(keymap.Approve), "approve the release", "release", workflow.PrioRelease)

@@ -205,7 +205,10 @@ query($owner: String!, $name: String!, $number: Int!) {
 // $stage for pullRequests(baseRefName:), $prodRef and $stageRef (their
 // refs/heads/ forms) for ref(qualifiedName:). Open PRs into prod plus
 // the few most recently merged; one query per repo, so a slow repo
-// cannot time out the others.
+// cannot time out the others. openNums and mergedNums are the same two
+// lists by number alone: GitHub nulls a PR's whole node when one of its
+// fields fails, and the number at the same place names the PR, so
+// relBasicQuery can read it again by its plain fields.
 const releaseQuery = `
 query($owner: String!, $name: String!, $prod: String!,
       $prodRef: String!, $stageRef: String!) {
@@ -220,6 +223,12 @@ query($owner: String!, $name: String!, $prod: String!,
     merged: pullRequests(states: [MERGED], baseRefName: $prod, first: 5,
                          orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes { ...RelPR } }
+    openNums: pullRequests(states: [OPEN], baseRefName: $prod, first: 50,
+                           orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number } }
+    mergedNums: pullRequests(states: [MERGED], baseRefName: $prod, first: 5,
+                             orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number } }
   }
 }
 fragment RelPR on PullRequest {
@@ -237,6 +246,25 @@ fragment RelPR on PullRequest {
       ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
       ... on StatusContext { context state description } } } } } } }
 }`
+
+// relBasicFields is a release PR's plain fields: what a row stands on
+// when GitHub would not answer for its full node (no checks, reviews or
+// merge state; their absence is what the row says).
+const relBasicFields = `number title body isDraft state updatedAt createdAt mergedAt
+  headRefName headRefOid baseRefName mergeCommit { oid } author { login }
+  labels(first: 10) { nodes { name } }`
+
+// relBasicQuery reads the PRs numbered $n0..$n<k-1> of one repo by their
+// plain fields, one alias each.
+func relBasicQuery(k int) string {
+	var vars, fields strings.Builder
+	for i := range k {
+		fmt.Fprintf(&vars, ", $n%d: Int!", i)
+		fmt.Fprintf(&fields, "    p%d: pullRequest(number: $n%d) { %s }\n", i, i, relBasicFields)
+	}
+	return "query($owner: String!, $name: String!" + vars.String() + ") {\n" +
+		"  r0: repository(owner: $owner, name: $name) {\n" + fields.String() + "  }\n}"
+}
 
 // refName is the refs/heads/ form of a branch name, for ref(qualifiedName:).
 func refName(branch string) string { return "refs/heads/" + branch }

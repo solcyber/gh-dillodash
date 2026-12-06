@@ -599,3 +599,16 @@ a workflow on `issue_comment` that mentions the command, and reports
 (never fails) what it finds. A repo the token cannot see shrinks the
 section and puts the reason on the warn line; a repo whose read fails keeps
 its last good rows with a warning.
+
+GitHub can answer a read in part: when one field of a pull request fails,
+it returns that whole PR as null and names the field in its errors. A
+release is never dropped for that. The read lists the PRs by number beside
+the full read, and reads a nulled one again by its plain fields (title,
+branch, head, body, labels). It then lists with the kind chip
+`read in part` and no checks, reviews or merge state, and "your turn"
+asks you to check it on GitHub (`o`); a whole-set approve leaves it out.
+The warn line names it, `web-portal: GitHub read #91 in part (<error>)`,
+and names any PR GitHub would not answer for even then
+(`GitHub would not read #92 into main (<error>): not listed`). An error
+under one check the token cannot read nulls only that check, and says
+nothing.

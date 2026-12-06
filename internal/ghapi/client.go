@@ -119,7 +119,18 @@ type ReleaseRepo struct {
 	// Unlisted is how many open PRs into production one query did not
 	// return (the oldest-updated beyond the first 50): said, not hidden.
 	Unlisted int
-	Err      error
+	// Unreadable is each PR into production GitHub would not answer
+	// for, even by its plain fields: not listed, so the refresh says so.
+	// (A PR it answered for in part lists, marked model.PR.ReadInPart.)
+	Unreadable []Unread
+	Err        error
+}
+
+// Unread is a PR GitHub would not answer for: its number (0 when not
+// even that came back) and GitHub's error.
+type Unread struct {
+	Number int
+	Why    string
 }
 
 // Client is every GitHub operation the dashboard performs.

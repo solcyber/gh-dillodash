@@ -22,6 +22,10 @@ import (
 
 // ---- classification ----
 
+// ChipReadInPart is the kind chip of a release GitHub answered for in
+// part (model.PR.ReadInPart): the row stands on its plain fields.
+const ChipReadInPart = "read in part"
+
 // Claims takes a core PR row out of the generic sections when the same
 // PR is listed as a release (a review repo that is also a release repo).
 func (w *Workflow) Claims(row workflow.Row) bool {
@@ -380,6 +384,9 @@ func (w *Workflow) stageLayout(_ workflow.App, items []workflow.Row, width, numW
 // its window status instead (the night sub-header already says where),
 // a merged one its deploy.
 func (w *Workflow) kindChipText(pr *model.PR) string {
+	if pr.ReadInPart != "" && pr.State != "MERGED" {
+		return ChipReadInPart // its merge state, checks and reviews unknown
+	}
 	if what, _ := w.blockedWhy(pr); what != "" {
 		return "blocked"
 	}
@@ -411,7 +418,7 @@ func (w *Workflow) kindChipStyle(pr *model.PR, ktext string) string {
 		return "chip.label"
 	}
 	switch {
-	case ktext == "blocked":
+	case ktext == "blocked", ktext == ChipReadInPart:
 		return "chip.fail"
 	case strings.HasPrefix(ktext, "scheduled"):
 		return "chip.sched"

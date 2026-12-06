@@ -575,6 +575,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 			}
 			rows = append(rows, pr)
 		}
+		warns = append(warns, partialWarnings(repo, rows, info.Unreadable, w.cfg.ProductionBranch)...)
 		stage, err := stages[repo].stage, stages[repo].err
 		if err != nil {
 			if lg, ok := w.last[repo]; ok {
@@ -1070,4 +1071,37 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// partialWarnings says what GitHub answered for in part: each listed PR
+// that stands on its plain fields (no checks, reviews or merge state on
+// the row until a refresh reads it whole), and each it would not answer
+// for at all.
+func partialWarnings(repo model.Repo, rows []*model.PR, unread []ghapi.Unread, prod string) []string {
+	var out []string
+	for _, pr := range rows {
+		if pr.ReadInPart != "" {
+			out = append(out, fmt.Sprintf("%s: GitHub read #%d in part (%s): it lists without its checks, reviews or merge state; check those on GitHub", repo.Name, pr.Number, pr.ReadInPart))
+		}
+	}
+	var nums []string
+	var whys []string
+	seen := map[string]bool{}
+	for _, u := range unread {
+		if u.Number > 0 {
+			nums = append(nums, fmt.Sprintf("#%d", u.Number))
+		}
+		if !seen[u.Why] {
+			seen[u.Why] = true
+			whys = append(whys, u.Why)
+		}
+	}
+	if n := len(unread); n > 0 {
+		what := fmt.Sprintf("%d %s", n, plural(n, "PR", "PRs"))
+		if len(nums) == n {
+			what = strings.Join(nums, ", ")
+		}
+		out = append(out, fmt.Sprintf("%s: GitHub would not read %s into %s (%s): not listed", repo.Name, what, prod, strings.Join(whys, "; ")))
+	}
+	return out
 }
