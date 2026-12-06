@@ -5,10 +5,15 @@ name: text-hygiene
 # scans them on open and on every push).
 #
 # Only text sent by the logins in the TEXT_HYGIENE_LOGINS repository
-# variable (comma-separated: the maintainers, who know the private names)
+# secret (comma-separated: the maintainers, who know the private names)
 # is scanned. Scanning anyone's text would make the job's pass or fail an
 # oracle for guessing what is on the list; the event's author_association
 # can't tell members apart while their membership is private.
+#
+# The list is a secret, read in a step, never in an if: expression. The
+# runner logs every job-level if: with its vars filled in (system.txt in
+# the run's logs, public on a public repo); a secret in a step's env: is
+# masked. The first step only decides; every other step waits on it.
 #
 # The job checks out the default branch (never a PR's code) and reads the
 # text from the event file inside the script: never through env:, whose
@@ -33,21 +38,32 @@ permissions:
   issues: write
 jobs:
   scan:
-    if: >-
-      contains(format(',{0},', vars.TEXT_HYGIENE_LOGINS), format(',{0},', github.event.sender.login)) &&
-      (github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - name: a maintainer's text
+        id: who
+        env:
+          LOGINS: ${{ secrets.TEXT_HYGIENE_LOGINS }}
+        run: |
+          sender=$(jq -r '.sender.login // ""' "$GITHUB_EVENT_PATH")
+          case ",$LOGINS," in
+            *",$sender,"*) [ -n "$sender" ] && echo "scan=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+          exit 0
       - uses: actions/checkout@v7
+        if: steps.who.outputs.scan == 'true'
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-go@v7
+        if: steps.who.outputs.scan == 'true'
         with:
           go-version-file: go.mod
           cache: false
       - name: the denylist over the text
         id: scan
+        if: steps.who.outputs.scan == 'true'
         env:
           DILLODASH_HYGIENE_KEY: ${{ secrets.DILLODASH_HYGIENE_KEY }}
           DILLODASH_HYGIENE_REQUIRED: '1'

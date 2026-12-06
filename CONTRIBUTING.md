@@ -79,10 +79,14 @@ vocabulary, and keep real repository names, people, run ids and incident
 numbers out. A report that cannot be told without them belongs in the
 maintainers' private tracker, with a fictional twin here if the fix is
 public. The `text-hygiene` workflow scans what the maintainers (the
-logins in the `TEXT_HYGIENE_LOGINS` repository variable) write in
+logins in the `TEXT_HYGIENE_LOGINS` repository secret) write in
 issues, comments, reviews and edited pull requests, fails on a hit and
 labels it `needs-scrub`. Edit the text, then delete the old revision
 from the edit history: an edit alone leaves it readable there.
+
+Workflow logs are public too. A repository variable is not private: the
+runner logs every job-level `if:` with its values filled in. Anything
+private goes in a secret, read in a step's `env:`, where the log masks it.
 
 Name branches by what they change (`fix/detail-merge-commit`,
 `docs/window-rules`), not by who or what wrote them, and commit with a
