@@ -46,9 +46,11 @@ next window), **failed**, or **done**.
   `3 on you: 2 deploys · 1 release`, `1 running, lands ~23:20`,
   `4 waiting on others`.
 - **The hint line** (above the key bar) says it for the selected row: `▸
-  #412 — your move (waiting 24m): D approve prod · n next (1 of 3)`, or
+  run 412 — your move (waiting 24m): D approve prod · n next (1 of 3)`, or
   `↻ #90 — deploying 2/3 · nothing for you to do · x follows its log`, or
-  `◷ #57 — waits on team dba · not yours`. When the row is not yours and
+  `◷ run 57 — waits on team dba · not yours`. An Actions run reads
+  `run 412` (with its repo, `infra run 412`), never `#412` or
+  `infra#412`, which would read as an issue or a pull request. When the row is not yours and
   something else is, it ends with where `n` goes.
 - **Gold** is your move and nothing else. A held staging unit, a bumped
   release (the next window takes it) and a deploy that waits on someone

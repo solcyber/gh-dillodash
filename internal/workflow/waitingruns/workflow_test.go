@@ -328,7 +328,7 @@ func render(app *wftest.App, w *Workflow, rows []workflow.Row, width int) [][]te
 		}
 	}
 	rk := w.RowKinds()[RowRun]
-	L := rk.Layout(app, items, width, 6, 0)
+	L := rk.Layout(app, items, width, 8, 0) // "run 412" and a space
 	var out [][]text.Seg
 	for i, r := range items {
 		out = append(out, rk.Segs(app, r, L, width, i))
@@ -746,8 +746,8 @@ func TestRunIdentity(t *testing.T) {
 		line string
 		want []string
 	}{
-		{first, []string{"#412", "main @3f888d2"}},
-		{second, []string{"#413", "stage @9b1e4a7 (#230)"}},
+		{first, []string{"run 412", "main @3f888d2"}},
+		{second, []string{"run 413", "stage @9b1e4a7 (#230)"}},
 	} {
 		for _, want := range c.want {
 			if !strings.Contains(c.line, want) {
@@ -755,7 +755,8 @@ func TestRunIdentity(t *testing.T) {
 			}
 		}
 	}
-	if rk.NumText(rows[1]) != "#412" || rk.NumText(rows[2]) != "#413" {
+	// a run number is never "#412": that reads as an issue or a PR
+	if rk.NumText(rows[1]) != "run 412" || rk.NumText(rows[2]) != "run 413" {
 		t.Errorf("number column: %q %q", rk.NumText(rows[1]), rk.NumText(rows[2]))
 	}
 	// no run number from GitHub: the column says what the row is

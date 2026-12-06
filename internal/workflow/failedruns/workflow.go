@@ -107,6 +107,16 @@ func (it *Item) Num() string {
 	return "run"
 }
 
+// NumCol is the run's number column: "run 412", never "#412", which
+// reads as an issue or a pull request ("infra#412" is one) and is no
+// number : goes to. Messages keep GitHub's own "deploy #412" (Num).
+func (it *Item) NumCol() string {
+	if it.Run.RunNumber > 0 {
+		return workflow.RunNum(it.Run.RunNumber)
+	}
+	return "run"
+}
+
 // branchText is the branch column: the branch glyph and the name.
 func (it *Item) branchText() string { return glyphs.Ico("branch") + it.Branch }
 
@@ -518,7 +528,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 			},
 			NumText: func(r workflow.Row) string {
 				if it := item(r); it != nil {
-					return it.Num()
+					return it.NumCol()
 				}
 				return "run"
 			},
@@ -600,7 +610,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	}
 	now := app.Now()
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("fail"), 1)+" ", "ci.fail")}
-	segs = append(segs, text.S(workflow.NumCell(L, it.Repo, it.Num())+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, it.Repo, it.NumCol())+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}

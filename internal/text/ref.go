@@ -13,6 +13,9 @@ func EllipRef(s string, cols int) string {
 		return s
 	}
 	i := strings.IndexAny(s, "#:")
+	if j := strings.LastIndex(s, " run "); i <= 0 && j > 0 {
+		i = j // "repo run 412": the repo is cut, the run number kept
+	}
 	if i <= 0 {
 		return EllipLeft(s, cols)
 	}

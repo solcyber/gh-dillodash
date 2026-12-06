@@ -145,6 +145,16 @@ func (it *Item) Num() string {
 	return "run"
 }
 
+// NumCol is the run's number column: "run 412", never "#412", which
+// reads as an issue or a pull request ("infra#412" is one) and is no
+// number : goes to. Messages keep GitHub's own "deploy #412" (Num).
+func (it *Item) NumCol() string {
+	if it.Run.RunNumber > 0 {
+		return workflow.RunNum(it.Run.RunNumber)
+	}
+	return "run"
+}
+
 // Trigger is what the run ran on: "stage @3f888d2 (#230)" — the branch,
 // the short head SHA, and the PR when GitHub lists one.
 func (it *Item) Trigger() string {
@@ -676,7 +686,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 			},
 			NumText: func(row workflow.Row) string {
 				if it, ok := row.Item.(*Item); ok {
-					return it.Num()
+					return it.NumCol()
 				}
 				return "run"
 			},
@@ -818,7 +828,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 	// the icon cell stays when the glyph set has no shield (ascii), so
 	// the row lines up with the PR rows' columns
 	segs := []text.Seg{text.S(text.Pad(glyphs.G("shield"), 1)+" ", "icon.queued")}
-	segs = append(segs, text.S(workflow.NumCell(L, it.Repo, it.Num())+" ", "num.issue"))
+	segs = append(segs, text.S(workflow.NumCell(L, it.Repo, it.NumCol())+" ", "num.issue"))
 	if rw, ok := L["repo"]; ok {
 		segs = append(segs, text.S(text.Pad(text.Ellip(it.Repo.Name, rw), rw)+" ", "stack"))
 	}

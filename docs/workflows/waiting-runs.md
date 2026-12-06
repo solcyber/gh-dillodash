@@ -53,7 +53,8 @@ deployment APIs.
 
 - **The `deploys waiting` section** sits between the pull requests and
   the releases, one row per waiting run, the one waiting longest first:
-  the run number (`#412`, as the Actions page numbers it), the repo (when
+  the run number (`run 412`, as the Actions page numbers it; never
+  `#412`, which reads as an issue or a pull request), the repo (when
   more than one repo is configured or reviewed), a chip per environment,
   the workflow's name, what triggered it (the branch, the short SHA, and
   the PR when the run came from one: `stage @9b1e4a7 (#230)`), who

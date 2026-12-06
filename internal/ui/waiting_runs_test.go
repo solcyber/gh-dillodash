@@ -35,7 +35,7 @@ func TestDOnAWaitingRun(t *testing.T) {
 	h.gh.Pending = map[int64][]model.PendingDeployment{4242: {prod}}
 	h.load()
 	s := h.screen()
-	for _, want := range []string{"deploys waiting  1", "  #17  [approve: prod] deploy main @ddddddd bob ", "deploy web-portal to prod", "2 on you: 1 deploy"} {
+	for _, want := range []string{"deploys waiting  1", "  run 17 [approve: prod] deploy main @ddddddd bob ", "deploy web-portal to prod", "2 on you: 1 deploy"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("screen lacks %q:\n%s", want, s)
 		}
@@ -62,7 +62,7 @@ func TestDOnAWaitingRun(t *testing.T) {
 	lines := strings.Split(h.screen(), "\n")
 	rowAt, askAt := -1, -1
 	for i, l := range lines {
-		if strings.Contains(l, "#17") && rowAt < 0 {
+		if strings.Contains(l, "run 17") && rowAt < 0 {
 			rowAt = i
 		}
 		if strings.Contains(l, "approve 1 deployment") {

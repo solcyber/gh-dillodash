@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.17.1] — 2026-12-06
+
+An Actions run reads `run 412`, never `#412`.
+
+### Changed
+
+- **A run's number no longer reads as an issue or a pull request.** The
+  waiting-run and failed-run rows numbered a run `#412`, and "your turn"
+  and the hint line put the repo in front, `infra#412`. That is how an
+  issue or a pull request is written, and often one exists with that
+  number, which `:` would open instead. A run now reads `run 412`, and
+  `infra run 412` with its repo; a long repo is cut before ` run 412`,
+  never the number. Messages keep GitHub's own naming,
+  `deploy #412`, beside the workflow's name.
+
 ## [2.17.0] — 2026-12-06
 
 Subdued mode: `z` holds the dashboard still, in grays, to the minute.

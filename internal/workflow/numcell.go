@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -20,7 +21,8 @@ const (
 )
 
 // Fold is a row's number with its repo in front: "repo#N" for a number,
-// "repo:name" for a name (an environment, a branch).
+// "repo run N" for an Actions run (RunNum), "repo:name" for a name (an
+// environment, a branch).
 func Fold(repo, num string) string {
 	if repo == "" {
 		return num
@@ -28,8 +30,18 @@ func Fold(repo, num string) string {
 	if strings.HasPrefix(num, "#") {
 		return repo + num
 	}
+	if strings.HasPrefix(num, runWord) {
+		return repo + " " + num
+	}
 	return repo + ":" + num
 }
+
+const runWord = "run "
+
+// RunNum is an Actions run's number as a row shows it, "run 412": a run
+// number is not an issue's or a pull request's, so it never reads as
+// "#412" (or "infra#412").
+func RunNum(n int) string { return runWord + strconv.Itoa(n) }
 
 // NumCell is a row's number column, padded to L["num"]: num alone beside
 // the row's repo column, or Fold(repo, num) when the layout folds the

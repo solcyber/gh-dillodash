@@ -38,8 +38,9 @@ func TestRunRowsSpeakTheirNumbers(t *testing.T) {
 		t.Errorf("x on #412: %q", status)
 	}
 	lines = screen(t, day, 100, 30, "x", "j")
-	// the hint names the run as its row does: infra#413 (2.16.0)
-	if status := lines[len(lines)-2]; !strings.Contains(status, "→ infra#413") || strings.Contains(status, "no jobs") {
+	// the hint names the run as its row does: "infra run 413", never
+	// "infra#413", which reads as an issue or a PR (2.17.1)
+	if status := lines[len(lines)-2]; !strings.Contains(status, "→ infra run 413") || strings.Contains(status, "no jobs") {
 		t.Errorf("the message outlived the move: %q", status)
 	}
 }
