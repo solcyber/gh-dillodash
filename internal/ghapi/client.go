@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -143,10 +144,11 @@ type Client interface {
 	// then Member says nothing.
 	TeamMember(ctx context.Context, org, team, login string) (TeamMembership, error)
 	// ListOpen reads every repo's open PRs and issues, one aliased
-	// GraphQL request per chunk of four repos, a few in flight at once.
-	// A repo the token cannot see, or a chunk that fails, gets a
-	// ListResult.Err; the call itself fails only on a rate limit or
-	// when every chunk failed.
+	// GraphQL request per chunk of four repos, a few in flight at once;
+	// a repo too heavy for one request is read in parts. A repo the
+	// token cannot see, or a chunk that fails, gets a ListResult.Err;
+	// the call itself fails only on a rate limit or when every chunk
+	// failed.
 	ListOpen(ctx context.Context, repos []model.Repo) (map[model.Repo]ListResult, error)
 	// ListRequested reads the open PRs of repos (`[reviews]
 	// requested_repos`) whose review is requested from me, that I
@@ -352,6 +354,12 @@ type GitHub struct {
 	discEtags etagCache
 	// usage counts requests by source (nil: not counted)
 	usage *Usage
+	// heavy holds the repos the list reads in parts (listSplit);
+	// slowAfter is how long a list request may take before its repos
+	// join them (half the timeout: the next one may not make it)
+	heavyMu   sync.Mutex
+	heavy     map[model.Repo]bool
+	slowAfter time.Duration
 }
 
 var _ Client = (*GitHub)(nil)
@@ -409,6 +417,7 @@ func New(opts Options) (*GitHub, error) {
 		graphqlURL:  graphQLURL(host),
 		slots:       make(chan struct{}, maxInFlight),
 		usage:       opts.Usage,
+		slowAfter:   timeout / 2,
 	}
 	if opts.BaseURL != "" {
 		base := strings.TrimRight(opts.BaseURL, "/")

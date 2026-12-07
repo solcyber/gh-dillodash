@@ -9,13 +9,8 @@ import (
 // meter.
 const rateLimitField = "rateLimit { limit remaining resetAt cost }"
 
-// listRepoFragment carries the list query's fields: the viewer's
-// repository permission (for config check), open issues and open PRs
-// with their head commit's check rollup.
-const listRepoFragment = `
-fragment ListRepo on Repository {
-  viewerPermission
-  issues(states: OPEN, first: 100,
+// listIssuesField is a repo's open issues as the list reads them.
+const listIssuesField = `issues(states: OPEN, first: 100,
          orderBy: {field: UPDATED_AT, direction: DESC}) {
     totalCount
     nodes {
@@ -25,9 +20,20 @@ fragment ListRepo on Repository {
       assignees(first: 3) { nodes { login } }
       comments { totalCount }
     }
-  }
-  pullRequests(states: OPEN, last: 100,
-               orderBy: {field: CREATED_AT, direction: ASC}) {
+  }`
+
+// listPRsArgs selects the open PRs the list shows: the newest hundred.
+const listPRsArgs = `states: OPEN, last: 100,
+               orderBy: {field: CREATED_AT, direction: ASC}`
+
+// listRepoFragment carries the list query's fields: the viewer's
+// repository permission (for config check), open issues and open PRs
+// with their head commit's check rollup.
+const listRepoFragment = `
+fragment ListRepo on Repository {
+  viewerPermission
+  ` + listIssuesField + `
+  pullRequests(` + listPRsArgs + `) {
     totalCount
     nodes { ...ListPR }
   }
@@ -74,6 +80,34 @@ fragment ListPR on PullRequest {
 // with its own $o%d/$n%d owner and name variables.
 func listQuery(n int) string {
 	return aliasedQuery(n, "r", "{ ...ListRepo }") + listRepoFragment
+}
+
+// lightListQuery is the first half of the split read of one repo (alias
+// l0): the list query with each open PR reduced to its number. GitHub
+// ends a request after about ten seconds, and a hundred PRs' reviews and
+// check contexts in one request can take longer than that.
+func lightListQuery() string {
+	return aliasedQuery(1, "l", `{
+    viewerPermission
+    `+listIssuesField+`
+    pullRequests(`+listPRsArgs+`) {
+      totalCount
+      nodes { number }
+    }
+  }`)
+}
+
+// listRowsQuery is the second half: the PRs numbered $x0..$x<k-1> of one
+// repo as list rows, one alias each (q0..), under the repository alias
+// p0. state tells a PR that closed since the light list apart.
+func listRowsQuery(k int) string {
+	var vars, fields strings.Builder
+	for i := range k {
+		fmt.Fprintf(&vars, ", $x%d: Int!", i)
+		fmt.Fprintf(&fields, "    q%d: pullRequest(number: $x%d) { state ...ListPR }\n", i, i)
+	}
+	return "query($owner: String!, $name: String!" + vars.String() + ") {\n  " + rateLimitField +
+		"\n  p0: repository(owner: $owner, name: $name) {\n" + fields.String() + "  }\n}\n" + listPRFragment
 }
 
 // aliasedQuery builds "query($o0: String!, $n0: String!, ...) {
