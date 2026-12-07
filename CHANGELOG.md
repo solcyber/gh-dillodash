@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.17.3] — 2026-12-07
+
+The review-request searches answer for a viewer with many open PRs to
+their name.
+
+### Fixed
+
+- **Searches too heavy for one request are read in parts.** The searches
+  behind `[reviews] requested_repos` and `requested_orgs` (and promote's
+  open first-tier PRs) asked for up to fifty PRs each with their reviews
+  and every check, three searches to a request. For a viewer whose review
+  thirty PRs asked for, GitHub took eleven seconds and ended the request
+  about half the time: the status line said
+  `requested orgs: network error: timed out`, the PRs the search would
+  have added were missing for that refresh, and `config check` failed
+  with `requested orgs: FAILED: GitHub 504 Gateway Timeout`. As for a
+  heavy repo's list (2.17.2), a search request that times out or gets a
+  5xx is now read again on the same refresh in parts: which PRs the
+  searches match first, then their rows, ten to a request. Searches that
+  needed it, or took more than half the timeout, go straight to the parts
+  until they find fewer than ten PRs. `--trace-requests` names the parts
+  `t0` and `h0`.
+- **A PR something else already reads costs no row.** The organization
+  search drops the PRs of repos the list reads in full; read in parts, it
+  drops them before asking for their rows. In the case above all thirty
+  were such PRs, and the whole read came to one small request.
+- **A part that fails is counted, never dropped**, as in the list:
+  `requested orgs: couldn't read 4 of 23 PRs — r retries`.
+
 ## [2.17.2] — 2026-12-07
 
 A repo with dozens of open PRs and dozens of checks on each loads again.

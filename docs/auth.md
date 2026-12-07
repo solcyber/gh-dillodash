@@ -94,7 +94,9 @@ A refresh costs a handful of GraphQL points (one query per group of four
 repos) plus, while CI is in flight and the rollup is hidden, one Actions
 call per open PR. A repo with too many open PRs and checks for GitHub to
 answer in one request is read in parts instead: one query for its issues
-and PR numbers, then one for every ten PRs. The default five-minute interval keeps well inside the
+and PR numbers, then one for every ten PRs. The review-request searches
+are read the same way when they are too heavy: which PRs they match first,
+then rows only for the PRs nothing else already reads. The default five-minute interval keeps well inside the
 hourly budget; the header shows the remaining points as a meter. When
 GitHub does rate-limit the token, dillodash pauses refreshing until the
 window resets, says so on the status line, and resumes by itself; `r`

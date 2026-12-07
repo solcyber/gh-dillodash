@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
@@ -70,6 +73,29 @@ func requestedQuery(n int) string {
 	}
 	return "query(" + decl.String() + ") {\n  " + rateLimitField + aliases.String() + "\n}\n" + listPRFragment
 }
+
+// requestedLightQuery is the first half of the split read of n searches
+// (aliases t0..): each result reduced to its id, number and repo. The
+// searches with their rows can take GitHub longer than the ten seconds
+// it gives a request, and rows of repos something else reads are work
+// thrown away.
+func requestedLightQuery(n int) string {
+	var decl, aliases strings.Builder
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			decl.WriteString(", ")
+		}
+		fmt.Fprintf(&decl, "$q%d: String!", i)
+		fmt.Fprintf(&aliases, "\n  t%d: search(query: $q%d, type: ISSUE, first: %d) {\n    issueCount\n    nodes { ... on PullRequest { id number repository { nameWithOwner } } }\n  }", i, i, requestedFirst)
+	}
+	return "query(" + decl.String() + ") {\n  " + rateLimitField + aliases.String() + "\n}\n"
+}
+
+// requestedRowsQuery is the second half: the PRs with the ids $ids as
+// list rows (alias h0), in the order asked. state tells a PR that closed
+// since the search apart.
+const requestedRowsQuery = "query($ids: [ID!]!) {\n  " + rateLimitField +
+	"\n  h0: nodes(ids: $ids) { ... on PullRequest { state ...ListPR } }\n}\n" + listPRFragment
 
 type requestedSearch struct {
 	IssueCount int               `json:"issueCount"`
@@ -146,8 +172,62 @@ func (c *GitHub) listSearches(ctx context.Context, repos []model.Repo, searches 
 }
 
 // runSearches runs searches in one request of aliases; keep says which
-// repo a result belongs to, or drops it.
+// repo a result belongs to, or drops it. A request that times out or
+// gets a 5xx is read again in parts (searchSplit), and searches that
+// needed it, or answered slowly, go straight there from then on, as a
+// heavy repo's list does (ListOpen).
 func (c *GitHub) runSearches(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool)) (ListResult, error) {
+	key := what + "\x00" + strings.Join(searches, "\n")
+	if !c.isHeavySearch(key) {
+		began := time.Now()
+		out, found, err := c.searchWhole(ctx, searches, what, keep)
+		if err == nil {
+			if c.slowAfter > 0 && time.Since(began) > c.slowAfter && found >= listLightBelow {
+				c.setHeavySearch(key, true)
+			}
+			return out, nil
+		}
+		if !Ambiguous(err) || ctx.Err() != nil {
+			return out, err
+		}
+	}
+	return c.searchSplit(ctx, searches, what, keep, key)
+}
+
+// searchAlias decodes one search's answer; a search GitHub did not
+// answer becomes a note on out.
+func searchAlias(data gqlData, errs []gqlError, alias, what string, out *ListResult) (requestedSearch, bool) {
+	var s requestedSearch
+	ok, err := data.get(alias, &s)
+	if err == nil && ok {
+		return s, true
+	}
+	msg := "no answer"
+	if err != nil {
+		msg = err.Error()
+	}
+	for _, e := range errs {
+		if e.pathIs(alias) && e.Message != "" {
+			msg = e.Message
+			break
+		}
+	}
+	out.Partial = true
+	out.Notes = append(out.Notes, what+": a search failed ("+msg+")")
+	return s, false
+}
+
+// searchCapNote says when a search matched more PRs than its page holds.
+func searchCapNote(s requestedSearch, search, what string, out *ListResult) {
+	if s.IssueCount > len(s.Nodes) {
+		out.Capped = true
+		out.Notes = append(out.Notes, fmt.Sprintf("%s: showing %d of %d PRs for %q", what, len(s.Nodes), s.IssueCount, strings.Fields(search)[3]))
+	}
+}
+
+// searchWhole is the one-request read: every search with its rows.
+// found counts the PRs the searches returned, kept or not.
+func (c *GitHub) searchWhole(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool)) (ListResult, int, error) {
 	var out ListResult
 	vars := make(map[string]any, len(searches))
 	for i, q := range searches {
@@ -155,28 +235,16 @@ func (c *GitHub) runSearches(ctx context.Context, searches []string, what string
 	}
 	data, errs, err := c.graphql(ctx, requestedQuery(len(searches)), vars)
 	if err != nil {
-		return out, err
+		return out, 0, err
 	}
+	found := 0
 	seen := map[model.Ident]bool{}
 	for i := range searches {
-		alias := fmt.Sprintf("s%d", i)
-		var s requestedSearch
-		ok, err := data.get(alias, &s)
-		if err != nil || !ok {
-			msg := "no answer"
-			if err != nil {
-				msg = err.Error()
-			}
-			for _, e := range errs {
-				if e.pathIs(alias) && e.Message != "" {
-					msg = e.Message
-					break
-				}
-			}
-			out.Partial = true
-			out.Notes = append(out.Notes, what+": a search failed ("+msg+")")
+		s, ok := searchAlias(data, errs, fmt.Sprintf("s%d", i), what, &out)
+		if !ok {
 			continue
 		}
+		found += len(s.Nodes)
 		for _, raw := range s.Nodes {
 			var where struct {
 				Repository struct {
@@ -199,10 +267,158 @@ func (c *GitHub) runSearches(ctx context.Context, searches []string, what string
 			p := pr
 			out.PRs = append(out.PRs, &p)
 		}
-		if s.IssueCount > len(s.Nodes) {
-			out.Capped = true
-			out.Notes = append(out.Notes, fmt.Sprintf("%s: showing %d of %d PRs for %q", what, len(s.Nodes), s.IssueCount, strings.Fields(searches[i])[3]))
+		searchCapNote(s, searches[i], what, &out)
+	}
+	return out, found, nil
+}
+
+// searchSplit reads searches in parts: which PRs they match first (id,
+// number and repo), then the rows of the PRs keep keeps, listRowsChunk
+// to a request, a few in flight. A PR of a repo keep drops costs no row.
+// Its error is a request failure that left nothing read. A read that
+// worked settles whether these searches go this way next time.
+func (c *GitHub) searchSplit(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool), key string) (ListResult, error) {
+	var out ListResult
+	vars := make(map[string]any, len(searches))
+	for i, q := range searches {
+		vars[fmt.Sprintf("q%d", i)] = q
+	}
+	data, errs, err := c.graphql(ctx, requestedLightQuery(len(searches)), vars)
+	if err != nil {
+		return out, err
+	}
+	found := 0
+	seen := map[model.Ident]bool{}
+	var ids []string
+	var repos []model.Repo
+	for i := range searches {
+		s, ok := searchAlias(data, errs, fmt.Sprintf("t%d", i), what, &out)
+		if !ok {
+			continue
+		}
+		found += len(s.Nodes)
+		for _, raw := range s.Nodes {
+			var hit struct {
+				ID         string `json:"id"`
+				Number     int    `json:"number"`
+				Repository struct {
+					NameWithOwner string `json:"nameWithOwner"`
+				} `json:"repository"`
+			}
+			if json.Unmarshal(raw, &hit) != nil || hit.Number == 0 || hit.ID == "" {
+				continue
+			}
+			repo, ok := keep(hit.Repository.NameWithOwner)
+			if !ok {
+				continue
+			}
+			id := model.Ident{Repo: repo, Number: hit.Number}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, hit.ID)
+			repos = append(repos, repo)
+		}
+		searchCapNote(s, searches[i], what, &out)
+	}
+	nchunks := (len(ids) + listRowsChunk - 1) / listRowsChunk
+	rows := make([]listRows, nchunks)
+	var g errgroup.Group
+	g.SetLimit(listWorkers)
+	for i := range nchunks {
+		g.Go(func() error {
+			lo, hi := i*listRowsChunk, min((i+1)*listRowsChunk, len(ids))
+			rows[i] = c.searchRows(ctx, ids[lo:hi], repos[lo:hi], true)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	unread := 0
+	var cause error
+	for _, part := range rows {
+		if part.err != nil && (cause == nil || (IsRateLimit(part.err) && !IsRateLimit(cause))) {
+			cause = part.err
+		}
+		unread += part.unread
+		out.PRs = append(out.PRs, part.prs...)
+	}
+	if cause != nil && (IsRateLimit(cause) || unread == len(ids)) {
+		return ListResult{}, cause
+	}
+	if unread > 0 {
+		out.Partial = true
+		out.Notes = append(out.Notes, fmt.Sprintf("%s: couldn't read %d of %d PRs — r retries", what, unread, len(ids)))
+	}
+	c.setHeavySearch(key, found >= listLightBelow)
+	return out, nil
+}
+
+// searchRows reads the PRs with ids as list rows; repos[i] is the repo
+// of ids[i]. As listRows: a request that times out or gets a 5xx is
+// tried once more as two halves, a rate limit never.
+func (c *GitHub) searchRows(ctx context.Context, ids []string, repos []model.Repo, halve bool) listRows {
+	data, _, err := c.graphql(ctx, requestedRowsQuery, map[string]any{"ids": ids})
+	if err != nil {
+		if halve && len(ids) > 1 && Ambiguous(err) && ctx.Err() == nil {
+			mid := len(ids) / 2
+			a := c.searchRows(ctx, ids[:mid], repos[:mid], false)
+			if IsRateLimit(a.err) {
+				return listRows{unread: len(ids), err: a.err}
+			}
+			b := c.searchRows(ctx, ids[mid:], repos[mid:], false)
+			if IsRateLimit(b.err) {
+				return listRows{unread: len(ids), err: b.err}
+			}
+			out := listRows{prs: append(a.prs, b.prs...), unread: a.unread + b.unread, err: a.err}
+			if out.err == nil {
+				out.err = b.err
+			}
+			return out
+		}
+		return listRows{unread: len(ids), err: err}
+	}
+	var nodes []*model.PR
+	if ok, err := data.get("h0", &nodes); err != nil || !ok || len(nodes) != len(ids) {
+		msg := "no answer"
+		if err != nil {
+			msg = "bad response: " + err.Error()
+		}
+		return listRows{unread: len(ids), err: &Error{Message: msg}}
+	}
+	var out listRows
+	for i, p := range nodes {
+		switch {
+		case p == nil || p.Number == 0:
+			out.unread++
+		case p.State == "" || p.State == "OPEN":
+			p.Repo = repos[i]
+			out.prs = append(out.prs, p)
 		}
 	}
-	return out, nil
+	if out.unread > 0 {
+		out.err = &Error{Message: fmt.Sprintf("couldn't read %d of %d PRs", out.unread, len(ids))}
+	}
+	return out
+}
+
+// isHeavySearch reports whether these searches are read by the split
+// read.
+func (c *GitHub) isHeavySearch(key string) bool {
+	c.heavyMu.Lock()
+	defer c.heavyMu.Unlock()
+	return c.heavySearch[key]
+}
+
+func (c *GitHub) setHeavySearch(key string, heavy bool) {
+	c.heavyMu.Lock()
+	defer c.heavyMu.Unlock()
+	if !heavy {
+		delete(c.heavySearch, key)
+		return
+	}
+	if c.heavySearch == nil {
+		c.heavySearch = make(map[string]bool)
+	}
+	c.heavySearch[key] = true
 }

@@ -354,12 +354,14 @@ type GitHub struct {
 	discEtags etagCache
 	// usage counts requests by source (nil: not counted)
 	usage *Usage
-	// heavy holds the repos the list reads in parts (listSplit);
-	// slowAfter is how long a list request may take before its repos
-	// join them (half the timeout: the next one may not make it)
-	heavyMu   sync.Mutex
-	heavy     map[model.Repo]bool
-	slowAfter time.Duration
+	// heavy holds the repos the list reads in parts (listSplit) and
+	// heavySearch the searches read that way (searchSplit); slowAfter
+	// is how long a request may take before what it read joins them
+	// (half the timeout: the next one may not make it)
+	heavyMu     sync.Mutex
+	heavy       map[model.Repo]bool
+	heavySearch map[string]bool
+	slowAfter   time.Duration
 }
 
 var _ Client = (*GitHub)(nil)
