@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.17.2] — 2026-12-07
+
+A repo with dozens of open PRs and dozens of checks on each loads again.
+
+### Fixed
+
+- **A repo too heavy for one request is read in parts.** The list asked
+  for a repo's open PRs, their reviews and every check on each in one
+  request. GitHub ends a request after about ten seconds, and a repo with
+  36 open PRs carrying 25 checks each took eleven: the dashboard said
+  `network error: timed out` on every refresh and never drew, while
+  `config check`, which waits longer, sometimes passed. A list request
+  that times out or gets a 5xx is now read again on the same refresh in
+  parts: the repo's issues and PR numbers first, then the PRs ten to a
+  request, a few at once. A repo that needed it goes straight to the
+  parts from then on, and so does one whose request took more than half
+  the timeout, until it has fewer than ten open PRs. A small repo is
+  still one request. `--trace-requests` names the parts `l0` and `p0`.
+- **A part that fails is counted, never dropped.** A request for ten PRs
+  that fails is tried once more as two of five. What still cannot be read
+  shows on the warn line, `couldn't read 4 of 36 open PRs — r retries`,
+  beside the PRs that were read.
+- **A PR list GitHub would not answer for is not an empty one.** When the
+  repo came back without its PR list, the repo showed no PRs and no
+  warning. The warn line now says `open PRs not read`.
+
 ## [2.17.1] — 2026-12-06
 
 An Actions run reads `run 412`, never `#412`.
