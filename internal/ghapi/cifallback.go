@@ -128,7 +128,8 @@ func (f *CIFallback) AnnotatePart(ctx context.Context, now time.Time, prs []*mod
 }
 
 // Lookup is the Actions-route cluster for one PR, from the cache when it
-// is still fresh. warn says why CI is unknown ("?") when it is.
+// is still fresh. warn says why CI is unknown ("?") when it is, or why
+// a run in flight shows its last read.
 func (f *CIFallback) Lookup(ctx context.Context, now time.Time, pr *model.PR, fetch RunsFunc) (model.CICluster, string, error) {
 	sha := pr.HeadRefOid
 	if sha == "" {
@@ -171,9 +172,14 @@ func (f *CIFallback) Lookup(ctx context.Context, now time.Time, pr *model.PR, fe
 			return model.CIUnknownCluster(), why, nil
 		}
 		// transient (a timeout, a 502): keep showing what we knew, and
-		// ask again next refresh
-		if ok {
+		// ask again next refresh. A settled cluster stands as it is; one
+		// in flight may have finished since, so the warning says it is
+		// the last read, not the news.
+		if ok && cached.settled {
 			return cached.cluster, "", nil
+		}
+		if ok {
+			return cached.cluster, fmt.Sprintf("CI via Actions API on %s: %s (showing the last read, retried next refresh)", pr.Repo.Name, err), nil
 		}
 		return model.CIUnknownCluster(), fmt.Sprintf("CI via Actions API on %s: %s (retried next refresh)", pr.Repo.Name, err), nil
 	}

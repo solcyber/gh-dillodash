@@ -359,10 +359,15 @@ type GitHub struct {
 	// is how long a request may take before what it read joins them
 	// (half the timeout: the next one may not make it)
 	heavyMu     sync.Mutex
-	heavy       map[model.Repo]bool
-	heavySearch map[string]bool
+	heavy       map[model.Repo]time.Time // when it was found heavy (heavyFor)
+	heavySearch map[string]time.Time
 	slowAfter   time.Duration
 }
+
+// heavyFor is how long a repo or search found heavy is read in parts
+// before one whole read tries again: a busy hour on GitHub's side, or a
+// burst of open PRs, should not split its reads for the rest of the day.
+const heavyFor = 30 * time.Minute
 
 var _ Client = (*GitHub)(nil)
 
@@ -520,6 +525,10 @@ func (c *GitHub) doH(ctx context.Context, method, rawURL string, payload any, ac
 		return nil, nil, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err)}
 	}
 	defer c.release()
+	if t := served(ctx); t != nil {
+		began := time.Now()
+		defer func() { t.Add(int64(time.Since(began))) }()
+	}
 	resp, err := c.http.Do(req)
 	gql := rawURL == c.graphqlURL
 	if err != nil {
@@ -540,6 +549,23 @@ func (c *GitHub) doH(ctx context.Context, method, rawURL string, payload any, ac
 		return nil, resp.Header, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err)}
 	}
 	return out, resp.Header, nil
+}
+
+// servedKey keys a request's service clock in its context (timeServed).
+type servedKey struct{}
+
+// timeServed is ctx with a clock that adds up how long GitHub took to
+// answer the requests made with it: from a request slot to the last
+// byte, never the wait for the slot (eight requests at a time). A read
+// that queued behind the others was not slow; GitHub was not.
+func timeServed(ctx context.Context) (context.Context, *atomic.Int64) {
+	t := new(atomic.Int64)
+	return context.WithValue(ctx, servedKey{}, t), t
+}
+
+func served(ctx context.Context) *atomic.Int64 {
+	t, _ := ctx.Value(servedKey{}).(*atomic.Int64)
+	return t
 }
 
 // httpError turns a non-2xx response into an *Error, reading GitHub's

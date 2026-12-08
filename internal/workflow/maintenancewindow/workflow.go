@@ -133,7 +133,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 		if err != nil {
 			warns = append(warns, "maintenance window: manifests not read: "+err.Error())
 			if ghapi.IsRateLimit(err) {
-				return st, warns, err
+				return nil, warns, err // nil: Apply keeps the last state
 			}
 		} else {
 			st.Issues = labelled
@@ -156,7 +156,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 	for i, p := range queued {
 		if err := errs[i]; err != nil {
 			if ghapi.IsRateLimit(err) {
-				return st, warns, err
+				return st, warns, err // the manifests and what was read stand
 			}
 			warns = append(warns, fmt.Sprintf("maintenance window: %s#%d comments not read: %s", p.Repo.Name, p.Number, err))
 			continue
@@ -183,9 +183,18 @@ func (w *Workflow) Annotate(prs []*model.PR, issues []*model.Issue, s workflow.S
 }
 
 // Apply stores the state and reads the nights' attendance for the viewer.
+// A nil state (a refresh that stopped, at a rate limit or a cancel,
+// before this workflow finished) keeps the last one as it is: blanking it
+// would drop the manifests, the nights and the window rows until the
+// next clean refresh, maybe in the window itself. It is not recomputed:
+// that would write a State an action may be reading, and drop the marks
+// of commands just posted (markMine), which stop W posting them twice.
 func (w *Workflow) Apply(app workflow.App, s workflow.State) {
 	st, _ := s.(*State)
 	if st == nil {
+		if old, _ := app.State(Name).(*State); old != nil {
+			return
+		}
 		st = &State{}
 	}
 	if st.Manifests == nil {

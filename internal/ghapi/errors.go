@@ -143,6 +143,31 @@ func retryAt(status int, msg string, h http.Header, now time.Time) (time.Time, b
 	return time.Time{}, false
 }
 
+// tooHeavy reports whether a failed read may succeed in smaller parts:
+// it timed out, the connection dropped, GitHub answered 5xx, or GraphQL
+// said it ran out of time or resources. Anything else (a field the
+// server lacks, a response that does not decode, a 4xx) fails the same
+// way in parts, so it is not worth the extra requests.
+func tooHeavy(err error) bool {
+	e, ok := AsError(err)
+	if !ok || e.IsRateLimit() {
+		return false
+	}
+	if e.Status >= 500 || strings.HasPrefix(e.Message, "network error") {
+		return true
+	}
+	if e.Status != 0 {
+		return false
+	}
+	m := strings.ToLower(e.Message)
+	for _, s := range []string{"timeout", "timed out", "something went wrong while executing your query", "resource limits"} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // Ambiguous reports whether a failed write may still have landed: the
 // request went out but no answer came back (a timeout, a dropped
 // connection, a truncated body: Status 0), or GitHub answered 5xx,

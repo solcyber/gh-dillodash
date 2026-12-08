@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
 
@@ -92,18 +93,18 @@ func (c *GitHub) ListOpen(ctx context.Context, repos []model.Repo) (map[model.Re
 		chunk := whole[start:end]
 		chunks++
 		g.Go(func() error {
-			began := time.Now()
-			res, err := c.listChunk(ctx, chunk)
+			sctx, took := timeServed(ctx)
+			res, err := c.listChunk(sctx, chunk)
 			switch {
 			case err == nil:
-				if c.slowAfter > 0 && time.Since(began) > c.slowAfter {
+				if c.slowAfter > 0 && time.Duration(took.Load()) > c.slowAfter {
 					for r, lr := range res {
 						if lr.Err == nil && len(lr.PRs) >= listLightBelow {
 							c.setHeavy(r, true)
 						}
 					}
 				}
-			case Ambiguous(err) && ctx.Err() == nil:
+			case tooHeavy(err) && ctx.Err() == nil:
 				res, err = c.listSplitEach(ctx, chunk)
 			default:
 				res = make(map[model.Repo]ListResult, len(chunk))
@@ -317,7 +318,7 @@ func (c *GitHub) listRows(ctx context.Context, r model.Repo, nums []int, halve b
 	}
 	data, _, err := c.graphql(ctx, listRowsQuery(len(nums)), vars)
 	if err != nil {
-		if halve && len(nums) > 1 && Ambiguous(err) && ctx.Err() == nil {
+		if halve && len(nums) > 1 && tooHeavy(err) && ctx.Err() == nil {
 			mid := len(nums) / 2
 			a := c.listRows(ctx, r, nums[:mid], false)
 			if IsRateLimit(a.err) {
@@ -365,7 +366,12 @@ func (c *GitHub) listRows(ctx context.Context, r model.Repo, nums []int, halve b
 func (c *GitHub) isHeavy(r model.Repo) bool {
 	c.heavyMu.Lock()
 	defer c.heavyMu.Unlock()
-	return c.heavy[r]
+	at, ok := c.heavy[r]
+	if ok && clock.Now().Sub(at) >= heavyFor {
+		delete(c.heavy, r) // try it whole again: a read that is still slow marks it anew
+		return false
+	}
+	return ok
 }
 
 func (c *GitHub) setHeavy(r model.Repo, heavy bool) {
@@ -376,7 +382,9 @@ func (c *GitHub) setHeavy(r model.Repo, heavy bool) {
 		return
 	}
 	if c.heavy == nil {
-		c.heavy = make(map[model.Repo]bool)
+		c.heavy = make(map[model.Repo]time.Time)
 	}
-	c.heavy[r] = true
+	if _, ok := c.heavy[r]; !ok {
+		c.heavy[r] = clock.Now() // a split read that keeps it heavy does not restart the clock
+	}
 }

@@ -16,6 +16,7 @@
 package releasepr
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -446,6 +447,11 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		leases, leaseNotes, leaseErr = w.leases(ctx, gh, now)
 	}()
 	var warns []string
+	// limited is the first rate limit a stage or deploy read hit. Every
+	// repo's reads are in hand by then, so the rows still assemble (a
+	// refused stage read keeps the repo's last stage row, a refused
+	// deploy read its last deploy state); the refresh backs off after.
+	var limited error
 	names, warn := w.repoNames(ctx, gh, now)
 	if warn != "" {
 		warns = append(warns, warn)
@@ -460,36 +466,15 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		var err error
 		data, err = gh.ReleasePRs(ctx, names, w.cfg.ProductionBranch, w.cfg.StagingBranch)
 		if err != nil {
-			// keep showing what we had rather than blank the section
-			repos := make([]model.Repo, 0, len(w.last))
-			for r := range w.last {
-				repos = append(repos, r)
-			}
-			sort.Slice(repos, func(i, j int) bool { return repos[i].Name < repos[j].Name })
-			for _, r := range repos {
-				lg := w.last[r]
-				st.Releases = append(st.Releases, clonePRs(lg.rows)...)
-				if lg.stage != nil {
-					st.Stages = append(st.Stages, lg.stage)
-				}
-				st.Repos = append(st.Repos, r)
-			}
-			suffix := ""
-			if len(w.last) > 0 {
-				suffix = " (showing the last good data)"
-			}
-			warns = append(warns, "releases: "+err.Error()+suffix)
-			st.Warnings = warns
-			st.index()
-			w.annotate(st)
 			<-leaseDone // never left reading behind the refresh
-			return st, warns, rateLimit(err)
+			return w.keepLast(st, warns, "releases", err)
 		}
 	}
 	<-leaseDone
 	if leaseErr != nil {
 		if ghapi.IsRateLimit(leaseErr) {
-			return st, warns, leaseErr // back off, as for the other reads
+			// back off, as for the other reads, showing what we had
+			return w.keepLast(st, warns, "release leases", leaseErr)
 		}
 		warns = append(warns, "release leases: "+leaseErr.Error())
 	}
@@ -583,43 +568,42 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 			}
 			warns = append(warns, fmt.Sprintf("%s stage: %s", repo.Name, err))
 		} else if serr := stages[repo].sinceErr; serr != nil {
-			// the row stands without its tail; a rate limit still backs
-			// the refresh off, as for any other read
+			// the row stands without its tail
 			warns = append(warns, fmt.Sprintf("%s since the cut: %s", repo.Name, serr))
-			if ghapi.IsRateLimit(serr) {
-				err = serr
-			}
+			err = serr
 		}
-		if ghapi.IsRateLimit(err) {
-			st.Warnings = warns
-			st.index()
-			w.annotate(st)
-			return st, warns, err
+		if limited == nil {
+			limited = rateLimit(err)
 		}
 		st.Releases = append(st.Releases, rows...)
 		if stage != nil {
 			st.Stages = append(st.Stages, stage)
 		}
 		st.Repos = append(st.Repos, repo)
-		w.last[repo] = lastGood{rows: rows, stage: stage, at: now.Local().Format("15:04")}
+		if err == nil {
+			// a stage row kept from before is not this refresh's: the
+			// last good read stands, with its own time
+			w.last[repo] = lastGood{rows: rows, stage: stage, at: now.Local().Format("15:04")}
+		}
 	}
 	st.index()
 	w.annotate(st)
 	// the merged releases' deploys side by side, told in row order
 	type depRead struct {
-		dep deploys.State
-		err error
+		dep  deploys.State
+		err  error
+		read bool
 	}
 	deps := make([]depRead, len(st.Releases))
 	var dg sync.WaitGroup
 	for i, pr := range st.Releases {
-		if pr.State != "MERGED" || MergeSHA(pr) == "" {
-			continue
+		if pr.State != "MERGED" || MergeSHA(pr) == "" || limited != nil {
+			continue // past a rate limit: the cached deploy states below
 		}
 		dg.Add(1)
 		go func() {
 			defer dg.Done()
-			var r depRead
+			r := depRead{read: true}
 			defer func() { deps[i] = r }()
 			defer workflow.Recover(&r.err)
 			r.dep, r.err = w.deploy.Fetch(ctx, gh, pr.Repo, MergeSHA(pr), false, now)
@@ -634,24 +618,76 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, _ []model.Repo,
 		}
 	}
 	w.deploy.Prune(inView)
+	kept, unread := 0, 0 // deploys past a rate limit: shown from their last read, or not at all
 	for i, pr := range st.Releases {
 		if pr.State != "MERGED" || MergeSHA(pr) == "" {
 			continue
 		}
 		dep, err := deps[i].dep, deps[i].err
+		if !deps[i].read {
+			err = limited // not read: the limit came first
+		}
 		if err != nil {
-			warns = append(warns, fmt.Sprintf("%s#%d deploys: %s", pr.Repo.Name, pr.Number, err))
 			if ghapi.IsRateLimit(err) {
-				st.Warnings = warns
-				return st, warns, err
+				limited = cmp.Or(limited, err)
+				if last, ok := w.deploy.Last(pr.Repo, MergeSHA(pr)); ok {
+					pr.Set(ExtDeploy, last) // the last read, until the limit lifts
+					kept++
+				} else {
+					unread++
+				}
+				continue // the one warning below says so
 			}
+			warns = append(warns, fmt.Sprintf("%s#%d deploys: %s", pr.Repo.Name, pr.Number, err))
 			continue
 		}
 		pr.Set(ExtDeploy, dep)
 	}
+	if limited != nil {
+		if kept+unread > 0 {
+			var parts []string
+			if kept > 0 {
+				parts = append(parts, fmt.Sprintf("%d show their last read", kept))
+			}
+			if unread > 0 {
+				parts = append(parts, fmt.Sprintf("%d not read", unread))
+			}
+			warns = append(warns, fmt.Sprintf("release deploys: %s (%s)", limited, strings.Join(parts, ", ")))
+		}
+		st.Warnings = warns
+		return st, warns, limited
+	}
 	warns = append(warns, w.noteTracks(ctx, gh, st, now)...)
 	st.Warnings = warns
 	return st, warns, nil
+}
+
+// keepLast is a refresh that stopped at err before any repo was read:
+// every repo's last good rows (rather than a blank section), and a
+// warning that says so. Only a rate limit is returned (to back off).
+func (w *Workflow) keepLast(st *State, warns []string, what string, err error) (workflow.State, []string, error) {
+	repos := make([]model.Repo, 0, len(w.last))
+	for r := range w.last {
+		repos = append(repos, r)
+	}
+	sort.Slice(repos, func(i, j int) bool { return repos[i].Name < repos[j].Name })
+	for _, r := range repos {
+		lg := w.last[r]
+		st.Releases = append(st.Releases, clonePRs(lg.rows)...)
+		if lg.stage != nil {
+			st.Stages = append(st.Stages, lg.stage)
+		}
+		st.Repos = append(st.Repos, r)
+	}
+	suffix := ""
+	if len(w.last) > 0 {
+		suffix = " (showing the last good data)"
+	}
+	warns = append(warns, what+": "+err.Error()+suffix)
+	st.Warnings = warns
+	st.index()
+	w.annotate(st)
+	return st, warns, rateLimit(err)
 }
 
 // stageWorkers bounds the repos whose stage row (a compare and two tag

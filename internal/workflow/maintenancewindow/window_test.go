@@ -685,8 +685,9 @@ func TestRefreshAnnotateApply(t *testing.T) {
 	app.Fake.Fail["comments"] = errors.New("GET -> 403")
 	st, _, _ = w.Refresh(app.Context(), app.Fake, cfg.Reviews.Repos, prs, nil)
 	check(t, "comments unreadable: the PR shows its label only", len(st.(*State).infos) == 0)
+	before := w.state(app)
 	w.Apply(app, nil)
-	check(t, "a nil state applies as empty", w.state(app).Nights != nil && len(w.state(app).Nights) == 0)
+	check(t, "a nil state (a refresh cut short) keeps the last one", w.state(app) == before && w.state(app).Nights != nil)
 
 	// a re-planned queue entry: the label stays, the PR needs a fresh approve
 	delete(app.Fake.Fail, "comments")
