@@ -178,12 +178,14 @@ func TestListOpenReadsAHeavyRepoInParts(t *testing.T) {
 }
 
 func TestListOpenASlowAnswerSplitsTheNextRead(t *testing.T) {
+	var svc serviceClock
 	ss := newSplitServer(t, 12)
 	ss.whole = func(w http.ResponseWriter) {
-		time.Sleep(80 * time.Millisecond)
+		svc.take(80 * time.Millisecond)
 		io.WriteString(w, wholeJSON(12))
 	}
 	c := ss.client(t)
+	svc.on(c)
 	c.slowAfter = 20 * time.Millisecond
 	out, err := c.ListOpen(context.Background(), []model.Repo{infra})
 	if err != nil || len(out[infra].PRs) != 12 {
@@ -202,10 +204,11 @@ func TestListOpenASlowAnswerSplitsTheNextRead(t *testing.T) {
 	// slow with few PRs is GitHub's day, not the repo's weight
 	few := newSplitServer(t, 3)
 	few.whole = func(w http.ResponseWriter) {
-		time.Sleep(80 * time.Millisecond)
+		svc.take(80 * time.Millisecond)
 		io.WriteString(w, wholeJSON(3))
 	}
 	c = few.client(t)
+	svc.on(c)
 	c.slowAfter = 20 * time.Millisecond
 	for range 2 {
 		if _, err := c.ListOpen(context.Background(), []model.Repo{infra}); err != nil {

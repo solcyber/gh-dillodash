@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
@@ -63,7 +63,7 @@ func TestAPassingCommitIsCachedForTheRecheck(t *testing.T) {
 	if got := app.Fake.Reads["workflow_runs"] - before; got != 0 {
 		t.Errorf("a settled, passing commit was read again: %d reads", got)
 	}
-	clock.Now = func() time.Time { return now.Add(runsRecheck + time.Second) }
+	clocktest.Freeze(t, now.Add(runsRecheck+time.Second))
 	refresh(t, w, app)
 	if got := app.Fake.Reads["workflow_runs"] - before; got != 1 {
 		t.Errorf("after runsRecheck: %d reads, want 1", got)

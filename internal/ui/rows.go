@@ -126,13 +126,7 @@ func (m *Model) rowMatches(row workflow.Row, terms []string) bool {
 			strings.Join(v.Labels.Names(), " "), v.Repo.Name)
 	}
 	parts = append(parts, m.wf.SearchText(row))
-	hay := strings.ToLower(strings.Join(parts, " "))
-	for _, t := range terms {
-		if !strings.Contains(hay, t) {
-			return false
-		}
-	}
-	return true
+	return workflow.MatchesTerms(parts, terms)
 }
 
 // refilter rebuilds the unified row list; placeCursor (cursor.go) puts
@@ -536,28 +530,14 @@ func (m *Model) layoutOf(w int, rows []workflow.Row, pinCap int) map[string]work
 	return lay
 }
 
-// fit drops columns in order until the title keeps 24 cells (16 under
-// 60 columns, where every cell counts).
+// fit drops columns in order until the title keeps workflow.MinTitle
+// cells (16 under 60 columns, where every cell counts).
 func fit(cols workflow.Layout, w, numW int, dropOrder ...string) workflow.Layout {
-	minTitle := 24
+	minTitle := workflow.MinTitle
 	if w < 60 {
 		minTitle = 16
 	}
-	fixed := func() int { // gutter 2 + icon 2 + "#num " + each column + its gap
-		n := 4 + numW + 1
-		for _, v := range cols {
-			n += v + 1
-		}
-		return n
-	}
-	for _, name := range dropOrder {
-		if w-fixed() >= minTitle {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
+	return workflow.FitColumns(cols, w, numW, minTitle, dropOrder...)
 }
 
 // issueLabel is an issue row's chip, at most max cells: its first

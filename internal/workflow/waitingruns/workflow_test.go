@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -26,9 +27,7 @@ var (
 
 func patchNow(t *testing.T) {
 	t.Helper()
-	old := clock.Now
-	clock.Now = func() time.Time { return now }
-	t.Cleanup(func() { clock.Now = old })
+	clocktest.Freeze(t, now)
 }
 
 func run(id int64, name, sha string, age time.Duration) model.WorkflowRun {

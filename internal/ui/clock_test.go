@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/widgets"
@@ -15,10 +15,8 @@ import (
 // instant: 2026-11-03 04:12:33.45 UTC, 23:12:33.45 EST the evening before.
 func withClock(t *testing.T, h *harness, ns int) {
 	t.Helper()
-	was := clock.Now
-	t.Cleanup(func() { clock.Now = was })
 	at := time.Date(2026, 11, 3, 4, 12, 33, ns, time.UTC)
-	clock.Now = func() time.Time { return at }
+	clocktest.Freeze(t, at)
 	h.m.mu.Lock()
 	h.m.clockLoc = config.Default().Display.ClockLocal()
 	h.m.mu.Unlock()

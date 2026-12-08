@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/deploys"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
@@ -79,9 +79,7 @@ func newWF(t *testing.T, window bool) (*Workflow, *wftest.App) {
 
 func patchNow(t *testing.T, at time.Time) {
 	t.Helper()
-	old := clock.Now
-	clock.Now = func() time.Time { return at }
-	t.Cleanup(func() { clock.Now = old })
+	clocktest.Freeze(t, at)
 }
 
 type relOpts struct {

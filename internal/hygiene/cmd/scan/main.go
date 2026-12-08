@@ -1,7 +1,8 @@
 // Command scan runs the hygiene checks over text that is not in the tree:
 // a pull request's title and body, commit messages. It reads stdin (or
 // the files named) and exits 1 on a hit, printing only where it is and a
-// hash prefix, never the text:
+// hash prefix, never the text (2 is a usage error, a missing required key
+// or a source it could not read):
 //
 //	git log --format=%B%n base..head | go run ./internal/hygiene/cmd/scan -trailers -name "commit messages"
 //
@@ -21,6 +22,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -31,28 +33,46 @@ import (
 )
 
 func main() {
-	name := flag.String("name", "stdin", "what the text is, for the report")
-	trailers := flag.Bool("trailers", false, "skip Co-authored-by/Signed-off-by trailers with a GitHub noreply address (commit messages)")
-	quiet := flag.Bool("quiet", false, "report hit counts only: no line numbers or hash prefixes (public logs)")
-	flag.Parse()
+	os.Exit(run(os.Args, os.Stdin, os.Stdout, os.Stderr))
+}
+
+// denylist is the hash list a key is checked against (tests swap it).
+var denylist = hygiene.Denylist
+
+// run is the command: args[0] is the program's name, the key and its
+// requirement come from the environment. It returns the exit status:
+// 0 clean, 1 a hit, 2 a usage error, a missing required key or an
+// unreadable source.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	name := fs.String("name", "stdin", "what the text is, for the report")
+	trailers := fs.Bool("trailers", false, "skip Co-authored-by/Signed-off-by trailers with a GitHub noreply address (commit messages)")
+	quiet := fs.Bool("quiet", false, "report hit counts only: no line numbers or hash prefixes (public logs)")
+	if err := fs.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0 // -h: the usage, as flag.ExitOnError does
+		}
+		return 2
+	}
 	var m *hygiene.Matcher
 	if key := strings.TrimSpace(os.Getenv(hygiene.KeyEnv)); key != "" {
-		m = hygiene.NewMatcher(hygiene.Key(key), hygiene.Denylist())
+		m = hygiene.NewMatcher(hygiene.Key(key), denylist())
 	} else if os.Getenv(hygiene.RequiredEnv) == "1" {
-		fmt.Fprintf(os.Stderr, "scan: %s is not set and %s=1\n", hygiene.KeyEnv, hygiene.RequiredEnv)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "scan: %s is not set and %s=1\n", hygiene.KeyEnv, hygiene.RequiredEnv)
+		return 2
 	} else {
-		fmt.Fprintf(os.Stderr, "scan: %s is not set: structural checks only\n", hygiene.KeyEnv)
+		fmt.Fprintf(stderr, "scan: %s is not set: structural checks only\n", hygiene.KeyEnv)
 	}
-	sources := map[string]io.Reader{*name: os.Stdin}
+	sources := map[string]io.Reader{*name: stdin}
 	order := []string{*name}
-	if flag.NArg() > 0 {
+	if fs.NArg() > 0 {
 		sources, order = map[string]io.Reader{}, nil
-		for _, p := range flag.Args() {
+		for _, p := range fs.Args() {
 			f, err := os.Open(p)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "scan: %v\n", err)
-				os.Exit(2)
+				fmt.Fprintf(stderr, "scan: %v\n", err)
+				return 2
 			}
 			defer f.Close()
 			sources[p] = f
@@ -63,15 +83,15 @@ func main() {
 	for _, src := range order {
 		data, err := io.ReadAll(sources[src])
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "scan: %s: %v\n", src, err)
-			os.Exit(2)
+			fmt.Fprintf(stderr, "scan: %s: %v\n", src, err)
+			return 2
 		}
 		hits := 0
 		for n, line := range strings.Split(string(data), "\n") {
 			for _, re := range hygiene.Structural {
 				if re.MatchString(line) {
 					if !*quiet {
-						fmt.Printf("%s:%d: matches %s\n", src, n+1, re)
+						fmt.Fprintf(stdout, "%s:%d: matches %s\n", src, n+1, re)
 					}
 					hits++
 				}
@@ -84,18 +104,19 @@ func main() {
 			}
 			for _, h := range m.Text(text) {
 				if !*quiet {
-					fmt.Printf("%s:%d: private term (hash %s…)\n", src, h.Line, h.Hash[:12])
+					fmt.Fprintf(stdout, "%s:%d: private term (hash %s…)\n", src, h.Line, h.Hash[:12])
 				}
 				hits++
 			}
 		}
 		if *quiet && hits > 0 {
-			fmt.Printf("%s: %d hit(s)\n", src, hits)
+			fmt.Fprintf(stdout, "%s: %d hit(s)\n", src, hits)
 		}
 		bad += hits
 	}
 	if bad > 0 {
-		fmt.Printf("%d hit(s); write it in the fictional vocabulary (see CONTRIBUTING)\n", bad)
-		os.Exit(1)
+		fmt.Fprintf(stdout, "%d hit(s); write it in the fictional vocabulary (see CONTRIBUTING)\n", bad)
+		return 1
 	}
+	return 0
 }

@@ -315,25 +315,7 @@ func (w *Workflow) SearchText(row workflow.Row) string {
 
 // Sections is the "deployments (N)" section, in config order.
 func (w *Workflow) Sections(app workflow.App, terms []string, _ string) []workflow.Row {
-	var rows []workflow.Row
-	for _, it := range w.items(app) {
-		hay := strings.ToLower(strings.Join(searchParts(it), " "))
-		ok := true
-		for _, t := range terms {
-			if !strings.Contains(hay, t) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			rows = append(rows, workflow.Row{Kind: RowDeploy, Item: it})
-		}
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	head := workflow.Row{Kind: "header", Item: fmt.Sprintf("deployments (%d)", len(rows)), Meta: map[string]any{"icon": "release"}}
-	return append([]workflow.Row{head}, rows...)
+	return workflow.Section("deployments", "release", RowDeploy, w.items(app), searchParts, terms)
 }
 
 // Turn is the row's: the viewer's to look at once stale, else nobody's.
@@ -481,21 +463,7 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 		}
 	}
 	// narrow: the chip, what says stale, never goes
-	fixed := func() int {
-		n := 4 + numW + 1
-		for _, v := range cols {
-			n += v + 1
-		}
-		return n
-	}
-	for _, name := range []string{"age", "actor", "ref", "repo"} {
-		if width-fixed() >= 24 {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
+	return workflow.FitColumns(cols, width, numW, workflow.MinTitle, "age", "actor", "ref", "repo")
 }
 
 func refText(it *Item) string {

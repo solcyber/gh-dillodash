@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 )
 
 func runAt(name, status, conclusion string, at time.Time) CheckContext {
@@ -48,8 +48,7 @@ func TestBlockedRunningSince(t *testing.T) {
 // approval); past ChecksPatience it is.
 func TestStuckRunningIsAWait(t *testing.T) {
 	now := time.Date(2031, 4, 15, 14, 30, 0, 0, time.UTC)
-	defer func(f func() time.Time) { clock.Now = f }(clock.Now)
-	clock.Now = func() time.Time { return now }
+	clocktest.Freeze(t, now)
 	blockedPR := func(since time.Time) *PR {
 		p := stuckPR("APPROVED", approval("bob", headSHA, now.Add(-time.Hour)))
 		p.MergeStateStatus = "BLOCKED"

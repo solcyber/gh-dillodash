@@ -513,25 +513,6 @@ func stackOf(pr *model.PR) string {
 	return "?"
 }
 
-// fit drops columns in order until the title keeps 24 cells.
-func fit(cols workflow.Layout, w, numW int, dropOrder ...string) workflow.Layout {
-	fixed := func() int {
-		n := 4 + numW + 1
-		for _, v := range cols {
-			n += v + 1
-		}
-		return n
-	}
-	for _, name := range dropOrder {
-		if w-fixed() >= 24 {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
-}
-
 // RowKinds defines the "queued" row: chip, stack, revertibility, title.
 func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 	return map[string]workflow.RowKind{RowKind: {
@@ -545,7 +526,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 				revW = max(revW, text.Width(revText(pr)))
 			}
 			cols := workflow.Layout{"chip": chipW + 2, "stack": min(34, stackW), "rev": revW}
-			return fit(cols, width, numW, "rev", "stack")
+			return workflow.FitColumns(cols, width, numW, workflow.MinTitle, "rev", "stack")
 		},
 		Segs: func(app workflow.App, row workflow.Row, L workflow.Layout, width, pos int) []text.Seg {
 			pr := row.Item.(*model.PR)

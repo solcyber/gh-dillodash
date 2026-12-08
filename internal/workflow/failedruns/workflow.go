@@ -453,25 +453,7 @@ func (w *Workflow) SearchText(row workflow.Row) string {
 
 // Sections is the "failed runs (N)" section.
 func (w *Workflow) Sections(app workflow.App, terms []string, _ string) []workflow.Row {
-	var rows []workflow.Row
-	for _, it := range w.items(app) {
-		hay := strings.ToLower(strings.Join(searchParts(it), " "))
-		ok := true
-		for _, t := range terms {
-			if !strings.Contains(hay, t) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			rows = append(rows, workflow.Row{Kind: RowFailed, Item: it})
-		}
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	head := workflow.Row{Kind: "header", Item: fmt.Sprintf("failed runs (%d)", len(rows)), Meta: map[string]any{"icon": "fail"}}
-	return append([]workflow.Row{head}, rows...)
+	return workflow.Section("failed runs", "fail", RowFailed, w.items(app), searchParts, terms)
 }
 
 // Turn is the viewer's: a failed run on a live branch is there to fix.
@@ -575,21 +557,7 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 	}
 	// narrow: the chip, what says it failed, never goes; the branch goes
 	// last (the title usually names it too)
-	fixed := func() int {
-		n := 4 + numW + 1
-		for _, v := range cols {
-			n += v + 1
-		}
-		return n
-	}
-	for _, name := range []string{"age", "actor", "workflow", "repo", "branch"} {
-		if width-fixed() >= 24 {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
+	return workflow.FitColumns(cols, width, numW, workflow.MinTitle, "age", "actor", "workflow", "repo", "branch")
 }
 
 func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, width, _ int) []text.Seg {

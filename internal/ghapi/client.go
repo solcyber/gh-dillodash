@@ -372,6 +372,9 @@ type GitHub struct {
 	// first, so only the PRs kept cost a row
 	dropSearch map[string]bool
 	slowAfter  time.Duration
+	// serviceNow is the clock timeServed measures with (nil: time.Now);
+	// a test moves it to make an answer slow without waiting for one
+	serviceNow func() time.Time
 }
 
 // heavyFor is how long a repo or search found heavy is read in parts
@@ -536,8 +539,12 @@ func (c *GitHub) doH(ctx context.Context, method, rawURL string, payload any, ac
 	}
 	defer c.release()
 	if t := served(ctx); t != nil {
-		began := time.Now()
-		defer func() { t.Add(int64(time.Since(began))) }()
+		now := c.serviceNow
+		if now == nil {
+			now = time.Now
+		}
+		began := now()
+		defer func() { t.Add(int64(now().Sub(began))) }()
 	}
 	resp, err := c.http.Do(req)
 	gql := rawURL == c.graphqlURL

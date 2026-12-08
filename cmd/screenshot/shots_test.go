@@ -129,6 +129,9 @@ func TestEveryShotSettles(t *testing.T) {
 // demo.DayEpoch and the spinner at the snapshot's clock, so regenerating
 // the gallery changes only the shots a change changed.
 func TestShotsAreReproducible(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits a wall-clock second per shot; runs without -short")
+	}
 	glyphs.Use(glyphs.Nerd)
 	theme.Setup(colorprofile.Ascii, false)
 	fx.Motion = "off"

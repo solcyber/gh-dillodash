@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
@@ -267,9 +267,7 @@ func TestApprovePlanSetsAndCeremonies(t *testing.T) {
 	check(t, "disruptive plan-set: --outside-window + summed --confirm-destroys",
 		eq(posted(app), one(3622, fmt.Sprintf(`/approve %s --outside-window="%s" --confirm-destroys=1`, setID, setReason))))
 
-	saved := clock.Now
-	defer func() { clock.Now = saved }()
-	clock.Now = func() time.Time { return at("2026-10-22T19:00:00Z") } // 15:00 ET: outside
+	clocktest.Freeze(t, at("2026-10-22T19:00:00Z")) // 15:00 ET: outside
 	cer := makePR([]model.Comment{comment(ceremony(headSHA, "disruptive"))}, headSHA)
 	app, _ = approve(t, cfg, cer, script{picks: []int{0}})
 	check(t, "disruptive ceremony outside the window: cancel posts nothing", len(app.Fake.CommentsPosted) == 0)
@@ -279,11 +277,10 @@ func TestApprovePlanSetsAndCeremonies(t *testing.T) {
 		eq(posted(app), one(3622, fmt.Sprintf(`/approve %s --outside-window="%s"`, cid, reason))))
 	app, _ = approve(t, cfg, cer, script{picks: []int{1}, prompts: []string{"short"}, confirms: []bool{true}})
 	check(t, "disruptive ceremony: a short reason cancels", len(app.Fake.CommentsPosted) == 0)
-	clock.Now = func() time.Time { return at("2026-10-23T03:10:00Z") } // 23:10 ET: inside
+	clocktest.Freeze(t, at("2026-10-23T03:10:00Z")) // 23:10 ET: inside
 	app, _ = approve(t, cfg, cer, script{confirms: []bool{true}})
 	check(t, "disruptive ceremony inside the window: plain /approve", eq(posted(app), one(3622, "/approve "+cid)) && len(app.Menus) == 0)
 	check(t, "...and the confirm says it runs now", strings.Contains(app.Questions[0], "runs it now"))
-	clock.Now = saved
 	app, _ = approve(t, cfg, makePR([]model.Comment{comment(ceremony(headSHA, ""))}, headSHA), script{confirms: []bool{true}})
 	check(t, "non-disruptive ceremony: plain /approve", eq(posted(app), one(3622, "/approve "+cid)))
 	noCW := testCfg()

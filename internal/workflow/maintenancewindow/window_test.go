@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/text"
@@ -512,9 +513,7 @@ func TestNightSegs(t *testing.T) {
 	check(t, "header: checked in", strings.Contains(segs, "checked in: @alice") && !strings.Contains(segs, "/release now"))
 	check(t, "an unknown night adds nothing", w.NightSegs(app, "2026-12-25", at("2026-10-22T03:01:00Z")) == nil)
 
-	saved := clock.Now
-	defer func() { clock.Now = saved }()
-	clock.Now = func() time.Time { return at("2026-10-22T00:57:00Z") }
+	clocktest.Freeze(t, at("2026-10-22T00:57:00Z"))
 	extra, more := w.HeaderExtra(app, workflow.Row{Kind: "header", Item: "  x", Meta: map[string]any{workflow.NightRow: night}}, 120)
 	check(t, "a night header gets the countdown and the attendance", strings.Contains(segsText(extra), "starts in 2h03m") && strings.Contains(segsText(more), "checked in"))
 	extra, more = w.HeaderExtra(app, workflow.Row{Kind: "header", Item: "pull requests (2)"}, 120)
@@ -543,9 +542,7 @@ func TestManifestRowsAndSections(t *testing.T) {
 	check(t, "nothing queued, no manifest: no section", QueueRows(nil, nil, map[string]*Manifest{}, now26, nil, nil, mw) == nil)
 
 	app, w := newApp(cfg)
-	savedNow := clock.Now
-	clock.Now = func() time.Time { return now26 }
-	t.Cleanup(func() { clock.Now = savedNow })
+	clocktest.Freeze(t, now26)
 	plainIssue := &model.Issue{Repo: infra, Number: 3916, Title: "demo tenant", Author: model.Actor{Login: "bob"}}
 	app.IssueList = []*model.Issue{m3891, plainIssue}
 	app.PRs = []*model.PR{q3922, {Repo: infra, Number: 3601, Title: "normal"}}
@@ -606,9 +603,7 @@ func TestReleases(t *testing.T) {
 		eq(rowShape(rows), []string{"header:queued for the maintenance window (2)", "header:window 2026-10-26 23:00 ET, tonight", "issue:3891", "queued:42", "release:42"}))
 
 	app, w := newApp(cfg)
-	savedNow := clock.Now
-	clock.Now = func() time.Time { return now26 }
-	t.Cleanup(func() { clock.Now = savedNow })
+	clocktest.Freeze(t, now26)
 	check(t, "/window-cancel on a release names the manifest's rel: id",
 		w.CancelText(rel42, &relItem) == "/window-cancel rel:web-portal#42" && w.CancelText(rel42, nil) == "/window-cancel rel:web-portal#42" &&
 			w.CancelText(tf42, &tfItem) == "/window-cancel #42")
@@ -713,13 +708,11 @@ func TestDoWindow(t *testing.T) {
 		app.Picks, app.Confirms = []int{tc.pick}, []bool{true}
 		frozen := WindowNights([]*model.Issue{manifestFor(4040, "2026-10-28", tc.phase, nil, []string{"alice"})}, "alice", cfg.MaintenanceWindow)["2026-10-28"]
 		app.SetState(Name, &State{Nights: map[string]*Night{"2026-10-28": frozen}, Manifests: map[string]*Manifest{}})
-		saved := clock.Now
-		clock.Now = func() time.Time { return at("2026-10-28T14:00:00Z") } // 10:00 ET
+		clk := clocktest.Freeze(t, at("2026-10-28T14:00:00Z")) // 10:00 ET
 		if tc.cmd == "/release" {
-			clock.Now = func() time.Time { return at("2026-10-29T03:00:00Z") } // 23:00 ET
+			clk.Set(at("2026-10-29T03:00:00Z")) // 23:00 ET
 		}
 		w.DoWindow(app)
-		clock.Now = saved
 		check(t, "w: "+tc.cmd+" posts on the manifest", len(app.Fake.CommentsPosted) == 1 && app.Fake.CommentsPosted[0].Number == 4040 &&
 			app.Fake.CommentsPosted[0].Body == tc.cmd && app.Fake.CommentsPosted[0].Repo == infra)
 		check(t, "w: "+tc.cmd+" launches or celebrates", (app.Launched == 1) == tc.launch && (len(app.Celebrated) == 1) == !tc.launch)
@@ -737,8 +730,7 @@ func TestDoWindow(t *testing.T) {
 	frozen := WindowNights([]*model.Issue{manifestFor(4040, "2026-10-28", "frozen", nil, []string{"alice"})}, "alice", cfg.MaintenanceWindow)["2026-10-28"]
 	app.SetState(Name, &State{Nights: map[string]*Night{"2026-10-28": frozen}, Manifests: map[string]*Manifest{}})
 	app.Fake.Fail["comment"] = errors.New("POST -> 500: boom")
-	saved := clock.Now
-	clock.Now = func() time.Time { return at("2026-10-29T03:00:00Z") }
+	clocktest.Freeze(t, at("2026-10-29T03:00:00Z"))
 	w.DoWindow(app)
 	check(t, "w: a failed /release never launches", app.Launched == 0 && strings.HasPrefix(app.Last(), "fail: /release NOT posted"))
 
@@ -746,7 +738,7 @@ func TestDoWindow(t *testing.T) {
 	app.ViewName, app.DetailItm = "list", nil
 	app.SetState(Name, &State{Nights: map[string]*Night{"2026-10-28": frozen}, Manifests: map[string]*Manifest{}})
 	app.Picks = []int{1}
-	clock.Now = func() time.Time { return at("2026-10-28T14:00:00Z") }
+	clocktest.Freeze(t, at("2026-10-28T14:00:00Z"))
 	w.DoWindow(app)
 	check(t, "w: a command the conductor would bounce is not posted", len(app.Fake.CommentsPosted) == 0 && strings.HasPrefix(app.Last(), "notice: /release not posted: too early"))
 	check(t, "w: the menu marks it (not now)", strings.Contains(app.Menus[0][2], "/release (not now)"))
@@ -759,7 +751,6 @@ func TestDoWindow(t *testing.T) {
 	app.Picks, app.Confirms = []int{0}, []bool{false}
 	w.DoWindow(app)
 	check(t, "w: declining posts nothing", strings.HasPrefix(app.Last(), "notice: /attend not posted"))
-	clock.Now = saved
 
 	app, w = newApp(cfg)
 	app.ViewName, app.DetailItm = "list", nil
@@ -857,11 +848,9 @@ func TestCancelARelease(t *testing.T) {
 		Author: model.Actor{Login: "bob"}, ReviewDecision: "APPROVED", Labels: labelled("window:scheduled")}
 	relItem := Item{ID: "rel:web-portal#42", Kind: "app", Repo: "web-portal", PR: 42, Flag: "scheduled", StartUTC: "2026-10-27T03:04:00Z", Status: "scheduled", Revertible: boolp(true)}
 	m3891 := &model.Issue{Repo: infra, Number: 3891, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest"), Author: model.Actor{Login: bot}}
-	saved := clock.Now
-	t.Cleanup(func() { clock.Now = saved })
 
 	// frozen, 22:00 ET: the release is an item of the manifest
-	clock.Now = func() time.Time { return at("2026-10-27T02:00:00Z") }
+	clocktest.Freeze(t, at("2026-10-27T02:00:00Z"))
 	app, w := newApp(cfg)
 	app.IssueList = []*model.Issue{m3891}
 	app.SetState(ReleaseState, releases{rel42})
@@ -881,7 +870,7 @@ func TestCancelARelease(t *testing.T) {
 	check(t, "w in the release's detail view targets it too", n == mn && pr == rel42)
 
 	// open, 14:00 ET: the freeze has not listed it yet
-	clock.Now = func() time.Time { return at("2026-10-26T18:00:00Z") }
+	clocktest.Freeze(t, at("2026-10-26T18:00:00Z"))
 	app, w = newApp(cfg)
 	app.IssueList = []*model.Issue{m3891}
 	app.SetState(ReleaseState, releases{rel42})
@@ -917,10 +906,8 @@ func TestDoWindowGuard(t *testing.T) {
 	app.Picks, app.Confirms = []int{0}, []bool{true}
 	open := WindowNights([]*model.Issue{manifestFor(4040, "2026-10-28", "open", nil, nil)}, "alice", cfg.MaintenanceWindow)["2026-10-28"]
 	app.SetState(Name, &State{Nights: map[string]*Night{"2026-10-28": open}, Manifests: map[string]*Manifest{}})
-	saved := clock.Now
-	clock.Now = func() time.Time { return at("2026-10-28T14:00:00Z") }
+	clocktest.Freeze(t, at("2026-10-28T14:00:00Z"))
 	w.DoWindow(app)
-	clock.Now = saved
 	check(t, "w: nothing posted by a non-member", len(app.Fake.CommentsPosted) == 0 && len(app.Questions) == 0)
 	check(t, "w: the refusal names the login and the team", strings.Contains(app.Last(), "/attend not posted: alice is not in @acme/release-approvers"))
 }

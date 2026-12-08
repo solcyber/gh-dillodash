@@ -190,12 +190,14 @@ func TestSearchesTooHeavyAreReadInParts(t *testing.T) {
 
 func TestSearchesASlowAnswerSplitsTheNextRead(t *testing.T) {
 	hits := hitsIn("acme/billing", 1, 12)
+	var svc serviceClock
 	ss := newSearchServer(t, hits)
 	ss.whole = func(w http.ResponseWriter) {
-		time.Sleep(80 * time.Millisecond)
+		svc.take(80 * time.Millisecond)
 		io.WriteString(w, wholeSearchJSON(hits))
 	}
 	c := ss.client(t)
+	svc.on(c)
 	c.slowAfter = 20 * time.Millisecond
 	if out, err := c.ListRequestedOrgs(context.Background(), []string{"acme"}, nil); err != nil || len(out.PRs) != 12 {
 		t.Fatalf("the slow answer is still the answer: %v, %d PRs", err, len(out.PRs))

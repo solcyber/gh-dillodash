@@ -23,7 +23,7 @@ internal/markdown           the markdown renderer with workflow hooks
 internal/widgets            prompts, confirms, menus
 internal/scenes, fx, amos   splash, wipes, confetti, the launch, Amos
 internal/fortress           fortress mode
-internal/clock              the clock (one test patch point) and age formatting
+internal/clock              the clock (clock.Now, the one test patch point; clocktest) and age formatting
 internal/deploys            the deploy state of a merged PR's Actions runs
 internal/external           $EDITOR, $PAGER, the clipboard, the browser
 internal/workflow           the workflow interface and the aggregator
@@ -38,10 +38,14 @@ cmd/gen-amos                regenerates the Amos sprite from assets/amos.png (re
 cmd/screenshot              renders docs/screenshot.png and docs/shots/ from the demo fixture
 ```
 
-Two files are generated and checked by tests: `config.example.toml` at the
-root is a copy of `internal/config/example.toml` (edit the latter, then
-`go test ./internal/config -update`), and `docs/keys.md` is rendered from
-the key table in `internal/ui/keys.go` (`go test ./internal/ui -update`).
+Three files are generated. Two are checked by tests: `config.example.toml`
+at the root is a copy of `internal/config/example.toml` (edit the latter,
+then `go test ./internal/config -update`), and `docs/keys.md` is rendered
+from the key table in `internal/ui/keys.go` (`go test ./internal/ui
+-update`). The third, `internal/amos/sprite_gen.go`, is written by
+`cmd/gen-amos` from `assets/amos.png` (`go generate ./internal/amos`); the
+amos tests check its size and palette, not that it matches the PNG, so
+regenerate it whenever the PNG changes.
 
 ## Tests
 
@@ -54,6 +58,16 @@ program on the developer's machine: the browser, the clipboard tool and
 browser with `acme` tabs on every run). Any test that posts
 something asserts the exact body, because the bots on the other side
 validate it.
+
+Code reads the time from `clock.Now`, never `time.Now`, wherever a test
+needs to move it: ages, deadlines, the run follower's give-up. A test
+moves it with `clocktest.Freeze(t, at)`, which returns a clock to `Set`
+or `Advance` and puts the real one back when the test ends, even when it
+fails; a new test uses it rather than assigning `clock.Now` by hand. A new
+test waits for a condition (a fake's read count, a channel, the run
+follower stepped one look at a time), not for a sleep to pass: a sleep is
+a guess that a loaded CI runner gets wrong. A test that must wait on the
+wall clock skips under `go test -short`.
 
 Fixtures use a fictional vocabulary: org `acme`, repos `acme/infra`,
 `acme/web-portal`, `acme/etl-jobs`, `acme/db-migrations`, people `alice`,
