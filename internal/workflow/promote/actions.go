@@ -279,6 +279,12 @@ func (w *Workflow) mergePromotion(app workflow.App, c *Change) {
 		app.Refresh(true)
 		return
 	}
+	if pr.BaseRefName != w.cfg.Stage() {
+		// retargeted since the list read it: a merge now lands elsewhere
+		app.Notice(fmt.Sprintf("#%d merges into %s now, not %s — nothing merged; r refreshes", n, text.OrQ(pr.BaseRefName), w.cfg.Stage()))
+		app.Refresh(true)
+		return
+	}
 	extra := ""
 	switch st := strings.ToUpper(pr.MergeStateStatus); st {
 	case "CLEAN", "HAS_HOOKS":
@@ -327,7 +333,7 @@ func (w *Workflow) mergePromotion(app workflow.App, c *Change) {
 		// someone is cutting a release from this branch: say so first
 		lead = fmt.Sprintf("%s holds the release lease on %s: a merge now lands after their sweep — ask first.\n", h, c.Repo.Name)
 	}
-	if !app.Confirm(fmt.Sprintf("%smerge #%d into %s (%s) as %s? Its push deploys %s.%s", lead, n, w.cfg.Stage(), how, app.Me(), w.cfg.Stage(), extra)) {
+	if !app.Confirm(fmt.Sprintf("%smerge #%d %q into %s (%s) as %s? Its push deploys %s.%s", lead, n, text.Ellip(pr.Title, 80), w.cfg.Stage(), how, app.Me(), w.cfg.Stage(), extra)) {
 		app.Notice("merge canceled")
 		return
 	}
@@ -431,8 +437,20 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	if c.Tag != "" {
 		flip = fmt.Sprintf(" (then deletes %s%d)", o.other, n)
 	}
-	if !app.Confirm(fmt.Sprintf("tag %s on %s as %s?%s", name, model.ShortSHA(sha), app.Me(), flip)) {
+	if !app.Confirm(fmt.Sprintf("tag %s on %s (#%d %q) as %s?%s", name, model.ShortSHA(sha), n, text.Ellip(c.Promo.Title, 80), app.Me(), flip)) {
 		app.Notice("canceled")
+		return
+	}
+	// the unit's tags as they are now, not as the list last read them: a
+	// flip worked out from a stale tag (untagged, while the automation
+	// put hold on meanwhile) would leave both tags, or the wrong one
+	app.Flash(fmt.Sprintf("re-reading #%d's tags...", n))
+	if found, rerr := w.tagsOf(app, c); rerr != nil {
+		app.Fail(fmt.Sprintf("%s not tagged: couldn't re-read #%d's tags (%s) — try again", name, n, rerr))
+		return
+	} else if now := tagState(found, w.cfg.GoTagPrefix, w.cfg.HoldTagPrefix); now != c.Tag {
+		app.Notice(fmt.Sprintf("%s not tagged: the list showed #%d %s, but %s", name, n, text.OrQ(c.Tag), describeTags(n, found, nil)))
+		app.Refresh(true)
 		return
 	}
 	app.Flash(fmt.Sprintf("tagging %s...", name))
@@ -441,20 +459,36 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	// failure between the two writes leaves it held, never untagged
 	if err := gh.CreateTag(ctx, c.Repo, name, msg, sha); err != nil {
 		var e *ghapi.Error
-		if !errors.As(err, &e) || e.Status != 422 {
+		switch {
+		case ghapi.Ambiguous(err):
+			// it may have landed: say what the unit carries, not "as
+			// they were"
+			found, rerr := w.tagsOf(app, c)
+			if rerr != nil {
+				app.Fail(fmt.Sprintf("tagging %s may have worked (%s), and %s", name, err, describeTags(n, found, rerr)))
+				app.Refresh(true)
+				return
+			}
+			if !slices.Contains(found, name) {
+				app.Fail(fmt.Sprintf("tagging %s failed: %s — %s", name, err, describeTags(n, found, nil)))
+				return
+			}
+			// it landed: go on as if it had answered
+		case !errors.As(err, &e) || e.Status != 422:
 			app.Fail(fmt.Sprintf("tagging %s failed: %s — the unit keeps its tags as they were", name, err))
 			return
-		}
-		// the tag is there already. A flip that stopped after its first
-		// write left the old tag beside it: finish by deleting that.
-		// Otherwise the automation (or someone else) tagged the unit
-		// meanwhile: say what it carries now.
-		old := fmt.Sprintf("%s%d", o.other, n)
-		found, rerr := w.tagsOf(app, c)
-		if c.Tag == "" || rerr != nil || !slices.Contains(found, old) {
-			app.Notice(fmt.Sprintf("%s already exists — %s", name, describeTags(n, found, rerr)))
-			app.Refresh(true)
-			return
+		default:
+			// the tag is there already. A flip that stopped after its
+			// first write left the old tag beside it: finish by deleting
+			// that. Otherwise the automation (or someone else) tagged the
+			// unit meanwhile: say what it carries now.
+			old := fmt.Sprintf("%s%d", o.other, n)
+			found, rerr := w.tagsOf(app, c)
+			if c.Tag == "" || rerr != nil || !slices.Contains(found, old) {
+				app.Notice(fmt.Sprintf("%s already exists — %s", name, describeTags(n, found, rerr)))
+				app.Refresh(true)
+				return
+			}
 		}
 	}
 	if c.Tag != "" {
@@ -481,6 +515,22 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	app.OK(done)
 	app.Celebrate(o.kind == "go")
 	app.Refresh(true)
+}
+
+// tagState is what a unit's tags read as, as Locate reads them: hold
+// when it carries hold (both read held), go when only go, "" when
+// neither.
+func tagState(found []string, goPrefix, holdPrefix string) string {
+	state := ""
+	for _, t := range found {
+		switch {
+		case strings.HasPrefix(t, holdPrefix):
+			return "hold"
+		case strings.HasPrefix(t, goPrefix):
+			state = "go"
+		}
+	}
+	return state
 }
 
 // describeTags says which of a unit's tags exist now.

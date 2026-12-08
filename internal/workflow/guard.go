@@ -329,37 +329,63 @@ func HeadStillForCommand(app App, pr *model.PR, what string) bool {
 // invites the same command twice.
 const postWindow = 10 * time.Minute
 
-// Post posts body on repo#number as a comment and returns its id. When
-// the post fails ambiguously (ghapi.Ambiguous: it may have landed), it
-// re-reads the thread for a comment by this login with exactly body,
-// dated no earlier than postWindow before the post's start: found, the
-// post counts as done (err nil). unsure is true when the re-read itself failed, so the caller
-// says "may have posted" and refreshes instead of "NOT posted", which
-// would invite a second post of the same command.
+// Post posts body on repo#number as a comment and returns its id. It
+// reads the thread's comment ids first; when the post then fails
+// ambiguously (ghapi.Ambiguous: it may have landed), it re-reads the
+// thread for a comment by this login with exactly body that was not
+// there before, dated no earlier than postWindow before the post's
+// start: found, the post counts as done (err nil). An identical older
+// comment (a re-posted /approve after a failed apply) is never taken for
+// the new one. unsure is true when the re-read failed, or when it found
+// such a comment but the first read had failed (no telling old from
+// new), so the caller says "may have posted" and refreshes instead of
+// "NOT posted", which would invite a second post of the same command.
 func Post(app App, repo model.Repo, number int, body string) (id int64, unsure bool, err error) {
 	app.Flash(fmt.Sprintf("posting %s on %s#%d...", postWhat(body), repo.Name, number))
+	before, berr := threadComments(app, repo, number)
+	seen := make(map[int64]bool, len(before))
+	for _, c := range before {
+		seen[c.ID] = true
+	}
 	start := app.Now()
 	id, err = app.GH().PostComment(app.Context(), repo, number, body)
 	if err == nil || !ghapi.Ambiguous(err) {
 		return id, false, err
 	}
-	comments, rerr := app.GH().PRComments(app.Context(), repo, number)
+	comments, rerr := threadComments(app, repo, number)
 	if rerr != nil {
-		is, ierr := app.GH().IssueDetail(app.Context(), repo, number)
-		if ierr != nil || is == nil {
-			return 0, true, err
-		}
-		comments = is.Comments.Nodes
+		return 0, true, err
 	}
 	since := start.Add(-postWindow)
 	want := strings.TrimSpace(body)
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]
-		if strings.EqualFold(c.Author.Login, app.Me()) && strings.TrimSpace(c.Body) == want && !c.CreatedAt.Before(since) {
-			return c.ID, false, nil
+		if seen[c.ID] || !strings.EqualFold(c.Author.Login, app.Me()) || strings.TrimSpace(c.Body) != want || c.CreatedAt.Before(since) {
+			continue
 		}
+		if berr != nil {
+			return 0, true, err
+		}
+		return c.ID, false, nil
 	}
 	return 0, false, err
+}
+
+// threadComments is repo#number's comments: a PR's, or an issue's when
+// the PR read fails (Post comments on both).
+func threadComments(app App, repo model.Repo, number int) ([]model.Comment, error) {
+	comments, err := app.GH().PRComments(app.Context(), repo, number)
+	if err == nil {
+		return comments, nil
+	}
+	is, ierr := app.GH().IssueDetail(app.Context(), repo, number)
+	if ierr != nil {
+		return nil, ierr
+	}
+	if is == nil {
+		return nil, err
+	}
+	return is.Comments.Nodes, nil
 }
 
 // PostFailed is the status line for a failed Post of what: "NOT posted"

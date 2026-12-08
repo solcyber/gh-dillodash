@@ -926,6 +926,9 @@ func (m *Model) copyURL() {
 	if url == "" {
 		return
 	}
+	if m.refuseLink(url, "copied") {
+		return
+	}
 	if where := m.copy(url); where != "" {
 		m.ok(fmt.Sprintf("copied %s to the %s", url, where))
 	} else {
@@ -935,9 +938,23 @@ func (m *Model) copyURL() {
 
 func (m *Model) openInBrowser() { m.openOrCopy(m.currentURL()) }
 
+// refuseLink says so and reports true when url is not an http(s) link
+// (external.WebLink): a workflow's URL comes from GitHub's data, and the
+// system opener runs any other scheme's handler.
+func (m *Model) refuseLink(url, verb string) bool {
+	if external.WebLink(url) {
+		return false
+	}
+	m.notice(fmt.Sprintf("not %s: %q is not an http(s) link", verb, text.Ellip(url, 80)))
+	return true
+}
+
 // openOrCopy opens url in a browser, else copies it, else shows it.
 func (m *Model) openOrCopy(url string) {
 	if url == "" {
+		return
+	}
+	if m.refuseLink(url, "opened") {
 		return
 	}
 	if m.openURL(url) {

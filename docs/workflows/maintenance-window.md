@@ -90,7 +90,9 @@ From the list (on a queued terraform row, a release row under a night, or a
 manifest row), from a queued PR's or release's detail, or from the
 manifest's own detail, `W` opens a menu for that night, or the next night
 with a manifest: `/attend`, `/release`, `/window-cancel <id>` (only for the
-selected item: `#N` for a terraform PR, `rel:<repo>#<N>` for a release),
+selected item: `#N` for a terraform PR, `rel:<repo>#<N>` for a release,
+as the manifest writes it when that is a well-formed `rel:` id of the
+release, else built from the PR),
 open the manifest issue. Each entry says why it would or would not count
 now, using the conductor's own rules: `/attend` only before the cutoff;
 `/release` only from an attendee, from `release_from` to `end` (with
@@ -102,7 +104,9 @@ for a `rel:` id the manifest does not list, so before the cutoff the
 release's cancel entry is marked `(not now)` and says what takes it out
 instead: a Request changes review on the release PR. A command the
 conductor would refuse posts nothing and says why. Anything else asks y/N,
-then posts the plain command as a comment on the manifest. dillodash
+checks the rules again after the answer (a confirm left open past the
+cutoff posts nothing), then posts the plain command as a comment on the
+manifest. dillodash
 refreshes 45 seconds after posting and reads the conductor's reply.
 
 The conductor decides who may run window commands. When `team` is set,
@@ -170,7 +174,9 @@ others name none and count for the newest `/approve` before them. A newer
 
 **The manifest issue**, one per night in `manifest_repo`: labeled
 `manifest_label` (`window-manifest`), titled by `manifest_title` with the
-night's date (`Window {night}` by default). `{hhmm}` in the title is the
+night's date (`Window {night}` by default), and opened by `conductor_bot`
+or a `[bots]` login. A labeled issue titled otherwise, opened by anyone
+else, or whose block names another night is not read as a manifest. `{hhmm}` in the title is the
 window's start, and any `HH:MM` in it, literal or `{hhmm}`, matches any
 time, so a manifest opened before the start time changed is still read.
 It carries a machine block in its body:

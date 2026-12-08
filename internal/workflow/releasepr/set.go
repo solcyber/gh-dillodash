@@ -374,11 +374,7 @@ func (w *Workflow) offerSetSlotCancel(app workflow.App, members []setMember) {
 		if !ok || it.Issue == 0 || (it.Final != nil && *it.Final) || !slotted(it) {
 			continue
 		}
-		id := it.ID
-		if !strings.HasPrefix(id, "rel:") {
-			id = fmt.Sprintf("rel:%s#%d", m.pr.Repo.Name, m.pr.Number)
-		}
-		slots = append(slots, slot{it.Issue, w.win.CancelCommand + " " + id})
+		slots = append(slots, slot{it.Issue, w.win.CancelCommand + " " + workflow.CancelID(it.ID, m.pr.Repo.Name, m.pr.Number)})
 		names = append(names, where(m.pr))
 	}
 	if len(slots) == 0 {
@@ -398,11 +394,31 @@ func (w *Workflow) offerSetSlotCancel(app workflow.App, members []setMember) {
 	if !workflow.PostGuard(app, w.win.CancelCommand) {
 		return
 	}
-	for _, s := range slots {
+	var posted []string
+	for i, s := range slots {
 		if _, unsure, err := workflow.Post(app, repo, s.issue, s.text); err != nil {
-			workflow.PostFailed(app, "", fmt.Sprintf("%s on #%d", s.text, s.issue), unsure, err)
+			// say which went out before this one, and which were never
+			// tried: "NOT posted" alone reads as none of them
+			lead, what := "", fmt.Sprintf("%s on #%d", s.text, s.issue)
+			if len(posted) > 0 {
+				lead = "posted " + strings.Join(posted, ", ") + "; "
+			}
+			var rest []string
+			for _, r := range slots[i+1:] {
+				rest = append(rest, fmt.Sprintf("%s on #%d", r.text, r.issue))
+			}
+			if len(rest) > 0 {
+				// the ones after it were never sent: said apart from the one
+				// that failed, which PostFailed calls NOT posted
+				lead += "stopped before " + strings.Join(rest, ", ") + "; "
+			}
+			workflow.PostFailed(app, lead, what, unsure, err)
+			if len(posted) > 0 && !unsure {
+				app.RefreshSoon(45 * time.Second)
+			}
 			return
 		}
+		posted = append(posted, fmt.Sprintf("%s on #%d", s.text, s.issue))
 	}
 	app.OK(fmt.Sprintf("posted %d cancel(s) on the manifest; the conductor replies there within a minute", len(slots)))
 	app.RefreshSoon(45 * time.Second)

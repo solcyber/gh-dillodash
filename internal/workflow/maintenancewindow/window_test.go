@@ -222,8 +222,8 @@ func TestMarkersAndManifests(t *testing.T) {
 	noNight := manifestIssue(3546, map[string]any{"items": []any{}}, "Window 2026-10-23 23:00 ET")
 	check(t, "a block without a night reads the title", ParseManifests([]*model.Issue{noNight}, cfg)["2026-10-23"] != nil)
 	dup := ParseManifests([]*model.Issue{
-		manifestIssue(3551, map[string]any{"night": "2026-10-22", "items": []any{}, "phase": "dup"}, "x"),
-		manifestIssue(3550, map[string]any{"night": "2026-10-22", "items": []any{}, "phase": "first"}, "x")}, cfg)
+		manifestIssue(3551, map[string]any{"night": "2026-10-22", "items": []any{}, "phase": "dup"}, "Window 2026-10-22 23:00 ET"),
+		manifestIssue(3550, map[string]any{"night": "2026-10-22", "items": []any{}, "phase": "first"}, "Window 2026-10-22 23:00 ET")}, cfg)
 	check(t, "duplicate manifests: lowest issue number wins", dup["2026-10-22"].Issue == 3550 && dup["2026-10-22"].Phase == "first")
 
 	mi := func(number int, night string, labels ...string) *model.Issue {
@@ -531,7 +531,7 @@ func TestManifestRowsAndSections(t *testing.T) {
 	m3891 := &model.Issue{Repo: infra, Number: 3891, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest", "do-not-groom", "groomed"), Author: model.Actor{Login: bot}}
 	q3922 := qpr(3922, []string{"window:queued", "window:scheduled"}, map[string]any{"night": mn, "revertible": false, "queued_at": "2026-10-26T19:14:00Z"}, "prod/07-warehouse")
 	mans26 := map[string]*Manifest{mn: {Night: mn, Phase: "running", Items: []Item{{PR: 3922, Flag: "scheduled", StartUTC: "2026-10-27T03:12:50Z", Status: "scheduled"}}}}
-	dupe := &model.Issue{Repo: infra, Number: 3999, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest")}
+	dupe := &model.Issue{Repo: infra, Number: 3999, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest"), Author: model.Actor{Login: bot}}
 	rows := QueueRows([]*model.PR{q3922}, nil, mans26, now26, []*model.Issue{dupe, m3891}, nil, mw)
 	check(t, "manifest row sits right under its night's sub-header, before the PRs",
 		eq(rowShape(rows), []string{"header:queued for the maintenance window (1)", "header:window 2026-10-26 23:00 ET, tonight", "issue:3891", "queued:3922"}))
@@ -600,7 +600,7 @@ func TestReleases(t *testing.T) {
 	check(t, "WindowItem picks the release's own item, not the same-numbered tf item", it != nil && it.ID == "rel:web-portal#42" && it2 != nil && it2.ID == "pr42")
 	p, _ := Place(rel42, mans, now26, mw)
 	check(t, "a scheduled release is placed on its night with its slot", p.Night == mn && p.Status == "scheduled 23:04 ET")
-	m3891 := &model.Issue{Repo: infra, Number: 3891, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest")}
+	m3891 := &model.Issue{Repo: infra, Number: 3891, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest"), Author: model.Actor{Login: bot}}
 	rows := QueueRows([]*model.PR{tf42}, []*model.PR{rel42}, mans, now26, []*model.Issue{m3891}, nil, mw)
 	check(t, "a queued release keeps its own row kind under the night",
 		eq(rowShape(rows), []string{"header:queued for the maintenance window (2)", "header:window 2026-10-26 23:00 ET, tonight", "issue:3891", "queued:42", "release:42"}))
@@ -856,7 +856,7 @@ func TestCancelARelease(t *testing.T) {
 	rel42 := &model.PR{Repo: portal, Number: 42, Title: "Release portal 2026-10-27", HeadRefName: "release/2026-10-27",
 		Author: model.Actor{Login: "bob"}, ReviewDecision: "APPROVED", Labels: labelled("window:scheduled")}
 	relItem := Item{ID: "rel:web-portal#42", Kind: "app", Repo: "web-portal", PR: 42, Flag: "scheduled", StartUTC: "2026-10-27T03:04:00Z", Status: "scheduled", Revertible: boolp(true)}
-	m3891 := &model.Issue{Repo: infra, Number: 3891, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest")}
+	m3891 := &model.Issue{Repo: infra, Number: 3891, Title: "Window " + mn + " 23:00 ET", Labels: labelled("window-manifest"), Author: model.Actor{Login: bot}}
 	saved := clock.Now
 	t.Cleanup(func() { clock.Now = saved })
 

@@ -55,10 +55,17 @@ func TestPostAmbiguous(t *testing.T) {
 	app := wftest.New(config.Default(), "alice")
 	id := model.Ident{Repo: postRepo, Number: 7}
 	app.Fake.Fail["comment"] = &ghapi.Error{Message: "timed out"}
-	app.Fake.Comments = map[model.Ident][]model.Comment{id: {{ID: 99, Author: model.Actor{Login: "alice"}, CreatedAt: clock.Now(), Body: "/approve x"}}}
+	app.Fake.BeforeOp = func(op string) { // the post lands, then times out
+		if op == "comment" {
+			app.Fake.Mutate(func() {
+				app.Fake.Comments = map[model.Ident][]model.Comment{id: {{ID: 99, Author: model.Actor{Login: "alice"}, CreatedAt: clock.Now(), Body: "/approve x"}}}
+			})
+		}
+	}
 	if got, unsure, err := workflow.Post(app, postRepo, 7, "/approve x"); err != nil || unsure || got != 99 {
 		t.Errorf("landed post: id=%d unsure=%v err=%v", got, unsure, err)
 	}
+	app.Fake.BeforeOp = nil
 	app.Fake.Comments = nil
 	if _, unsure, err := workflow.Post(app, postRepo, 7, "/approve x"); err == nil || unsure {
 		t.Errorf("not on the thread: unsure=%v err=%v, want a clean failure", unsure, err)

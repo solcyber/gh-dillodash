@@ -3,6 +3,7 @@ package deployments
 import (
 	"testing"
 
+	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
 
@@ -16,9 +17,9 @@ func TestOOpensOnlyTheGitHubHost(t *testing.T) {
 		{"http://github.com/acme/app", ""},
 		{"https://github.com:8443/acme/app", ""},
 	} {
-		got := onHost(c.link, "github.com")
+		got := ghapi.OnWebHost(c.link, "github.com")
 		if got != (c.want != "") {
-			t.Errorf("%s: onHost %v", c.link, got)
+			t.Errorf("%s: OnWebHost %v", c.link, got)
 		}
 	}
 }

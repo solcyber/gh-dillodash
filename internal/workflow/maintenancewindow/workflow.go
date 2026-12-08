@@ -33,8 +33,9 @@ const RowKind = "queued"
 // Workflow is the maintenance-window workflow.
 type Workflow struct {
 	workflow.Base
-	cfg *config.MaintenanceWindowConfig
-	ta  *config.TerraformApproveConfig
+	cfg  *config.MaintenanceWindowConfig
+	ta   *config.TerraformApproveConfig
+	bots config.BotsConfig // who besides the conductor bot may open a manifest issue
 	// relQueued remembers, from the last Apply, whether the release
 	// workflow had queued releases: the worker then fetches the
 	// manifests even when no review PR is queued.
@@ -66,6 +67,7 @@ func init() {
 // must not wait a whole refresh (or a restart) for it.
 func fromConfig(c *config.Config) *Workflow {
 	w := New(c.MaintenanceWindow, c.TerraformApprove)
+	w.bots = c.Bots
 	w.relQueued.Store(c.ReleasePR != nil)
 	return w
 }
@@ -137,8 +139,13 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 				return nil, warns, err // nil: Apply keeps the last state
 			}
 		} else {
-			st.Issues = labelled
-			st.Manifests = ParseManifests(labelled, w.cfg)
+			// an issue someone else opened and labeled is not a manifest
+			for _, i := range labelled {
+				if i != nil && ManifestAuthor(i.Author.Login, w.cfg, w.bots) {
+					st.Issues = append(st.Issues, i)
+				}
+			}
+			st.Manifests = ParseManifests(st.Issues, w.cfg)
 		}
 	}
 	// the queued PRs' comments side by side, read in list order
@@ -307,13 +314,20 @@ func (w *Workflow) releaseNotListed(pr *model.PR, night string, now time.Time) s
 
 // ---- classification ----
 
+// trustedManifest reports a manifest issue the conductor (or a [bots]
+// login) opened: the screen draws the same manifests W posts to. A
+// stranger's labeled issue stays in the issues list.
+func (w *Workflow) trustedManifest(i *model.Issue) bool {
+	return i != nil && ManifestIssueNight(i, w.cfg) != "" && ManifestAuthor(i.Author.Login, w.cfg, w.bots)
+}
+
 // Claims takes queued PRs and manifest issues out of the core sections.
 func (w *Workflow) Claims(row workflow.Row) bool {
 	switch v := row.Item.(type) {
 	case *model.PR:
 		return row.Kind == "pr" && IsQueued(v, w.cfg)
 	case *model.Issue:
-		return row.Kind == "issue" && ManifestIssueNight(v, w.cfg) != ""
+		return row.Kind == "issue" && w.trustedManifest(v)
 	}
 	return false
 }
@@ -375,7 +389,7 @@ func (w *Workflow) Sections(app workflow.App, terms []string, me string) []workf
 	}
 	var manifests []*model.Issue
 	for _, i := range app.Issues() {
-		if ManifestIssueNight(i, w.cfg) != "" {
+		if w.trustedManifest(i) {
 			manifests = append(manifests, i)
 		}
 	}
@@ -704,17 +718,15 @@ func (w *Workflow) Target(app workflow.App) (string, *model.PR) {
 
 // CancelText is the cancel command for a PR: "#N" for a PR of the
 // manifest repo; for a release of another repo the manifest's own
-// rel:<repo>#<pr> id.
+// rel:<repo>#<pr> id when it is well formed and names that release
+// (workflow.CancelID), else one built from the PR.
 func (w *Workflow) CancelText(pr *model.PR, item *Item) string {
 	if r := prRef(pr, w.cfg); r.repo != "" {
 		iid := ""
 		if item != nil {
 			iid = item.ID
 		}
-		if !strings.HasPrefix(iid, "rel:") {
-			iid = fmt.Sprintf("rel:%s#%d", r.repo, pr.Number)
-		}
-		return w.cfg.CancelCommand + " " + iid
+		return w.cfg.CancelCommand + " " + workflow.CancelID(iid, r.repo, pr.Number)
 	}
 	return fmt.Sprintf("%s #%d", w.cfg.CancelCommand, pr.Number)
 }
@@ -804,6 +816,12 @@ func (w *Workflow) DoWindow(app workflow.App) {
 	}
 	if !app.Confirm(fmt.Sprintf("post %s on manifest #%d (window %s %s)?", c.text, info.Issue, night, local.T(w.cfg.Start))) {
 		app.Notice(c.text + " not posted")
+		return
+	}
+	// and again while the confirm was up: one left open past the cutoff
+	// must not post a command the conductor no longer counts
+	if ok, why := w.check(c.name, info, night, me, app.Now(), item, pr); !ok {
+		app.Notice(fmt.Sprintf("%s not posted: %s", c.text, why))
 		return
 	}
 	if _, unsure, err := workflow.Post(app, repo, info.Issue, c.text); err != nil {

@@ -10,6 +10,9 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/config"
@@ -432,6 +435,21 @@ type ManifestItem struct {
 	// Ahead is the id of the item ahead of it in its lane that is not
 	// done yet ("" = none, or not known).
 	Ahead string
+}
+
+// relItemRE is a release item's id: rel:<owner/>repo#N.
+var relItemRE = regexp.MustCompile(`^rel:(?:[A-Za-z0-9_.-]+/)?([A-Za-z0-9_.-]+)#([0-9]+)$`)
+
+// CancelID is the item id a cancel names for release repo#number (repo
+// the short name): the manifest's own id when it is a rel: id of that
+// same release, else rel:<repo>#<number>. The id comes from the
+// manifest issue's body, so a malformed one (a second line, another
+// release's id) is never spliced into a posted command.
+func CancelID(id, repo string, number int) string {
+	if m := relItemRE.FindStringSubmatch(id); m != nil && strings.EqualFold(m[1], repo) && m[2] == strconv.Itoa(number) {
+		return id
+	}
+	return fmt.Sprintf("rel:%s#%d", repo, number)
 }
 
 // HeadMoved reports a frozen head that is not the current one. Either

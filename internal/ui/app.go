@@ -595,6 +595,7 @@ func doOpen(m *Model, _ widgets.Key, _ int, app *lockedApp) tea.Cmd {
 			url := m.currentURL()
 			switch {
 			case url == "":
+			case m.refuseLink(url, "opened"):
 			case m.openURL(url):
 				m.ok("opened " + url)
 			default:

@@ -133,16 +133,78 @@ func mergeOid(p *model.PR) string {
 	return p.MergeCommit.Oid
 }
 
-// refRE finds "#123" in a PR's title or body, but not "org/repo#123" (another
-// repo) or "&#123;" (an entity).
-var refRE = regexp.MustCompile(`(?:^|[^\w/&])#(\d+)\b`)
+// refRE finds a reference to a PR number in text: "#123", or
+// "repo#123" / "owner/repo#123" (group 1 the owner, group 2 the repo,
+// group 3 the number), never part of a longer word or number, nor
+// "&#123;" (an entity).
+var refRE = regexp.MustCompile(`(?:^|[^\w&./-])(?:(?:([\w.-]+)/)?([\w.-]+))?#(\d+)\b`)
 
-// refs is the PR numbers a staging PR names.
-func refs(p *model.PR) map[int]bool {
+// refsIn is the PR numbers of repo that text references: "#N", or
+// "repo#N" / "owner/repo#N" naming repo itself. Another repo's
+// "other#N" is not this repo's #N.
+func refsIn(text string, repo model.Repo) map[int]bool {
 	out := map[int]bool{}
-	for _, m := range refRE.FindAllStringSubmatch(p.Title+"\n"+p.Body, -1) {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	for _, m := range refRE.FindAllStringSubmatch(text, -1) {
+		if m[2] != "" && (!strings.EqualFold(m[2], repo.Name) || m[1] != "" && !strings.EqualFold(m[1], repo.Owner)) {
+			continue
+		}
+		if n, err := strconv.Atoi(m[3]); err == nil {
 			out[n] = true
+		}
+	}
+	return out
+}
+
+// refs is the PR numbers of p's repo its title or body references.
+func refs(p *model.PR, repo model.Repo) map[int]bool {
+	return refsIn(p.Title+"\n"+p.Body, repo)
+}
+
+// promoTitleRE is the title P gives a promotion PR: "Promote #N to
+// <stage>: <title>" (a hand-made one may stop after the number).
+var promoTitleRE = regexp.MustCompile(`(?i)^\s*promote #(\d+)\b`)
+
+// How surely a staging PR promotes a first-tier change, best last: its
+// body mentions #N; its title does ("Stage: thing (#N)"); its title
+// starts "Promote #N"; its head is the branch P creates
+// (<branch_prefix><N>-<stage>). When several staging PRs reference one
+// change, the surest wins, so a "follow-up to #12" never takes #12 from
+// its promotion; a body mention alone still links when nothing surer
+// does (promotions opened by hand often name the change only there).
+const (
+	linkBody = iota + 1
+	linkTitle
+	linkPromoteTitle
+	linkBranch
+)
+
+// linkRanks is, for each first-tier PR number staging PR s references,
+// how surely it promotes it (linkBody..linkBranch).
+func linkRanks(s *model.PR, in Inputs) map[int]int {
+	out := map[int]int{}
+	set := func(n, r int) {
+		if r > out[n] {
+			out[n] = r
+		}
+	}
+	for n := range refsIn(s.Body, in.Repo) {
+		set(n, linkBody)
+	}
+	for n := range refsIn(s.Title, in.Repo) {
+		set(n, linkTitle)
+	}
+	if m := promoTitleRE.FindStringSubmatch(s.Title); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			set(n, linkPromoteTitle)
+		}
+	}
+	if in.BranchPrefix != "" {
+		if rest, ok := strings.CutPrefix(s.HeadRefName, in.BranchPrefix); ok {
+			if num, ok := strings.CutSuffix(rest, "-"+in.Stage); ok {
+				if n, err := strconv.Atoi(num); err == nil && n > 0 && strconv.Itoa(n) == num {
+					set(n, linkBranch)
+				}
+			}
 		}
 	}
 	return out
@@ -218,6 +280,10 @@ type Inputs struct {
 	// BackmergeTitle, when set, marks a PR whose title matches as a
 	// back-merge whatever its commits (a cherry-picked one has new oids).
 	BackmergeTitle *regexp.Regexp
+	// BranchPrefix starts the promotion branch P creates
+	// (<prefix><N>-<stage>): a staging PR on it is #N's surest
+	// promotion (linkRanks).
+	BranchPrefix string
 }
 
 // backmerger tells a back-merge made through a side branch, whose head is
@@ -346,9 +412,9 @@ func Locate(in Inputs) (changes []*Change, released int) {
 		}
 		stage = append(stage, p)
 	}
-	named := make(map[*model.PR]map[int]bool, len(stage))
+	named := make(map[*model.PR]map[int]int, len(stage))
 	for _, s := range stage {
-		named[s] = refs(s)
+		named[s] = linkRanks(s, in)
 	}
 	// a first-tier change a production PR names (a hotfix cherry-picked
 	// straight to production, "cherry-picked from #N") is released even
@@ -358,7 +424,7 @@ func Locate(in Inputs) (changes []*Change, released int) {
 		if p.HeadRefName == in.First {
 			continue // the first tier merged into production whole: its merge commit decides, not its text
 		}
-		for n := range refs(p) {
+		for n := range refs(p, in.Repo) {
 			shipped[n] = true
 		}
 	}
@@ -369,12 +435,14 @@ func Locate(in Inputs) (changes []*Change, released int) {
 			continue // a back-merge into the first tier
 		}
 		var best *model.PR
+		bestRank := 0
 		for _, s := range stage {
-			if !named[s][f.Number] {
+			r := named[s][f.Number]
+			if r == 0 || r < bestRank {
 				continue
 			}
-			if better(s, best) {
-				best = s
+			if r > bestRank || better(s, best) {
+				best, bestRank = s, r
 			}
 		}
 		if best == nil && !shipped[f.Number] && bm.intoFirst(f) {

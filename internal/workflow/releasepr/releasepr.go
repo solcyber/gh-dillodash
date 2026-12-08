@@ -313,6 +313,9 @@ type Workflow struct {
 	// first one), so a can tell a release from its repo and branches
 	// alone when no row carries its info
 	enrolled []model.Repo
+	// me is the viewer's login, as Apply last saw it: a release-now
+	// command of theirs counts (isNowCommand)
+	me string
 }
 
 var (
@@ -762,7 +765,7 @@ func (w *Workflow) Apply(app workflow.App, s workflow.State) {
 		return
 	}
 	w.mu.Lock()
-	w.cur = st
+	w.cur, w.me = st, app.Me()
 	w.mu.Unlock()
 	app.SetState(Name, st)
 }

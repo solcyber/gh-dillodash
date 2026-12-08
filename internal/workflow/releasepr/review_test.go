@@ -108,7 +108,7 @@ func TestRefireTheDispatchForAPostedCommand(t *testing.T) {
 	posted := utc(13, 50)
 	w.mu.Lock()
 	tr := w.trackFor(pr, true, posted)
-	tr.comments = []model.Comment{{ID: 555, Author: model.Actor{Login: "bob"}, CreatedAt: posted, Body: `/release-now "` + reason + `"`}}
+	tr.comments = []model.Comment{{ID: 555, Author: model.Actor{Login: "alice"}, CreatedAt: posted, Body: `/release-now "` + reason + `"`}}
 	tr.set(w.derive(pr, tr, utc(14, 0)))
 	w.mu.Unlock()
 	if _, _, ok := w.unpicked(pr, posted.Add(time.Minute)); ok {

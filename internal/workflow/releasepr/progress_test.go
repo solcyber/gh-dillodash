@@ -406,6 +406,7 @@ func TestTrackingStartsAndStops(t *testing.T) {
 	if !ok || p.Phase != PhaseDispatched || !w.Live(app) {
 		t.Fatalf("after the now path: %+v %v live=%v", p, ok, w.Live(app))
 	}
+	posted := app.Fake.Reads["comments"] // the post's own read of the thread
 	// a refresh with the release still open keeps it, reads its comments
 	// once, and re-reads only when the PR's UpdatedAt moves
 	open := approved(makeRelease(relOpts{}), "alice")
@@ -425,7 +426,7 @@ func TestTrackingStartsAndStops(t *testing.T) {
 		return s.(*State)
 	}
 	refresh()
-	if app.Fake.Reads["comments"] != 2 {
+	if app.Fake.Reads["comments"]-posted != 2 {
 		t.Errorf("comments read once per candidate (the open one and the fresh merge): %v", app.Fake.Reads)
 	}
 	if _, ok := w.progressOf(byHand); ok {
@@ -435,12 +436,12 @@ func TestTrackingStartsAndStops(t *testing.T) {
 		t.Errorf("the open one: %+v %v", p, ok)
 	}
 	refresh()
-	if app.Fake.Reads["comments"] != 2 {
+	if app.Fake.Reads["comments"]-posted != 2 {
 		t.Errorf("no re-read without an update: %v", app.Fake.Reads)
 	}
 	open.UpdatedAt = utc(3, 1)
 	refresh()
-	if app.Fake.Reads["comments"] != 3 {
+	if app.Fake.Reads["comments"]-posted != 3 {
 		t.Errorf("re-read after an update: %v", app.Fake.Reads)
 	}
 	// the release leaves the list: forgotten

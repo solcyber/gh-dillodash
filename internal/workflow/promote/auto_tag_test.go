@@ -98,6 +98,7 @@ func TestAutoTagChips(t *testing.T) {
 func TestAutoTagFlipOnly(t *testing.T) {
 	w, app := newWF(t)
 	selectChange(app, stageUnit("hold", "success"))
+	app.Fake.Tags = map[model.Repo][]string{web: {"hold/301"}}
 	app.Picks, app.Prompts, app.Confirms = []int{0}, []string{"go"}, []bool{true}
 	w.doPromote(app)
 	if len(app.Menus) != 1 || len(app.Menus[0]) != 2 || !strings.HasPrefix(app.Menus[0][1], "go/301") {
@@ -117,7 +118,12 @@ func TestAutoTagFlipOnly(t *testing.T) {
 func TestAutoTagExistingTagIsNotAnError(t *testing.T) {
 	w, app := newWF(t)
 	selectChange(app, stageUnit("go", "success"))
-	app.Fake.Tags = map[model.Repo][]string{web: {"hold/301", "go/300"}}
+	app.Fake.Tags = map[model.Repo][]string{web: {"go/301", "go/300"}}
+	app.Fake.BeforeOp = func(op string) { // the automation flips it between the re-read and the write
+		if op == "create_tag" {
+			app.Fake.Mutate(func() { app.Fake.Tags[web] = []string{"hold/301", "go/300"} })
+		}
+	}
 	app.Fake.Fail = map[string]error{"create_tag": &ghapi.Error{Status: 422, Message: "Reference already exists"}}
 	app.Picks, app.Prompts, app.Confirms = []int{0}, []string{"hold"}, []bool{true}
 	w.doPromote(app)
@@ -129,12 +135,13 @@ func TestAutoTagExistingTagIsNotAnError(t *testing.T) {
 			t.Errorf("not an error: %q", l)
 		}
 	}
-	if app.Fake.Reads["tags"] != 2 {
-		t.Errorf("re-read both prefixes: %d reads", app.Fake.Reads["tags"])
+	if app.Fake.Reads["tags"] != 4 {
+		t.Errorf("re-read both prefixes, before the write and after the 422: %d reads", app.Fake.Reads["tags"])
 	}
 	// any other failure still fails
 	w, app = newWF(t)
 	selectChange(app, stageUnit("go", "success"))
+	app.Fake.Tags = map[model.Repo][]string{web: {"go/301"}}
 	app.Fake.Fail = map[string]error{"create_tag": &ghapi.Error{Status: 403, Message: "Forbidden"}}
 	app.Picks, app.Prompts, app.Confirms = []int{0}, []string{"hold"}, []bool{true}
 	w.doPromote(app)
