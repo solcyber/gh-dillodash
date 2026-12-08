@@ -1,5 +1,62 @@
 # Changelog
 
+## [2.20.0] — 2026-12-08
+
+The third pass: what dillodash posts and opens, what it costs GitHub,
+how a frame is drawn, and how a release is built.
+
+### Fixed
+
+- **A post that timed out never takes an old comment for the new one.**
+  After an ambiguous failure, a post looked for a comment of yours with
+  the same text from the last ten minutes, so a re-posted `/approve` or
+  release-now could count an earlier one as sent, and release-now then
+  dispatched that earlier comment. Only a comment that was not there
+  before counts now.
+- **A `/release-now` counts only from someone who may give it:** an
+  approver of the release (also one whose approval was later dismissed),
+  you, or a `[bots]` login. Anyone's used to read as the release being on
+  its way, blocking your own `A`.
+- **Manifests and commands from the conductor only.** A night's manifest
+  must have the night's title and be opened by the conductor or a
+  `[bots]` login, and the screen draws the same manifest `W` posts to. A
+  manifest's item id is spliced into a cancel only when it is a
+  well-formed id of that release.
+- **Promotion PRs:** when several staging PRs name a change, the surest
+  link wins (P's own branch, a `Promote #N` title, `#N` in the title,
+  then the body); another repo's `#N` or a longer number never counts.
+  `P`'s merge and tag confirms show the PR's title, a PR moved off
+  staging is refused, and tags are re-read before a flip and after a
+  write that timed out.
+- `W` re-checks the cutoff after its confirm, not only before; a set's
+  slot cancels that stop partway say which were sent.
+- **Links:** waiting runs open only https links on your GitHub host, like
+  failed runs and deployments; nothing opens or copies a link that is not
+  http(s).
+- **Terminal safety:** right-to-left overrides and isolates in a title
+  are drawn as controls, so they can't reorder the row around them.
+
+### Changed
+
+- **Fewer GitHub reads.** The conditional-request cache keeps the URLs
+  that answer 304 (it used to evict them first), bounded in entries and
+  bytes. A failed release discovery waits ten minutes before trying
+  again. Lease issues are read without their comments; a queued PR's
+  comments are read again only when it changed (or after ten minutes);
+  the stale-approval count reads one commit, not 250; organization
+  searches fetch rows only for the PRs the list does not already have.
+- **Faster frames:** about half the time and 40–60% fewer bytes
+  allocated per frame, with byte-identical output.
+- **Releases are built more carefully:** every GitHub Action is pinned to
+  a commit (the build action was referenced by a branch), a release
+  builds only a tag on main with a changelog section, after all of CI;
+  CI also builds for FreeBSD, linux/386, linux/arm64 and windows/arm64,
+  and its tools are pinned where dependabot updates them. SECURITY.md
+  gives the exact command to verify a binary by hand.
+- Tests: one fake clock for all of them, no sleeps on the clock, and
+  much more coverage of the effects, the workflow core and the hygiene
+  scanner.
+
 ## [2.19.0] — 2026-12-08
 
 A second pass over everything the first one did not reach: what the
