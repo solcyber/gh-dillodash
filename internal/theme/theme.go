@@ -664,6 +664,18 @@ func RenderRun(s, name string, extra text.Attr, sel, band bool) string {
 	if s == "" {
 		return ""
 	}
+	pre, post, ok := RunWrap(name, extra, sel, band)
+	if !ok || strings.ContainsRune(s, '\t') {
+		// lipgloss expands a tab; the wrapper would pass it through
+		return Render([]text.Seg{{Text: s, Style: name, Extra: extra}}, sel, band)
+	}
+	return pre + s + post
+}
+
+// RunWrap is the escape codes RenderRun puts around a run in the style:
+// RenderRun(s, ...) is pre+s+post for any s without a tab, where ok. A
+// style lipgloss renders piece by piece is not ok.
+func RunWrap(name string, extra text.Attr, sel, band bool) (pre, post string, ok bool) {
 	mu.RLock()
 	tier, g := current, gray
 	mu.RUnlock()
@@ -680,11 +692,7 @@ func RenderRun(s, name string, extra text.Attr, sel, band bool) string {
 		runCache[key] = w
 		runMu.Unlock()
 	}
-	if w.slow || strings.ContainsRune(s, '\t') {
-		// lipgloss expands a tab; the wrapper would pass it through
-		return Render([]text.Seg{{Text: s, Style: name, Extra: extra}}, sel, band)
-	}
-	return w.pre + s + w.post
+	return w.pre, w.post, !w.slow
 }
 
 // runWrap is the escape codes a style puts around any text, or slow for

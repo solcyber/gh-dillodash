@@ -1061,7 +1061,7 @@ func (m *Model) layRows(first, visible, w int, L, Lpin, LpinChip map[string]work
 			lr := out[a+k]
 			// a row wider than its room (its trailing blanks aside) ends
 			// on an ellipsis; a chip shows whole or not at all
-			lr.segs = text.EllipSegs(unmark(trimRight(sg)), limits[k])
+			lr.segs = text.EllipSegs(trimUnmark(sg), limits[k])
 			out[a+k] = lr
 		}
 		a = b
@@ -1102,7 +1102,7 @@ func alignGrid(rows [][]text.Seg, limits []int) {
 		}
 		dropped := false
 		for k := range out {
-			if w := text.SegsWidth(trimRight(out[k])); on[k] && w > limits[k] && w > text.SegsWidth(trimRight(rows[k])) {
+			if w := trimmedWidth(out[k]); on[k] && w > limits[k] && w > trimmedWidth(rows[k]) {
 				on[k], dropped = false, true
 			}
 		}
@@ -1118,27 +1118,39 @@ func alignGrid(rows [][]text.Seg, limits []int) {
 }
 
 // trimRight drops the blank cells a row ends with (a padded column with
-// nothing after it), so they never count against its room.
-func trimRight(segs []text.Seg) []text.Seg {
-	out := append([]text.Seg(nil), segs...)
-	for len(out) > 0 {
-		last := &out[len(out)-1]
-		if t := strings.TrimRight(last.Text, " "); t != "" {
-			last.Text = t
-			break
+// nothing after it), so they never count against its room: the number
+// of segments left, and the last one's text trimmed. segs is unchanged.
+func trimRight(segs []text.Seg) (n int, last string) {
+	for n = len(segs); n > 0; n-- {
+		if last = strings.TrimRight(segs[n-1].Text, " "); last != "" {
+			return n, last
 		}
-		out = out[:len(out)-1]
 	}
-	return out
+	return 0, ""
 }
 
-// unmark drops the column marks before the segments are drawn.
-func unmark(segs []text.Seg) []text.Seg {
-	out := make([]text.Seg, len(segs))
-	for i, s := range segs {
+// trimmedWidth is the cells of segs with its trailing blanks trimmed.
+func trimmedWidth(segs []text.Seg) int {
+	n, last := trimRight(segs)
+	if n == 0 {
+		return 0
+	}
+	return text.SegsWidth(segs[:n-1]) + text.Width(last)
+}
+
+// trimUnmark is a copy of segs with its trailing blanks trimmed and the
+// column marks dropped, ready to draw.
+func trimUnmark(segs []text.Seg) []text.Seg {
+	n, last := trimRight(segs)
+	if n == 0 {
+		return []text.Seg{}
+	}
+	out := make([]text.Seg, n)
+	for i, s := range segs[:n] {
 		s.Extra &^= text.Cols
 		out[i] = s
 	}
+	out[n-1].Text = last
 	return out
 }
 

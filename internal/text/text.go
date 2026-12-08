@@ -7,7 +7,7 @@ package text
 import (
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -113,7 +113,17 @@ var asciiMap = map[rune]string{
 }
 
 func isCtrl(r rune) bool {
-	return (r <= 0x08) || (r >= 0x0b && r <= 0x1f) || (r >= 0x7f && r <= 0x9f)
+	return (r <= 0x08) || (r >= 0x0b && r <= 0x1f) || (r >= 0x7f && r <= 0x9f) || isBidiOverride(r)
+}
+
+// isBidiOverride reports the bidirectional embeddings, overrides and
+// isolates (U+202A–U+202E, U+2066–U+2069) and the line and paragraph
+// separators (U+2028, U+2029): in a title from GitHub they would reorder
+// or break what the terminal shows around them ("Trojan Source"), so
+// they are drawn as controls are. The plain marks (LRM, RLM, ALM) stay:
+// right-to-left text uses them, and they reorder nothing past a neighbor.
+func isBidiOverride(r rune) bool {
+	return (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x2028 || r == 0x2029
 }
 
 // Clean makes text display-safe: tabs expanded to 8, newlines flattened
@@ -199,10 +209,6 @@ func cleanCluster(c string, col int) string {
 	return b.String()
 }
 
-var (
-	widthCache sync.Map // rune -> int
-)
-
 // RuneWidth is the cells one rune takes: 2 for wide CJK and most emoji,
 // 0 for combining marks and variation selectors, 1 for everything else
 // including the private-use Nerd Font glyphs.
@@ -213,12 +219,121 @@ func RuneWidth(r rune) int {
 		}
 		return 1
 	}
-	if w, ok := widthCache.Load(r); ok {
-		return w.(int)
-	}
-	w := ansi.StringWidth(string(r))
-	widthCache.Store(r, w)
+	w, _ := runeFacts(r)
 	return w
+}
+
+// runeCache holds what runeFacts works out, direct-mapped by the rune's
+// low bits: no lock and no allocation per lookup (a sync.Map boxes the
+// rune every time), and a collision only costs working it out again.
+// A slot is the rune<<8 | width<<2 | alone<<1 | 1.
+var runeCache [1 << 12]atomic.Uint64
+
+// runeFacts is the cells r takes as ansi.StringWidth measures it on its
+// own, and whether r is "alone": a grapheme cluster of its own beside
+// printable ASCII and every other alone rune, so a string of only those
+// is one cluster per rune and its width the sum of theirs. Box drawing,
+// blocks, arrows, most symbols and letters are alone; a combining mark,
+// a joiner, a prepended mark, a regional indicator and the Hangul jamo
+// are not (each joins "a", or itself, into one cluster: UAX #29 never
+// joins two runes that pass both probes, except through a rune that
+// fails one).
+func runeFacts(r rune) (w int, alone bool) {
+	if !utf8.ValidRune(r) {
+		r = utf8.RuneError // string(r) is U+FFFD
+	}
+	slot := &runeCache[uint32(r)%uint32(len(runeCache))]
+	if v := slot.Load(); v&1 != 0 && rune(v>>8) == r {
+		return int(v >> 2 & 7), v&2 != 0
+	}
+	c := string(r)
+	w = ansi.StringWidth(c)
+	alone = r >= 0x80 && clusters("a"+c+"a") == 3 && clusters(c+c) == 2
+	if w >= 0 && w <= 7 {
+		v := uint64(r)<<8 | uint64(w)<<2 | 1
+		if alone {
+			v |= 2
+		}
+		slot.Store(v)
+	}
+	return w, alone
+}
+
+// clusters counts s's grapheme clusters as uax29 finds them.
+func clusters(s string) int {
+	n := 0
+	for it := graphemes.FromString(s); it.Next(); {
+		n++
+	}
+	return n
+}
+
+// plainWidth is Width for s when Clean leaves s as it is and every rune
+// of it is a cluster of its own (printable ASCII, alone runes): the sum
+// of the runes' widths, with no segmenting. ok is false for any other s,
+// which takes the slow path.
+func plainWidth(s string) (w int, ok bool) {
+	for i := 0; i < len(s); {
+		if b := s[i]; b < 0x80 {
+			if b < 0x20 || b == 0x7f {
+				return 0, false
+			}
+			w++
+			i++
+			continue
+		}
+		if ASCIIOnly {
+			return 0, false
+		}
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && n == 1) || isCtrl(r) {
+			return 0, false
+		}
+		rw, alone := runeFacts(r)
+		if !alone {
+			return 0, false
+		}
+		w += rw
+		i += n
+	}
+	return w, true
+}
+
+// plainRune is the length and width of s's first rune when that rune is
+// a cluster of its own, as plainWidth counts them, and Clean leaves it
+// as it is; n is 0 otherwise. The rune after it must be ASCII or alone
+// too, or it might join the first.
+func plainRune(s string) (n, w int) {
+	if b := s[0]; b < 0x80 {
+		if b < 0x20 || b == 0x7f {
+			return 0, 0
+		}
+		n, w = 1, 1
+	} else {
+		if ASCIIOnly {
+			return 0, 0
+		}
+		r, size := utf8.DecodeRuneInString(s)
+		if (r == utf8.RuneError && size == 1) || isCtrl(r) {
+			return 0, 0
+		}
+		rw, alone := runeFacts(r)
+		if !alone {
+			return 0, 0
+		}
+		n, w = size, rw
+	}
+	if n == len(s) || s[n] < 0x80 {
+		return n, w
+	}
+	r, size := utf8.DecodeRuneInString(s[n:])
+	if r == utf8.RuneError && size == 1 {
+		return 0, 0
+	}
+	if _, alone := runeFacts(r); !alone {
+		return 0, 0
+	}
+	return n, w
 }
 
 func isASCII(s string) bool {
@@ -234,8 +349,8 @@ func isASCII(s string) bool {
 // it: after Clean, so a tab counts to its tab stop and a control character
 // as its one-cell dot.
 func Width(s string) int {
-	if isASCII(s) {
-		return len(s)
+	if w, ok := plainWidth(s); ok {
+		return w
 	}
 	if needsClean(s) {
 		s = clean(s)
@@ -245,8 +360,8 @@ func Width(s string) int {
 
 // cleanWidth is Width for text Clean leaves alone.
 func cleanWidth(s string) int {
-	if isASCII(s) {
-		return len(s)
+	if w, ok := plainWidth(s); ok {
+		return w
 	}
 	return ansi.StringWidth(s)
 }
@@ -264,9 +379,26 @@ func Clip(s string, cols int) string {
 		}
 		return s[:cols]
 	}
-	dirty := needsClean(s)
+	// the plain runes up front cut and measure one rune at a time
 	used, end := 0, 0
-	for rest := s; rest != ""; {
+	for end < len(s) {
+		n, w := plainRune(s[end:])
+		if n == 0 {
+			break
+		}
+		if used+w > cols {
+			return s[:end]
+		}
+		used += w
+		end += n
+	}
+	if end == len(s) {
+		return s
+	}
+	// the rest a cluster at a time; the plain prefix ends on a cluster
+	// boundary and Clean leaves it alone
+	dirty := needsClean(s[end:])
+	for rest := s[end:]; rest != ""; {
 		var c string
 		c, rest = NextCluster(rest)
 		var w int
@@ -294,6 +426,9 @@ func NextCluster(s string) (cluster, rest string) {
 	if s[0] < 0x80 && (len(s) == 1 || s[1] < 0x80) && s[0] != '\r' {
 		return s[:1], s[1:]
 	}
+	if n, _ := plainRune(s); n > 0 {
+		return s[:n], s[n:]
+	}
 	c := graphemes.FromString(s).First()
 	if !utf8.ValidString(c) {
 		n := 0
@@ -313,6 +448,10 @@ func NextCluster(s string) (cluster, rest string) {
 func clusterWidth(c string) int {
 	if len(c) == 1 && c[0] >= 0x20 && c[0] <= 0x7e {
 		return 1
+	}
+	if r, n := utf8.DecodeRuneInString(c); n == len(c) && r >= 0x80 && (r != utf8.RuneError || n > 1) {
+		w, _ := runeFacts(r) // one rune: string(r) is c
+		return w
 	}
 	return ansi.StringWidth(c)
 }

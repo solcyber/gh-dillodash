@@ -34,16 +34,6 @@ func Chip(label, style string) []text.Seg {
 	}
 }
 
-// run appends ch in style st, merging with the last segment when the
-// style is the same.
-func run(segs []text.Seg, ch, st string) []text.Seg {
-	if n := len(segs); n > 0 && segs[n-1].Style == st {
-		segs[n-1].Text += ch
-		return segs
-	}
-	return append(segs, text.S(ch, st))
-}
-
 // RuneAt is the i'th rune of s (cycling), or "?" when s is empty.
 func RuneAt(s string, i int) string {
 	r := []rune(s)
@@ -113,7 +103,7 @@ func GleamSegs(width, pos int) []text.Seg {
 	}
 	g := int(p/0.5*float64(width+8)) - 4
 	rule, gleam := glyphs.G("rule"), glyphs.G("gleam")
-	var segs []text.Seg
+	var segs text.Runs
 	for i := 0; i < width; i++ {
 		d := i - g
 		if d < 0 {
@@ -132,9 +122,9 @@ func GleamSegs(width, pos int) []text.Seg {
 		if st == "rule" {
 			ch = rule
 		}
-		segs = run(segs, ch, st)
+		segs.Add(ch, st)
 	}
-	return segs
+	return segs.Segs()
 }
 
 // GlintChip is a chip; an "awaiting review" one catches a glint of light
@@ -151,7 +141,7 @@ func GlintChip(label, style string, pos int, ambient, mono bool) []text.Seg {
 	if g < -1 || g > len(rs) {
 		return segs
 	}
-	out := []text.Seg{segs[0]}
+	var lit text.Runs
 	for i, ch := range rs {
 		st := style
 		switch d := i - g; {
@@ -160,12 +150,9 @@ func GlintChip(label, style string, pos int, ambient, mono bool) []text.Seg {
 		case d == 1 || d == -1:
 			st = "chip.await.glint"
 		}
-		if len(out) > 1 && out[len(out)-1].Style == st {
-			out[len(out)-1].Text += string(ch)
-		} else {
-			out = append(out, text.S(string(ch), st))
-		}
+		lit.AddRune(ch, st)
 	}
+	out := append([]text.Seg{segs[0]}, lit.Segs()...)
 	return append(out, segs[len(segs)-1])
 }
 

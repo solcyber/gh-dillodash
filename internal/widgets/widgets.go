@@ -229,20 +229,15 @@ func HazardSegs(width int, marching bool) []text.Seg {
 	if marching {
 		off = int(fx.Now() * 8)
 	}
-	var segs []text.Seg
+	var segs text.Runs
 	for i := 0; i < width; i++ {
 		style := "hazard.dim"
 		if ((i+off)/3)%2 == 0 {
 			style = "hazard"
 		}
-		ch := string(gl[(i+off)%len(gl)])
-		if n := len(segs); n > 0 && segs[n-1].Style == style {
-			segs[n-1].Text += ch
-		} else {
-			segs = append(segs, text.S(ch, style))
-		}
+		segs.AddRune(gl[(i+off)%len(gl)], style)
 	}
-	return segs
+	return segs.Segs()
 }
 
 // shakeDX is the horizontal shake of a live "shake" effect, else 0.
