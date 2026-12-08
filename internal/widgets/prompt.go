@@ -2,6 +2,7 @@ package widgets
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,8 +15,9 @@ import (
 
 // Prompt is a single-line input on the bottom row, its question wrapped
 // above it. Enter accepts (the text stripped), Esc / Ctrl-C / Ctrl-G
-// cancel. It edits characters, not bytes, and keeps the cursor in view by
-// scrolling the line.
+// cancel. It edits grapheme clusters (what reads as one character: é
+// typed as e and a combining accent, 👍🏽), never bytes or a cluster's
+// parts, and keeps the cursor in view by scrolling the line.
 //
 // MinLen / Forbid (the --outside-window reason): a hint row counts down
 // the characters still needed and a meter fills across the bottom row.
@@ -38,7 +40,7 @@ type Prompt struct {
 	CursorY, CursorX int
 
 	buf     []rune
-	pos     int
+	pos     int    // in runes, always on a cluster boundary
 	fx      *fx.Fx // this prompt's own effects: shake, shine, blink
 	refused bool   // Enter was pressed while too short; until an edit
 	note    string // a refused keystroke's explanation; until an edit
@@ -59,7 +61,7 @@ func NewPrompt(question, initial string) *Prompt {
 // Text is the current text, unstripped.
 func (p *Prompt) Text() string { return string(p.buf) }
 
-// Pos is the cursor's position in characters.
+// Pos is the cursor's position in runes, always between clusters.
 func (p *Prompt) Pos() int { return p.pos }
 
 // Result is the stripped text, and whether Enter accepted it (ok is
@@ -125,21 +127,18 @@ func (p *Prompt) Handle(k Key) bool {
 		return true
 	case "backspace":
 		if p.pos > 0 {
-			p.buf = append(p.buf[:p.pos-1], p.buf[p.pos:]...)
-			p.pos--
+			j := p.prevBoundary(p.pos)
+			p.buf = append(p.buf[:j], p.buf[p.pos:]...)
+			p.pos = j
 		}
 	case "delete", "ctrl+d":
 		if p.pos < len(p.buf) {
-			p.buf = append(p.buf[:p.pos], p.buf[p.pos+1:]...)
+			p.buf = append(p.buf[:p.pos], p.buf[p.nextBoundary(p.pos):]...)
 		}
 	case "left", "ctrl+b":
-		if p.pos > 0 {
-			p.pos--
-		}
+		p.pos = p.prevBoundary(p.pos)
 	case "right", "ctrl+f":
-		if p.pos < len(p.buf) {
-			p.pos++
-		}
+		p.pos = p.nextBoundary(p.pos)
 	case "home", "ctrl+a":
 		p.pos = 0
 	case "end", "ctrl+e":
@@ -156,6 +155,9 @@ func (p *Prompt) Handle(k Key) bool {
 		}
 		for j > 0 && p.buf[j-1] != ' ' {
 			j--
+		}
+		if !p.atBoundary(j) {
+			j = p.prevBoundary(j) // a space a combining mark sits on goes too
 		}
 		p.buf = append(p.buf[:j], p.buf[p.pos:]...)
 		p.pos = j
@@ -186,6 +188,7 @@ func (p *Prompt) Handle(k Key) bool {
 	default:
 		return false
 	}
+	p.pos = p.snapForward(p.pos)
 	if now := string(p.buf); now != before {
 		p.refused = false
 		p.note = ""
@@ -195,6 +198,62 @@ func (p *Prompt) Handle(k Key) bool {
 		}
 	}
 	return false
+}
+
+// boundaries is every cluster boundary in buf, in runes: 0 first and
+// len(buf) last.
+func (p *Prompt) boundaries() []int {
+	out := []int{0}
+	at := 0
+	for rest := string(p.buf); rest != ""; {
+		var c string
+		c, rest = text.NextCluster(rest)
+		at += utf8.RuneCountInString(c)
+		out = append(out, at)
+	}
+	return out
+}
+
+func (p *Prompt) atBoundary(i int) bool {
+	for _, b := range p.boundaries() {
+		if b == i {
+			return true
+		}
+	}
+	return false
+}
+
+// prevBoundary is the last cluster boundary before i (0 at the start).
+func (p *Prompt) prevBoundary(i int) int {
+	prev := 0
+	for _, b := range p.boundaries() {
+		if b >= i {
+			break
+		}
+		prev = b
+	}
+	return prev
+}
+
+// nextBoundary is the first cluster boundary after i (len(buf) at the
+// end).
+func (p *Prompt) nextBoundary(i int) int {
+	for _, b := range p.boundaries() {
+		if b > i {
+			return b
+		}
+	}
+	return len(p.buf)
+}
+
+// snapForward is i, or the end of the cluster i falls inside: an edit
+// can join the text around it into one cluster (a regional indicator
+// typed before another), and the cursor goes past all of it.
+func (p *Prompt) snapForward(i int) int {
+	if p.atBoundary(i) {
+		return i
+	}
+	return p.nextBoundary(i)
 }
 
 // sanitizePaste flattens pasted text onto one line: line breaks and
@@ -247,9 +306,18 @@ func (p *Prompt) Draw(c *canvas.Canvas, f *fx.Fx) {
 	if room < 1 {
 		room = 1
 	}
-	start := 0
-	for start < p.pos && text.Width(string(p.buf[start:p.pos])) >= room {
-		start++ // scroll to keep the cursor shown
+	// scroll to keep the cursor shown: the clusters before it, from the
+	// cursor back, as many as fit (one pass over the boundaries, not one
+	// per step: a long pasted reason redraws every frame)
+	bs := p.boundaries()
+	k := sort.SearchInts(bs, p.pos)
+	start, acc := 0, 0
+	for j := min(k, len(bs)-1); j > 0; j-- {
+		acc += text.Width(string(p.buf[bs[j-1]:bs[j]]))
+		if acc >= room {
+			start = bs[j]
+			break
+		}
 	}
 	c.Fill(inputRow, 0, w, "text", false, false)
 	c.PutSegs(inputRow, dx, []text.Seg{
@@ -261,8 +329,8 @@ func (p *Prompt) Draw(c *canvas.Canvas, f *fx.Fx) {
 	if cx <= w-2 {
 		// show the cursor cell reversed: the canvas has no hardware cursor
 		under := " "
-		if p.pos < len(p.buf) {
-			under = string(p.buf[p.pos])
+		if p.pos < len(p.buf) && k+1 < len(bs) {
+			under = string(p.buf[p.pos:bs[k+1]])
 		}
 		c.PutSegs(inputRow, cx, []text.Seg{{Text: under, Style: "input", Extra: text.Reverse}}, 0, false, false)
 	}

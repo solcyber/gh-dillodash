@@ -8,7 +8,9 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/text"
 )
 
-var tableSepRE = regexp.MustCompile(`^\|?\s*:?-{3,}`)
+// tableSepRE is a GFM delimiter row: every cell one or more hyphens,
+// optionally colon-capped ("|---|:-:|", "|-|-:|").
+var tableSepRE = regexp.MustCompile(`^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$`)
 
 // TableMinCol is the narrowest column worth laying out: narrower than
 // this, a column wraps into confetti.

@@ -8,7 +8,10 @@ import (
 )
 
 var (
-	fenceRE       = regexp.MustCompile("^(`{3,}|~{3,})\\s*([\\w+.-]*)")
+	// GFM: a backtick fence's info string holds no backtick (so
+	// "```npm ci``` fails" is inline code, not a fence); a tilde one may
+	fenceRE       = regexp.MustCompile("^(?:(`{3,})([^`]*)|(~{3,})(.*))$")
+	langRE        = regexp.MustCompile(`^[\w+.-]*`)
 	headingRE     = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
 	hrRE          = regexp.MustCompile(`^(-{3,}|\*{3,}|_{3,})$`)
 	quoteRE       = regexp.MustCompile(`^>\s?(.*)$`)
@@ -75,12 +78,11 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 		}
 		return out
 	}
-	src = htmlCommentRE.ReplaceAllStringFunc(src, collapseComment)
 	inFence := false
 	fenceMark := ""
 	lang := ""
 	var table []string // consecutive table rows, laid out together
-	lines := splitLines(src)
+	lines := collapseComments(splitLines(src))
 	if len(lines) == 0 {
 		lines = []string{"(no text)"}
 	}
@@ -94,21 +96,18 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 			out = append(out, renderTable(table, width, hooks)...)
 			table = nil
 		}
-		// CommonMark: a fence closes only on a run of the same character
-		// at least as long as the one that opened it, with no info string
-		// (a ```go inside a ````md block is content)
-		if m := fenceRE.FindStringSubmatch(stripped); m != nil &&
-			(!inFence || closesFence(stripped, fenceMark)) {
-			if !inFence {
-				inFence, fenceMark, lang = true, m[1], strings.ToLower(m[2])
-				name := lang
-				if name == "" {
-					name = "code"
-				}
-				out = append(out, text.Line{Segs: []text.Seg{text.S(" "+name, "md.lang")}, Band: true})
-			} else {
-				inFence = false
+		if inFence && closesFence(stripped, fenceMark) {
+			inFence = false
+			continue
+		}
+		if mark, info, ok := opensFence(stripped); !inFence && ok {
+			inFence, fenceMark = true, mark
+			lang = strings.ToLower(langRE.FindString(info))
+			name := lang
+			if name == "" {
+				name = "code"
 			}
+			out = append(out, text.Line{Segs: []text.Seg{text.S(text.Ellip(" "+name, width), "md.lang")}, Band: true})
 			continue
 		}
 		if inFence {
@@ -160,7 +159,7 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 		}
 		if htmlLineRE.MatchString(stripped) ||
 			(strings.HasPrefix(stripped, "<!--") && strings.HasSuffix(stripped, "-->")) {
-			out = append(out, text.Line{Segs: []text.Seg{text.S(stripped, "md.html")}})
+			out = append(out, Wrap([]text.Seg{text.S(stripped, "md.html")}, width, nil, nil, false)...)
 			continue
 		}
 		if m := quoteRE.FindStringSubmatch(stripped); m != nil {
@@ -195,8 +194,85 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 	return out
 }
 
+// opensFence reports whether a stripped line opens a code fence, with
+// its marker and info string.
+func opensFence(stripped string) (mark, info string, ok bool) {
+	m := fenceRE.FindStringSubmatch(stripped)
+	switch {
+	case m == nil:
+		return "", "", false
+	case m[1] != "":
+		return m[1], strings.TrimSpace(m[2]), true
+	default:
+		return m[3], strings.TrimSpace(m[4]), true
+	}
+}
+
+// collapseComments collapses long HTML comments (collapseComment) in the
+// text between code fences, one stretch at a time: a comment never
+// reaches into or across a fence, and one inside a fence is code.
+func collapseComments(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	var run []string // text lines since the last fence
+	flush := func() {
+		if len(run) > 0 {
+			joined := strings.Join(run, "\n")
+			if strings.Contains(joined, "<!--") {
+				run = strings.Split(htmlCommentRE.ReplaceAllStringFunc(joined, collapseComment), "\n")
+			}
+			out = append(out, run...)
+			run = nil
+		}
+	}
+	mark, inComment := "", false
+	for _, line := range lines {
+		stripped := strings.TrimSpace(line)
+		if mark != "" {
+			if closesFence(stripped, mark) {
+				mark = ""
+			}
+			out = append(out, line)
+			continue
+		}
+		// a fence inside a comment opened in the text is part of the
+		// comment (CommonMark: the comment runs to its -->), as in a PR
+		// template's "<!-- e.g. ```bash make test ``` -->"
+		if m, _, ok := opensFence(stripped); ok && !inComment {
+			flush()
+			mark = m
+			out = append(out, line)
+			continue
+		}
+		run = append(run, line)
+		inComment = commentOpenAfter(line, inComment)
+	}
+	flush()
+	return out
+}
+
+// commentOpenAfter reports whether an HTML comment is open at the end of
+// line, given whether one was open at its start.
+func commentOpenAfter(line string, open bool) bool {
+	for {
+		if open {
+			i := strings.Index(line, "-->")
+			if i < 0 {
+				return true
+			}
+			line, open = line[i+3:], false
+			continue
+		}
+		i := strings.Index(line, "<!--")
+		if i < 0 {
+			return false
+		}
+		line, open = line[i+4:], true
+	}
+}
+
 // closesFence reports whether line closes a fence opened by mark: the
-// same character repeated at least len(mark) times and nothing after.
+// same character repeated at least len(mark) times and nothing after
+// (CommonMark: a ```go inside a ````md block is content).
 func closesFence(line, mark string) bool {
 	if mark == "" {
 		return false

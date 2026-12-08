@@ -34,7 +34,9 @@ type Hooks struct {
 var (
 	inlineCodeRE = regexp.MustCompile("`[^`]+`")
 	inlineBoldRE = regexp.MustCompile(`\*\*[^*]+\*\*`)
-	inlineLinkRE = regexp.MustCompile(`\[[^\]]+\]\([^)\s]+\)`)
+	// a link's URL may hold balanced parentheses, two deep
+	// ("https://en.wikipedia.org/wiki/Go_(programming_language)")
+	inlineLinkRE = regexp.MustCompile(`\[[^\]]+\]\((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))+\)`)
 )
 
 type matcher struct {

@@ -3,25 +3,26 @@ package text
 import (
 	"testing"
 
-	"github.com/rivo/uniseg"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 )
 
-// TestNextClusterMatchesUniseg: the fast split gives the same clusters as
-// uniseg's full grapheme walk, ASCII, combining marks, emoji sequences,
-// flags, CRLF and wide glyphs included.
-func TestNextClusterMatchesUniseg(t *testing.T) {
+// TestNextClusterMatchesUax29: the fast split gives the same clusters as
+// uax29's full grapheme walk, ASCII, combining marks, emoji sequences,
+// flags, CRLF, Indic conjuncts and wide glyphs included.
+func TestNextClusterMatchesUax29(t *testing.T) {
 	for _, s := range []string{
 		"plain ascii #123 ▐chip▌",
-		"e\u0301 cafe\u0301 a\u0308b",
-		"👍🏽 👨‍👩‍👧 🇺🇸🇩🇪 ok",
+		"é café äb",
+		"👍🏽 👨\u200d👩\u200d👧 🇺🇸🇩🇪 ok",
 		"a\r\nb",
 		"漢字 かな — “quotes” …",
+		"क्षत्रिय",
 		"x",
 	} {
 		var want []string
-		g := uniseg.NewGraphemes(s)
+		g := graphemes.FromString(s)
 		for g.Next() {
-			want = append(want, g.Str())
+			want = append(want, g.Value())
 		}
 		var got []string
 		for rest := s; rest != ""; {

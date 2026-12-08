@@ -9,8 +9,6 @@ package canvas
 import (
 	"strings"
 
-	"github.com/rivo/uniseg"
-
 	"github.com/solcyber/gh-dillodash/internal/text"
 )
 
@@ -149,16 +147,12 @@ func (c *Canvas) putRun(y, x int, s, style string, extra text.Attr, sel, band bo
 	if x < 0 {
 		// skip the part left of the canvas
 		skip := -x
-		s = text.Clip(s, text.Width(s)) // normalize
-		g := uniseg.NewGraphemes(s)
 		cut := 0
-		for g.Next() {
-			w := text.Width(g.Str())
-			if skip <= 0 {
-				break
-			}
-			skip -= w
-			_, cut = g.Positions()
+		for rest := s; rest != "" && skip > 0; {
+			var gs string
+			gs, rest = text.NextCluster(rest)
+			skip -= text.Width(gs)
+			cut += len(gs)
 		}
 		s = s[cut:]
 		x = 0
