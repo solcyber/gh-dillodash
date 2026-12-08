@@ -203,8 +203,6 @@ type PromptOpts struct {
 	Forbid string
 	// Note is drawn under the prompt (what the reason is for).
 	Note string
-	// Refused marks the prompt as re-asked after a refusal (red footer).
-	Refused bool
 }
 
 // TitleSegs is a Row.Meta key: a func(room int) []text.Seg the list
@@ -271,7 +269,6 @@ type App interface {
 	BumpDetail()
 	// CurrentView is "list" | "detail" | "files" | "patch" | "fortress".
 	CurrentView() string
-	DetailKind() string
 	Context() context.Context
 	// StaleFor is what a release action (approve, merge, deploy,
 	// window) says first on this build: the version it needs when this

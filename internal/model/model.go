@@ -290,8 +290,6 @@ type Issue struct {
 		Nodes []Actor `json:"nodes"`
 	} `json:"assignees"`
 	Comments Comments `json:"comments"`
-
-	Ext map[string]any `json:"-"`
 }
 
 // Ident identifies a row across refreshes: (repo, number). The repo
@@ -465,7 +463,6 @@ type WorkflowJob struct {
 	Name        string         `json:"name"`
 	Status      string         `json:"status"`     // queued, in_progress, completed, waiting
 	Conclusion  string         `json:"conclusion"` // success, failure, cancelled, skipped, ...
-	HTMLURL     string         `json:"html_url"`
 	RunAttempt  int            `json:"run_attempt"`
 	StartedAt   time.Time      `json:"started_at"`
 	CompletedAt time.Time      `json:"completed_at"` // zero while the job runs
@@ -519,13 +516,11 @@ type Deployment struct {
 // GitHub): its state (error, failure, inactive, in_progress, queued,
 // pending, success, waiting), the description, and the links it gave.
 type DeploymentStatus struct {
-	ID             int64     `json:"id"`
 	State          string    `json:"state"`
 	Description    string    `json:"description"`
 	EnvironmentURL string    `json:"environment_url"`
 	LogURL         string    `json:"log_url"`
 	TargetURL      string    `json:"target_url"`
-	Creator        Actor     `json:"creator"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 
