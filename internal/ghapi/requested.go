@@ -176,16 +176,20 @@ func (c *GitHub) listSearches(ctx context.Context, repos []model.Repo, searches 
 // repo a result belongs to, or drops it. A request that times out or
 // gets a 5xx is read again in parts (searchSplit), and searches that
 // needed it, or answered slowly, go straight there from then on, as a
-// heavy repo's list does (ListOpen).
+// heavy repo's list does (ListOpen). So do searches whose last read
+// found PRs keep drops (requested_orgs finds the PRs of the repos the
+// list reads in full too): the split read fetches rows only for the PRs
+// kept, until a read finds none to drop.
 func (c *GitHub) runSearches(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool)) (ListResult, error) {
 	key := what + "\x00" + strings.Join(searches, "\n")
-	if !c.isHeavySearch(key) {
+	if !c.isHeavySearch(key) && !c.dropsRows(key) {
 		sctx, took := timeServed(ctx)
-		out, found, err := c.searchWhole(sctx, searches, what, keep)
+		out, found, dropped, err := c.searchWhole(sctx, searches, what, keep)
 		if err == nil {
 			if c.slowAfter > 0 && time.Duration(took.Load()) > c.slowAfter && found >= listLightBelow {
 				c.setHeavySearch(key, true)
 			}
+			c.setDropsRows(key, dropped > 0)
 			return out, nil
 		}
 		if !tooHeavy(err) || ctx.Err() != nil {
@@ -227,8 +231,9 @@ func searchCapNote(s requestedSearch, search, what string, out *ListResult) {
 }
 
 // searchWhole is the one-request read: every search with its rows.
-// found counts the PRs the searches returned, kept or not.
-func (c *GitHub) searchWhole(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool)) (ListResult, int, error) {
+// found counts the PRs the searches returned, kept or not; dropped,
+// those keep dropped.
+func (c *GitHub) searchWhole(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool)) (ListResult, int, int, error) {
 	var out ListResult
 	vars := make(map[string]any, len(searches))
 	for i, q := range searches {
@@ -236,9 +241,9 @@ func (c *GitHub) searchWhole(ctx context.Context, searches []string, what string
 	}
 	data, errs, err := c.graphql(ctx, requestedQuery(len(searches)), vars)
 	if err != nil {
-		return out, 0, err
+		return out, 0, 0, err
 	}
-	found := 0
+	found, dropped := 0, 0
 	seen := map[model.Ident]bool{}
 	for i := range searches {
 		s, ok := searchAlias(data, errs, fmt.Sprintf("s%d", i), what, &out)
@@ -258,6 +263,7 @@ func (c *GitHub) searchWhole(ctx context.Context, searches []string, what string
 			}
 			repo, ok := keep(where.Repository.NameWithOwner)
 			if !ok {
+				dropped++
 				continue
 			}
 			pr.Repo = repo
@@ -270,14 +276,15 @@ func (c *GitHub) searchWhole(ctx context.Context, searches []string, what string
 		}
 		searchCapNote(s, searches[i], what, &out)
 	}
-	return out, found, nil
+	return out, found, dropped, nil
 }
 
 // searchSplit reads searches in parts: which PRs they match first (id,
 // number and repo), then the rows of the PRs keep keeps, listRowsChunk
 // to a request, a few in flight. A PR of a repo keep drops costs no row.
 // Its error is a request failure that left nothing read. A read that
-// worked settles whether these searches go this way next time.
+// worked settles whether these searches go this way next time (heavy,
+// or with PRs to drop).
 func (c *GitHub) searchSplit(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool), key string) (ListResult, error) {
 	var out ListResult
 	vars := make(map[string]any, len(searches))
@@ -288,7 +295,7 @@ func (c *GitHub) searchSplit(ctx context.Context, searches []string, what string
 	if err != nil {
 		return out, err
 	}
-	found := 0
+	found, dropped := 0, 0
 	seen := map[model.Ident]bool{}
 	var ids []string
 	var repos []model.Repo
@@ -311,6 +318,7 @@ func (c *GitHub) searchSplit(ctx context.Context, searches []string, what string
 			}
 			repo, ok := keep(hit.Repository.NameWithOwner)
 			if !ok {
+				dropped++
 				continue
 			}
 			id := model.Ident{Repo: repo, Number: hit.Number}
@@ -351,7 +359,10 @@ func (c *GitHub) searchSplit(ctx context.Context, searches []string, what string
 		out.Partial = true
 		out.Notes = append(out.Notes, fmt.Sprintf("%s: couldn't read %d of %d PRs — r retries", what, unread, len(ids)))
 	}
-	c.setHeavySearch(key, found >= listLightBelow)
+	// heavy is the rows it reads: a read split only to skip dropped rows
+	// is not slow, and must not stay split once nothing is dropped
+	c.setHeavySearch(key, found-dropped >= listLightBelow)
+	c.setDropsRows(key, dropped > 0)
 	return out, nil
 }
 
@@ -429,4 +440,25 @@ func (c *GitHub) setHeavySearch(key string, heavy bool) {
 	if _, ok := c.heavySearch[key]; !ok {
 		c.heavySearch[key] = clock.Now()
 	}
+}
+
+// dropsRows reports whether these searches' last read found PRs keep
+// drops: they are read split.
+func (c *GitHub) dropsRows(key string) bool {
+	c.heavyMu.Lock()
+	defer c.heavyMu.Unlock()
+	return c.dropSearch[key]
+}
+
+func (c *GitHub) setDropsRows(key string, drops bool) {
+	c.heavyMu.Lock()
+	defer c.heavyMu.Unlock()
+	if !drops {
+		delete(c.dropSearch, key)
+		return
+	}
+	if c.dropSearch == nil {
+		c.dropSearch = make(map[string]bool)
+	}
+	c.dropSearch[key] = true
 }

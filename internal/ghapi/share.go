@@ -1,6 +1,7 @@
 package ghapi
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"net/http"
@@ -14,53 +15,84 @@ import (
 // secondary limits frown on many concurrent requests from one token.
 const maxInFlight = 8
 
-// etagMax bounds the conditional-GET cache; past it the oldest half
-// goes (a refresh reads well under a hundred distinct URLs).
-const etagMax = 512
+// etagMax bounds the conditional-GET cache by entries, etagMaxBytes by
+// the bodies it holds; past either the least recently used entries go
+// (a refresh reads well under a hundred distinct URLs). etagMaxBody is
+// the largest body kept: a bigger one (a compare listing hundreds of
+// files with their patches) is not cached, so its next read is
+// unconditional and costs what a first read does. It is above a page of
+// 100 workflow runs (each run carries two whole repository objects, a
+// page is about a megabyte): those are read every refresh, and their
+// 304s are most of what the cache saves.
+const (
+	etagMax      = 512
+	etagMaxBytes = 32 << 20
+	etagMaxBody  = 2 << 20
+)
 
 // etagEntry is a GET's last 200: its validator and body.
 type etagEntry struct {
+	key  string
 	etag string
 	body []byte
-	seq  uint64
 }
 
 // etagCache remembers the ETag and body of each REST GET, so the next
 // read of the same URL asks If-None-Match: a 304 costs no rate limit
-// and carries no body.
+// and carries no body. It is a least-recently-used cache: each read of
+// an entry (its If-None-Match, answered 304 or not) moves it to the
+// front, so the stable URLs a refresh asks every time stay while one-off
+// reads age out.
 type etagCache struct {
-	mu  sync.Mutex
-	m   map[string]etagEntry
-	seq uint64
+	mu    sync.Mutex
+	m     map[string]*list.Element // of etagEntry
+	order list.List                // front: most recently used
+	bytes int
 }
 
 func (c *etagCache) get(key string) (etagEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e, ok := c.m[key]
-	return e, ok
+	el, ok := c.m[key]
+	if !ok {
+		return etagEntry{}, false
+	}
+	c.order.MoveToFront(el)
+	return el.Value.(etagEntry), true
 }
 
 func (c *etagCache) put(key, etag string, body []byte) {
-	if etag == "" {
-		return
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil {
-		c.m = map[string]etagEntry{}
+		c.m = map[string]*list.Element{}
 	}
-	if len(c.m) >= etagMax {
-		// drop the older half: cheap, and a refresh's working set fits
-		cut := c.seq - uint64(etagMax/2)
-		for k, e := range c.m {
-			if e.seq <= cut {
-				delete(c.m, k)
-			}
-		}
+	if el, ok := c.m[key]; ok {
+		// replaced, or dropped: an old validator would only earn a 200
+		c.remove(el)
 	}
-	c.seq++
-	c.m[key] = etagEntry{etag: etag, body: body, seq: c.seq}
+	if etag == "" || len(body) > etagMaxBody {
+		return
+	}
+	for c.order.Len() > 0 && (c.order.Len() >= etagMax || c.bytes+len(body) > etagMaxBytes) {
+		c.remove(c.order.Back())
+	}
+	c.m[key] = c.order.PushFront(etagEntry{key: key, etag: etag, body: body})
+	c.bytes += len(body)
+}
+
+// size is the entries held and the bytes of their bodies.
+func (c *etagCache) size() (entries, bytes int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.m), c.bytes
+}
+
+// remove drops one entry; c.mu is held.
+func (c *etagCache) remove(el *list.Element) {
+	e := c.order.Remove(el).(etagEntry)
+	delete(c.m, e.key)
+	c.bytes -= len(e.body)
 }
 
 // sharedKey is the context key of a Shared.
@@ -146,7 +178,8 @@ func (c *GitHub) getCached(ctx context.Context, rawURL, accept string) ([]byte, 
 }
 
 // getCachedIn is getCached through the given ETag cache. Every cache
-// is in memory only: nothing a GET answered is written to disk.
+// is in memory only: nothing a GET answered is written to disk. A body
+// over etagMaxBody is not kept, so that URL is read unconditionally.
 func (c *GitHub) getCachedIn(ctx context.Context, etags *etagCache, rawURL, accept string) ([]byte, error) {
 	key := accept + " " + rawURL
 	var hdr map[string]string

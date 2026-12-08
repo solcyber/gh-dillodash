@@ -165,6 +165,24 @@ query($owner: String!, $name: String!, $label: String!, $first: Int!) {
   }
 }`
 
+// issueBodiesWithLabelQuery is issuesWithLabelQuery without the
+// comments: for a reader of the issue bodies alone (the release leases),
+// a hundred comments an issue is most of the answer's size and cost.
+const issueBodiesWithLabelQuery = `
+query($owner: String!, $name: String!, $label: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    issues(states: OPEN, first: $first, labels: [$label],
+           orderBy: {field: UPDATED_AT, direction: DESC}) {
+      totalCount
+      nodes {
+        number title body state updatedAt createdAt
+        author { login }
+        labels(first: 10) { nodes { name } }
+      }
+    }
+  }
+}`
+
 const prCommentsQuery = `
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -237,8 +255,9 @@ query($owner: String!, $name: String!, $number: Int!) {
 // Application releases: every repo releases by an approved PR into the
 // production branch. The branch names travel as variables — $prod and
 // $stage for pullRequests(baseRefName:), $prodRef and $stageRef (their
-// refs/heads/ forms) for ref(qualifiedName:). Open PRs into prod plus
-// the few most recently merged; one query per repo, so a slow repo
+// refs/heads/ forms) for ref(qualifiedName:). The 20 most recently
+// updated open PRs into prod (a repo with more is warned about: Unlisted)
+// plus the few most recently merged; one query per repo, so a slow repo
 // cannot time out the others. openNums and mergedNums are the same two
 // lists by number alone: GitHub nulls a PR's whole node when one of its
 // fields fails, and the number at the same place names the PR, so

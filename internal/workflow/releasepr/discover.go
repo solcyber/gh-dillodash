@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,46 +25,85 @@ type cacheFile struct {
 	Repos []string `json:"repos"`
 }
 
+// discoverRetry is how long a discovery that failed, or could not read
+// every repo's rulesets, waits before it is tried again: a broken read
+// should not cost the org's repo list and a rulesets read per repo on
+// every refresh.
+const discoverRetry = 10 * time.Minute
+
 // repoNames is the enrolled repos: the config's list, or discovery (the
 // org's repos, each one's rulesets) cached in memory and on disk for
-// DiscoverTTLSecs. A failed discovery keeps the last list and warns.
+// DiscoverTTLSecs. A failed discovery keeps the last list, warns, and
+// waits discoverRetry before it tries again; a repo whose rulesets
+// could not be read is left out (or kept, when the last list had it)
+// with a warning, and the rest are enrolled.
 func (w *Workflow) repoNames(ctx context.Context, gh ghapi.Client, now time.Time) ([]model.Repo, string) {
 	if !w.cfg.Auto {
 		return append([]model.Repo(nil), w.cfg.Repos...), ""
 	}
 	ttl := time.Duration(w.cfg.DiscoverTTLSecs) * time.Second
 	if w.repoCache != nil && now.Sub(w.repoAt) < ttl {
-		return append([]model.Repo(nil), w.repoCache...), ""
+		return append([]model.Repo(nil), w.repoCache...), w.repoWarn
+	}
+	if now.Before(w.repoRetry) {
+		return append([]model.Repo(nil), w.repoCache...), w.repoWarn
 	}
 	if cached, ok := LoadCache(w.cfg.Cache, w.org, ttl, now); ok {
-		w.repoCache, w.repoAt = cached, now
+		w.repoCache, w.repoAt, w.repoWarn = cached, now, ""
 		return append([]model.Repo(nil), cached...), ""
 	}
-	found, err := w.discover(ctx, gh)
+	found, failed, err := w.discover(ctx, gh)
 	if err != nil {
-		if w.repoCache != nil {
-			return append([]model.Repo(nil), w.repoCache...), "release repos not discovered: " + err.Error()
+		warn := "release repos not discovered: " + err.Error()
+		if ctx.Err() == nil {
+			// a refresh cut short is not a failed discovery: the next
+			// one tries again
+			w.repoRetry, w.repoWarn = now.Add(discoverRetry), warn
 		}
-		return nil, "release repos not discovered: " + err.Error()
+		return append([]model.Repo(nil), w.repoCache...), warn
 	}
-	w.repoCache, w.repoAt = found, now
+	if len(failed) > 0 {
+		// the repos read are enrolled; one the last list had stays
+		// enrolled while its rulesets cannot be read. Not saved: the
+		// discovery runs again in discoverRetry.
+		had := map[model.Repo]bool{}
+		for _, r := range w.repoCache {
+			had[r] = true
+		}
+		for _, name := range failed {
+			if r := (model.Repo{Owner: w.org, Name: name}); had[r] {
+				found = append(found, r)
+			}
+		}
+		sort.Slice(found, func(i, j int) bool { return found[i].Name < found[j].Name })
+		w.repoCache, w.repoAt = found, now
+		w.repoRetry = now.Add(discoverRetry)
+		if ttl > discoverRetry {
+			w.repoAt = now.Add(discoverRetry - ttl)
+		}
+		w.repoWarn = fmt.Sprintf("the rulesets of %d repos could not be read (%s): they are not discovered as release repos", len(failed), strings.Join(failed, ", "))
+		return append([]model.Repo(nil), found...), w.repoWarn
+	}
+	w.repoCache, w.repoAt, w.repoWarn = found, now, ""
 	SaveCache(w.cfg.Cache, w.org, found, now)
 	return append([]model.Repo(nil), found...), ""
 }
 
 // discover lists the org's repos and reads each non-archived one's
-// rulesets.
-func (w *Workflow) discover(ctx context.Context, gh ghapi.Client) ([]model.Repo, error) {
+// rulesets. A repo whose rulesets could not be read is skipped and named
+// in failed; a rate limit, or the repo list, fails the discovery.
+func (w *Workflow) discover(ctx context.Context, gh ghapi.Client) ([]model.Repo, []string, error) {
 	if w.org == "" {
-		return nil, errors.New("no org to discover release repos in")
+		return nil, nil, errors.New("no org to discover release repos in")
 	}
 	repos, err := gh.OrgRepos(ctx, w.org)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// one rulesets read per repo, eight at a time, so an org of a few
 	// dozen repos does not hold up the first refresh
 	byName := map[string][]model.Ruleset{}
+	var failed []string
 	var mu sync.Mutex
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(8)
@@ -75,7 +115,13 @@ func (w *Workflow) discover(ctx context.Context, gh ghapi.Client) ([]model.Repo,
 		g.Go(func() error {
 			rs, err := gh.Rulesets(gctx, model.Repo{Owner: w.org, Name: name})
 			if err != nil {
-				return fmt.Errorf("%s rulesets: %w", name, err)
+				if ghapi.IsRateLimit(err) || ctx.Err() != nil {
+					return fmt.Errorf("%s rulesets: %w", name, err)
+				}
+				mu.Lock()
+				failed = append(failed, name)
+				mu.Unlock()
+				return nil
 			}
 			mu.Lock()
 			byName[name] = rs
@@ -84,9 +130,10 @@ func (w *Workflow) discover(ctx context.Context, gh ghapi.Client) ([]model.Repo,
 		})
 	}
 	if err := g.Wait(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return ReposFrom(w.org, w.cfg.Ruleset, repos, byName), nil
+	sort.Strings(failed)
+	return ReposFrom(w.org, w.cfg.Ruleset, repos, byName), failed, nil
 }
 
 // ReposFrom is the enrolled repos: not archived, and a ruleset named

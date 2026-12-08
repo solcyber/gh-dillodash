@@ -119,14 +119,14 @@ func ParseLeases(body, owner string, issue int, now time.Time) (map[string]*Leas
 	return out, notes
 }
 
-// leases reads the live leases from the open issues carrying
-// lease_label. No label configured, or a failed read, is no leases: the
+// leases reads the live leases from the bodies of the open issues
+// carrying lease_label (their comments are not read). No label configured, or a failed read, is no leases: the
 // row then says nothing about one (the error is the caller's to warn).
 func (w *Workflow) leases(ctx context.Context, gh ghapi.Client, now time.Time) (map[string]*Lease, []string, error) {
 	if w.cfg.LeaseLabel == "" || w.leaseRepo.IsZero() {
 		return nil, nil, nil
 	}
-	issues, err := gh.IssuesWithLabel(ctx, w.leaseRepo, w.cfg.LeaseLabel, 5)
+	issues, err := gh.IssueBodiesWithLabel(ctx, w.leaseRepo, w.cfg.LeaseLabel, 5)
 	if err != nil {
 		return nil, nil, err
 	}

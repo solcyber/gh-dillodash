@@ -125,8 +125,10 @@ type Client struct {
 	Branches map[model.Repo][]string
 	// Orgs are OrgRepos' answers.
 	Orgs map[string][]model.RepoListing
-	// RepoRulesets are Rulesets' answers.
+	// RepoRulesets are Rulesets' answers; RulesetFail makes one repo's
+	// Rulesets fail (Fail["rulesets"] fails every repo).
 	RepoRulesets map[model.Repo][]model.Ruleset
+	RulesetFail  map[model.Repo]error
 	// Envs are Environments' answers; EnvReads counts the reads.
 	Envs     map[model.Repo][]model.Environment
 	EnvReads int
@@ -545,6 +547,23 @@ func (f *Client) PRComments(ctx context.Context, repo model.Repo, number int) ([
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]model.Comment(nil), f.Comments[model.Ident{Repo: repo, Number: number}]...), nil
+}
+
+// IssueBodiesWithLabel serves Labelled as IssuesWithLabel does, without
+// their comments. It counts (and fails) as the same "labelled" read: one
+// GraphQL request either way.
+func (f *Client) IssueBodiesWithLabel(ctx context.Context, repo model.Repo, label string, first int) ([]*model.Issue, error) {
+	full, err := f.IssuesWithLabel(ctx, repo, label, first)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.Issue, len(full))
+	for i, is := range full {
+		cp := *is
+		cp.Comments = model.Comments{}
+		out[i] = &cp
+	}
+	return out, nil
 }
 
 // IssuesWithLabel serves Labelled, at most first of them.
@@ -1038,6 +1057,14 @@ func (f *Client) Compare(ctx context.Context, repo model.Repo, base, head string
 	return f.Compares[base+"..."+head], nil
 }
 
+// CompareCounts serves Compares["base...head"] as Compare does, its
+// commits dropped. It counts (and fails) as the same "compare" read.
+func (f *Client) CompareCounts(ctx context.Context, repo model.Repo, base, head string) (ghapi.CompareResult, error) {
+	c, err := f.Compare(ctx, repo, base, head)
+	c.Commits = nil
+	return c, err
+}
+
 // MergedSince serves Sinces[repo], keeping only the PRs merged after
 // since.
 func (f *Client) MergedSince(ctx context.Context, repo model.Repo, first, stage string, since time.Time) (ghapi.Since, error) {
@@ -1123,6 +1150,9 @@ func (f *Client) Rulesets(ctx context.Context, repo model.Repo) ([]model.Ruleset
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.RulesetFail[repo]; err != nil {
+		return nil, err
+	}
 	return append([]model.Ruleset(nil), f.RepoRulesets[repo]...), nil
 }
 

@@ -1,12 +1,14 @@
 package ghapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -176,13 +178,22 @@ func (c *GitHub) PRComments(ctx context.Context, repo model.Repo, number int) ([
 // IssuesWithLabel is the open issues carrying label, newest first, with
 // their last 100 comments. first <= 0 means 10.
 func (c *GitHub) IssuesWithLabel(ctx context.Context, repo model.Repo, label string, first int) ([]*model.Issue, error) {
+	return c.issuesWithLabel(ctx, issuesWithLabelQuery, repo, label, first)
+}
+
+// IssueBodiesWithLabel is IssuesWithLabel without the comments.
+func (c *GitHub) IssueBodiesWithLabel(ctx context.Context, repo model.Repo, label string, first int) ([]*model.Issue, error) {
+	return c.issuesWithLabel(ctx, issueBodiesWithLabelQuery, repo, label, first)
+}
+
+func (c *GitHub) issuesWithLabel(ctx context.Context, query string, repo model.Repo, label string, first int) ([]*model.Issue, error) {
 	if first <= 0 {
 		first = 10
 	}
 	vars := repoVars(repo)
 	vars["label"] = label
 	vars["first"] = first
-	data, errs, err := c.graphql(ctx, issuesWithLabelQuery, vars)
+	data, errs, err := c.graphql(ctx, query, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -535,6 +546,18 @@ func (c *GitHub) PRDiff(ctx context.Context, repo model.Repo, number int) (strin
 // Compare is REST compare base...head: how far head is ahead, and its
 // commits (the first page, up to 250).
 func (c *GitHub) Compare(ctx context.Context, repo model.Repo, base, head string) (CompareResult, error) {
+	return c.compare(ctx, repo, base, head, 250)
+}
+
+// CompareCounts is Compare with one commit a page: the counts are on
+// every page, so a reader of the counts alone (the stale-approval ahead
+// count) does not download 250 commits. GitHub still lists the changed
+// files on a compare's first page.
+func (c *GitHub) CompareCounts(ctx context.Context, repo model.Repo, base, head string) (CompareResult, error) {
+	return c.compare(ctx, repo, base, head, 1)
+}
+
+func (c *GitHub) compare(ctx context.Context, repo model.Repo, base, head string, perPage int) (CompareResult, error) {
 	var raw struct {
 		AheadBy      int `json:"ahead_by"`
 		BehindBy     int `json:"behind_by"`
@@ -549,7 +572,7 @@ func (c *GitHub) Compare(ctx context.Context, repo model.Repo, base, head string
 			} `json:"parents"`
 		} `json:"commits"`
 	}
-	path := repoPath(repo, "compare/"+url.PathEscape(base)+"..."+url.PathEscape(head)+"?per_page=250")
+	path := repoPath(repo, "compare/"+url.PathEscape(base)+"..."+url.PathEscape(head)+"?per_page="+strconv.Itoa(perPage))
 	if err := c.restJSON(ctx, http.MethodGet, path, nil, &raw); err != nil {
 		return CompareResult{}, err
 	}
@@ -641,10 +664,20 @@ func (c *GitHub) Environments(ctx context.Context, repo model.Repo) ([]model.Env
 }
 
 // Rulesets is the rulesets that apply to a repo (org and repo sourced).
+// Discovery reads it for every repo of an organization, so, like
+// Environments, a repeat is a conditional request through discovery's
+// own ETag cache.
 func (c *GitHub) Rulesets(ctx context.Context, repo model.Repo) ([]model.Ruleset, error) {
-	var out []model.Ruleset
-	if err := c.restJSON(ctx, http.MethodGet, repoPath(repo, "rulesets"), nil, &out); err != nil {
+	body, err := c.getCachedIn(ctx, &c.discEtags, c.restURL(repoPath(repo, "rulesets")), acceptJSON)
+	if err != nil {
 		return nil, err
+	}
+	var out []model.Ruleset
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, &Error{Method: http.MethodGet, URL: repoPath(repo, "rulesets"), Message: "bad response: " + err.Error()}
 	}
 	return out, nil
 }

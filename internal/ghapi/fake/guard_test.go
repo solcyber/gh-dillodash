@@ -82,10 +82,10 @@ func TestWithAllowedReposRefusesEveryWrite(t *testing.T) {
 func TestWithAllowedReposCoversEveryWrite(t *testing.T) {
 	reads := map[string]bool{
 		"Whoami": true, "TeamMember": true, "ListOpen": true, "ListRequested": true, "LastRate": true, "PRDetail": true, "PRHead": true,
-		"IssueDetail": true, "FindNumber": true, "AssignableUsers": true, "PRComments": true, "IssuesWithLabel": true,
+		"IssueDetail": true, "FindNumber": true, "AssignableUsers": true, "PRComments": true, "IssuesWithLabel": true, "IssueBodiesWithLabel": true,
 		"WaitingRuns": true, "RepoWaitingRuns": true, "PendingDeployments": true, "Deployments": true, "DeploymentStatuses": true, "JobLogs": true,
 		"WorkflowRuns": true, "WorkflowFileRuns": true, "WorkflowHeadRuns": true, "WorkflowBranchRuns": true, "RunJobs": true, "PRFiles": true, "PRDiff": true,
-		"Compare": true, "TagRefs": true, "BranchRefs": true, "MergedSince": true, "BranchRules": true, "ListRequestedOrgs": true, "OrgRepos": true, "Rulesets": true, "Environments": true, "FileContents": true, "DirFiles": true,
+		"Compare": true, "CompareCounts": true, "TagRefs": true, "BranchRefs": true, "MergedSince": true, "BranchRules": true, "ListRequestedOrgs": true, "OrgRepos": true, "Rulesets": true, "Environments": true, "FileContents": true, "DirFiles": true,
 		"Fortress": true, "ReleasePRs": true, "RepoLabels": true,
 		"PromoteSearch": true, "ListOpenInto": true, "IsAncestor": true, "PRCommits": true, "CommitChange": true, "BlobAt": true, "BlobBase64": true, "BranchHead": true,
 	}
