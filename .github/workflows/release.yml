@@ -4,36 +4,54 @@ on:
     tags: ["v*"]
 permissions:
   contents: read
+# Actions are pinned to a commit (the tag in the comment); dependabot
+# moves both together. The build action runs with write, id-token and
+# attestation permissions: a tag or branch moved under it could ship a
+# binary self-update trusts, so it above all is never referenced by name.
 jobs:
-  # a tag never ships a red tree: the same matrix as ci must pass first
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # the tag's commit is on main, and its CHANGELOG section exists: checked
+  # before anything is built
+  gate:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race ./... -count=1
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the tag is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME is not on main: tag a commit on main"; exit 1; }
+      - name: CHANGELOG.md has the version's section
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          grep -q "^## \[${TAG#v}\]" CHANGELOG.md || {
+            echo "::error::CHANGELOG.md has no section for ${TAG#v}"; exit 1; }
+  # a tag never ships a tree that fails a check: all of ci.yml runs first
+  ci:
+    needs: gate
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
   release:
-    needs: test
+    needs: ci
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: cli/gh-extension-precompile@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cli/gh-extension-precompile@76961aa3bd1123d0a6fd42d0a41aca0696937c39 # v2.2.0
         with:
           go_version_file: go.mod
           generate_attestations: true
-          # this replaces the action's own -ldflags="-s -w", so both flags
-          # are repeated here next to the version stamp
+          # one argument after the action's own flags (it already passes
+          # -trimpath and -ldflags="-s -w"): a later -ldflags wins, so -s -w
+          # are repeated beside the version stamp
           go_build_options: '-ldflags=-s -w -X main.version=${{ github.ref_name }}'
       - name: release notes from CHANGELOG.md
         env:
@@ -44,8 +62,5 @@ jobs:
             /^## / { h = $2; gsub(/[][]/, "", h); on = (h == v); next }
             on { print }
           ' CHANGELOG.md > notes.md
-          if [ -s notes.md ]; then
-            gh release edit "$TAG" --notes-file notes.md
-          else
-            echo "no CHANGELOG section for $TAG; keeping the generated notes"
-          fi
+          test -s notes.md || { echo "::error::no CHANGELOG section for $TAG"; exit 1; }
+          gh release edit "$TAG" --notes-file notes.md

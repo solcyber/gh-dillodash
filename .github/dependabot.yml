@@ -1,10 +1,32 @@
 version: 2
+# Updates wait a few days after a release (cooldown: a compromised release
+# is usually caught and pulled within that), and arrive grouped: one PR per
+# ecosystem a week, not one per module.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      go:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /tools
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      tools:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      actions:
+        patterns: ["*"]
