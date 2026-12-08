@@ -13,11 +13,11 @@ import (
 // reached GitHub. "NOT dispatched" would invite a second run of the same
 // workflow; the status line says it may have gone and looks for the run.
 func TestDispatchTimeoutMayHaveLanded(t *testing.T) {
-	h := newHarness(t)
-	h.load()
 	find, poll := dispatchFindFor, dispatchPollEvery
 	dispatchFindFor, dispatchPollEvery = 200*time.Millisecond, 10*time.Millisecond
 	t.Cleanup(func() { dispatchFindFor, dispatchPollEvery = find, poll })
+	h := newHarness(t)
+	h.load()
 	h.m.cfg.Dispatches = []config.DispatchConfig{
 		{Name: "dry-run freeze", Repo: infra, Workflow: "window.yml", Ref: "main"},
 		{Name: "close a night", Repo: infra, Event: "window-close"},

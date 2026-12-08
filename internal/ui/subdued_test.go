@@ -20,15 +20,15 @@ func TestZTogglesSubdued(t *testing.T) {
 	h.load()
 	fx.Motion = "full"
 	h.key('z')
-	if !fx.Subdued || fx.Motion != "off" || !theme.Gray() || !glyphs.SpinnerStill || canvas.RawFilter == nil {
-		t.Fatalf("on: subdued %v motion %s gray %v still %v", fx.Subdued, fx.Motion, theme.Gray(), glyphs.SpinnerStill)
+	if !fx.Subdued() || fx.Motion != "off" || !theme.Gray() || !glyphs.SpinnerStill || canvas.RawFilter == nil {
+		t.Fatalf("on: subdued %v motion %s gray %v still %v", fx.Subdued(), fx.Motion, theme.Gray(), glyphs.SpinnerStill)
 	}
 	if !strings.Contains(h.m.status, "subdued") {
 		t.Errorf("the status says so: %q", h.m.status)
 	}
 	h.key('z')
-	if fx.Subdued || fx.Motion != "full" || theme.Gray() || glyphs.SpinnerStill || canvas.RawFilter != nil {
-		t.Fatalf("off: subdued %v motion %s gray %v still %v", fx.Subdued, fx.Motion, theme.Gray(), glyphs.SpinnerStill)
+	if fx.Subdued() || fx.Motion != "full" || theme.Gray() || glyphs.SpinnerStill || canvas.RawFilter != nil {
+		t.Fatalf("off: subdued %v motion %s gray %v still %v", fx.Subdued(), fx.Motion, theme.Gray(), glyphs.SpinnerStill)
 	}
 	// SetSubdued twice is once: off still restores the original mode
 	fx.Motion = "off"
@@ -88,12 +88,12 @@ func TestSubduedClockAndWake(t *testing.T) {
 }
 
 func TestMinuteFormats(t *testing.T) {
-	t.Cleanup(func() { fx.Subdued = false })
-	fx.Subdued = false
+	t.Cleanup(func() { fx.SetSubdued(false) })
+	fx.SetSubdued(false)
 	if fx.Countdown(275*time.Second) != "4:35" || fx.Since(222*time.Second) != "3:42" || fx.Secs(42) != "42s" {
 		t.Error("plain: m:ss and seconds")
 	}
-	fx.Subdued = true
+	fx.SetSubdued(true)
 	cases := map[string]string{
 		fx.Countdown(275 * time.Second): "5m", fx.Countdown(240 * time.Second): "4m", fx.Countdown(0): "0m",
 		fx.Since(222 * time.Second): "3m", fx.Since(30 * time.Second): "0m",
@@ -116,11 +116,11 @@ func TestZOverTheHelp(t *testing.T) {
 		t.Fatal("? opens the help")
 	}
 	h.key('z')
-	if !fx.Subdued || h.m.overlay == "" {
-		t.Errorf("z over the help: subdued %v, help %q", fx.Subdued, h.m.overlay)
+	if !fx.Subdued() || h.m.overlay == "" {
+		t.Errorf("z over the help: subdued %v, help %q", fx.Subdued(), h.m.overlay)
 	}
 	h.key('z')
-	if fx.Subdued {
+	if fx.Subdued() {
 		t.Error("z again: off")
 	}
 	SetSubdued(true)

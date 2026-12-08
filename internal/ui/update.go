@@ -28,6 +28,10 @@ type Updater interface {
 // conditional request, free when nothing changed.
 const buildCheckEverySecs = 30 * 60
 
+// downloadTries bounds the background install's downloads of one
+// release that keep failing.
+const downloadTries = 3
+
 // buildCheckMsg carries a finished build check back to the UI loop.
 type buildCheckMsg struct{ st selfupdate.Status }
 
@@ -85,10 +89,24 @@ func (m *Model) applyBuildInstall(res selfupdate.Result) {
 	switch {
 	case res.Err != nil:
 		m.installErr = fmt.Sprintf("dillodash %s NOT installed: %s", res.Version, res.Err)
-		m.fail(m.installErr)
 		if errors.Is(res.Err, selfupdate.ErrDownload) {
-			m.installTried = "" // a dropped download is retried at the next check; a refusal is not
+			// a dropped download is retried at the next check, up to
+			// downloadTries for one release (one that never downloads, an
+			// asset over the size bound, would otherwise be fetched whole
+			// every check); a refusal is not retried at all
+			if m.dlFailsFor != res.Version {
+				m.dlFailsFor, m.dlFails = res.Version, 0
+			}
+			if !strings.Contains(res.Err.Error(), "network error") {
+				m.dlFails++ // an offline laptop's checks are not tries of the release
+			}
+			if m.dlFails < downloadTries {
+				m.installTried = ""
+			} else {
+				m.installErr += fmt.Sprintf(" (%d tries; not again for this release — by hand: %s)", m.dlFails, selfupdate.ManualHint)
+			}
 		}
+		m.fail(m.installErr)
 		if notes != "" {
 			m.lastMsg += " — " + notes
 		}

@@ -115,6 +115,7 @@ func (m *Model) applyPoll(out *pollResult) {
 	switch {
 	case out.limited:
 		m.backoff.RateLimit(out.retryAt)
+		m.holdSeq = m.msgSeq
 		wait := m.backoff.RateLimitWait(clock.Now())
 		m.pollWarn("rate limited — live progress paused until " + clock.Now().Add(wait).Local().Format("15:04:05"))
 		m.nextPollAt = fx.Now() + wait.Seconds() + 1

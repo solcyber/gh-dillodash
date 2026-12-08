@@ -21,6 +21,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
@@ -39,10 +40,18 @@ const (
 // Motion is "full" or "off".
 var Motion = "full"
 
-// Subdued is the subdued mode (ui.SetSubdued): motion off, grayscale,
+// subdued is the subdued mode (ui.SetSubdued): motion off, grayscale,
 // spinners still and every on-screen time to the minute, so a dashboard
-// left open changes at most once a minute unless its data does.
-var Subdued = false
+// left open changes at most once a minute unless its data does. Atomic:
+// z flips it on the UI goroutine while an action or the refresh worker
+// formats a time with it (deploys.FmtSecs).
+var subdued atomic.Bool
+
+// Subdued reports subdued mode.
+func Subdued() bool { return subdued.Load() }
+
+// SetSubdued sets the flag alone; ui.SetSubdued is the whole switch.
+func SetSubdued(on bool) { subdued.Store(on) }
 
 // Ambient is set by the app every frame: whether ambient effects play.
 var Ambient = false
@@ -466,7 +475,7 @@ func BurstCells(t float64, y0, x0 int, style string, n int) []Cell {
 // cut), or in subdued mode whole minutes rounded up ("5m"), so it changes
 // once a minute, on the minute the idle loop wakes for.
 func Countdown(d time.Duration) string {
-	if Subdued {
+	if Subdued() {
 		s := max(0, int(math.Ceil(d.Seconds()-0.0005)))
 		return strconv.Itoa((s+59)/60) + "m"
 	}
@@ -478,7 +487,7 @@ func Countdown(d time.Duration) string {
 // mode whole minutes ("3m").
 func Since(d time.Duration) string {
 	s := max(0, int(d.Seconds()))
-	if Subdued {
+	if Subdued() {
 		return strconv.Itoa(s/60) + "m"
 	}
 	return strconv.Itoa(s/60) + ":" + twoDigits(s%60)
@@ -487,7 +496,7 @@ func Since(d time.Duration) string {
 // Secs is a short wait as the screen shows it: "42s", or in subdued mode
 // whole minutes rounded up ("1m").
 func Secs(n int) string {
-	if Subdued {
+	if Subdued() {
 		return strconv.Itoa((max(0, n)+59)/60) + "m"
 	}
 	return strconv.Itoa(n) + "s"

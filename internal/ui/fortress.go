@@ -178,7 +178,7 @@ func (m *Model) fortressTickMS() int {
 	switch {
 	case m.fx.Active():
 		base = fx.FrameMS
-	case m.animating && !fx.Subdued:
+	case m.animating && !fx.Subdued():
 		base = TickMS
 	case m.ambient:
 		base = fx.AmbientMS

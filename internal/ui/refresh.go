@@ -30,8 +30,9 @@ type refreshResult struct {
 	hasFortress bool
 	detail      any
 	detailErr   string
-	keepCI      bool // CI met the rate limit: the last clusters stay
-	orgShort    bool // the org search fell short: the next refresh reads the requested repos beside it
+	detailID    model.Ident // the detail the worker read (detailErr names it)
+	keepCI      bool        // CI met the rate limit: the last clusters stay
+	orgShort    bool        // the org search fell short: the next refresh reads the requested repos beside it
 	err         string
 	retryAt     time.Time
 }
@@ -427,6 +428,7 @@ func (m *Model) refresh(again bool) {
 		}
 		out.warn = strings.Join(warns, "; ")
 		if detailNumber != 0 {
+			out.detailID = model.Ident{Repo: detailRepo, Number: detailNumber}
 			if derr != nil {
 				if e, ok := ghapi.AsError(derr); ok && e.IsRateLimit() {
 					out.err, out.retryAt = derr.Error(), e.RetryAt
@@ -572,12 +574,15 @@ func (m *Model) applyRefresh(out *refreshResult) {
 			m.listOnlyErr = out.err
 		}
 		m.fail(out.err)
+		m.refreshErrSeq = m.msgSeq
 		now := clock.Now()
 		until := m.backoff.Fail(now, out.retryAt)
 		if out.retryAt.IsZero() {
 			if t := fx.Now() + until.Sub(now).Seconds(); t < m.nextRefreshAt {
 				m.nextRefreshAt = t
 			}
+		} else {
+			m.holdSeq = m.msgSeq // the hold says it better than the error
 		}
 	} else {
 		// a clean refresh means the wall has lifted, unless a workflow
@@ -585,6 +590,7 @@ func (m *Model) applyRefresh(out *refreshResult) {
 		m.backoff.OK()
 		if !out.retryAt.IsZero() {
 			m.backoff.RateLimit(out.retryAt)
+			m.holdSeq = m.msgSeq
 		}
 		m.loaded = true
 		// the list-only pass already cascaded the rows in: this one only
@@ -614,7 +620,10 @@ func (m *Model) applyRefresh(out *refreshResult) {
 			m.fortress.data = out.fortress
 		}
 		m.refilter()
-		if !spoke {
+		if m.msgSeq == m.refreshErrSeq {
+			// a refresh's own error is over (nothing was said since); an
+			// action's stays until a newer message or a key: the refresh
+			// the action set off lands right after its error
 			m.errText = ""
 		}
 		// a restart's place outranks the head of "your turn" (until a
@@ -647,7 +656,13 @@ func (m *Model) applyRefresh(out *refreshResult) {
 			m.detailVer++
 		}
 		if out.detailErr != "" && m.detail != nil {
-			m.errText = fmt.Sprintf("couldn't refresh %s: %s", m.detailRef(), out.detailErr)
+			// the item the worker read, which may not be the one open now
+			// (not fail: an action's spinner is back once the error goes)
+			m.errText = fmt.Sprintf("couldn't refresh %s: %s", m.where(out.detailID.Repo, out.detailID.Number), out.detailErr)
+			m.errAt = fx.Now()
+			m.lastMsg = m.errText
+			m.msgSeq++
+			m.refreshErrSeq = m.msgSeq
 		}
 		m.warn = out.warn
 		if note := m.governNote(); note != "" {

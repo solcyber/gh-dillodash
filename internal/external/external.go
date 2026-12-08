@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"github.com/solcyber/gh-dillodash/internal/text"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -233,6 +235,88 @@ func pagerFromEnv() ([]string, error) {
 		return nil, fmt.Errorf("%s %q: %w", name, p, err)
 	}
 	return argv, nil
+}
+
+// PagerPrints reports a pager that writes the file straight to the
+// terminal and exits (GH_PAGER=cat, gh's way of paging nothing): what it
+// printed is gone at the dashboard's next frame unless something waits
+// for a key first (HoldForEnter).
+func PagerPrints(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(argv[0]))
+	return strings.TrimSuffix(base, ".exe") == "cat"
+}
+
+// PagerFailure says what went wrong with a pager: a non-zero exit is its
+// own answer (it ran, and the file may well have been read), anything
+// else a start that failed.
+func PagerFailure(argv []string, err error) string {
+	name := "the pager"
+	if len(argv) > 0 {
+		name += " (" + argv[0] + ")"
+	}
+	var st exitStatus
+	if errors.As(err, &st) {
+		return fmt.Sprintf("%s exited with status %d", name, st.ExitCode())
+	}
+	return fmt.Sprintf("couldn't start %s: %s", name, err)
+}
+
+// holdPrompt is what HoldForEnter says under the command's output.
+const holdPrompt = "\n-- press Enter to return to the dashboard --"
+
+// HoldForEnter runs Cmd on the released terminal (Bubble Tea's Exec gives
+// it the terminal through the setters) and then waits for Enter, so the
+// output of a command that prints and exits (a PagerPrints pager) stays
+// up until it is read. Run's error is the command's.
+type HoldForEnter struct {
+	Cmd *exec.Cmd
+	in  io.Reader
+	out io.Writer
+}
+
+// SetStdin, SetStdout and SetStderr set what the command does not set
+// itself, as Bubble Tea's own wrapper does.
+func (h *HoldForEnter) SetStdin(r io.Reader) {
+	h.in = r
+	if h.Cmd.Stdin == nil {
+		h.Cmd.Stdin = r
+	}
+}
+
+func (h *HoldForEnter) SetStdout(w io.Writer) {
+	h.out = w
+	if h.Cmd.Stdout == nil {
+		h.Cmd.Stdout = w
+	}
+}
+
+func (h *HoldForEnter) SetStderr(w io.Writer) {
+	if h.Cmd.Stderr == nil {
+		h.Cmd.Stderr = w
+	}
+}
+
+func (h *HoldForEnter) Run() error {
+	err := h.Cmd.Run()
+	if h.out != nil && h.in != nil {
+		_, _ = io.WriteString(h.out, holdPrompt)
+		// a byte at a time: a buffered read would take what is typed
+		// after Enter away from the dashboard
+		b := make([]byte, 1)
+		for empty := 0; empty < 100; {
+			n, rerr := h.in.Read(b)
+			if rerr != nil || n == 1 && b[0] == '\n' {
+				break
+			}
+			if n == 0 {
+				empty++ // a reader that returns nothing must not spin forever
+			}
+		}
+	}
+	return err
 }
 
 // firstEnv is the first non-empty variable of the names.
