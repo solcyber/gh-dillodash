@@ -1,5 +1,81 @@
 # Changelog
 
+## [2.19.0] — 2026-12-08
+
+A second pass over everything the first one did not reach: what the
+status line says while GitHub holds the refresh, how config pull and
+update treat hosts, symlinks and other installs, and how text is
+measured, cut and rendered.
+
+### Fixed
+
+- **An action's result shows during a rate-limit hold.** While GitHub
+  held the refresh, the status line said so and nothing else: an action
+  (which is never held) ran with no spinner, and its result or error
+  went unseen. They come first now; the hold shows when nothing newer
+  is up.
+- **An action's error outlives the refresh it starts.** `D` and the
+  handoff refresh right after failing, and that refresh wiped the error.
+  A refresh takes back only its own error; a key puts an error away once
+  it has been up a moment. "couldn't refresh #N" names the item that was
+  read, not whichever is open when the answer lands.
+- **X's run follower waits its turn.** For up to 45 minutes it wrote over
+  later actions' spinners, results and errors, and tagged its messages
+  with their rows. It speaks when the line is free, about no row.
+- **The diff view re-wrapped every frame**; a one-row list showed its
+  section header instead of the selected row; `D` and `x` read the
+  selection twice; `z` raced the deploy reads.
+- **Pagers:** a pager that ran and exited non-zero is said as such, not
+  "couldn't start"; with `GH_PAGER=cat` the output waits for Enter.
+- **A download that always fails** is tried three times per release, not
+  every 30 minutes forever; an offline check is not a try.
+- **`config pull` remembers the host** it pulled from (`--host`), and a
+  bare pull, `config check` and the dashboard's freshness check read the
+  config there. A config pulled from github.com keeps the stamp older
+  releases read.
+- **`update` brings every install current**, not only the running one: a
+  stale gh extension beside a current binary is replaced too.
+- **A symlinked config or binary stays a symlink:** pulls and updates
+  write through to its target and keep its mode.
+- `config pull --host H owner/repo --force` (a word between flags)
+  works; `config check` prints each warning once; the SSH font hint
+  prints once; an org config file that carries a pulled-from header no
+  longer reads as "edited" on every pull; two backups in one second no
+  longer collide; on Windows a `.prev` that is still running no longer
+  blocks the next update.
+- **Editors and pagers on Windows:** `EDITOR=C:\tools\vim.exe` keeps its
+  backslashes; an unparsable `PAGER` warns instead of falling back
+  silently; an unknown `DILLODASH_AUTO_UPDATE` value warns.
+- **Config:** `waiting_runs` `repos = []` and `cache = ""` warn (they
+  were taken silently); a `0` for a duration that means the default
+  says so.
+- **Markdown:** a comment in a PR template no longer swallows the text
+  after it, and one that shows an example fence collapses whole; an
+  inline ```` ```cmd``` ```` no longer opens a code block; link URLs keep
+  their parentheses; tables with `|--|` separators render as tables;
+  HTML lines and long fence labels wrap to the width.
+- **Widths:** a tab or control character in a title is measured as it is
+  drawn, so later columns stay on the row; Indic conjuncts, combining
+  marks and emoji are measured and cut by one segmenter; the prompt
+  edits whole characters (an accent or a skin tone no longer splits),
+  and a long pasted reason no longer slows typing.
+- **A maintenance window that starts in the spring-forward gap** opens at
+  the instant the clock really reads, labeled so.
+- At 40 to 60 columns the no-browser notice read `…` alone: it leads with
+  the words now.
+
+### Removed
+
+- Interface methods, options and decoded fields that nothing read (the
+  since-the-cut searches no longer ask for each PR's author).
+
+### Changed
+
+- Fuzz targets for the markdown renderer, the text cutters, config
+  loading and the window and lease parsers run as ordinary tests.
+- The private-terms scanner reads lines of any length.
+- go-gh v2.17.1; grapheme segmentation by clipperhouse/uax29.
+
 ## [2.18.0] — 2026-12-08
 
 A rate limit or a refresh cut short keeps what was on screen; reads stop
