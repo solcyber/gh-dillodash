@@ -23,6 +23,7 @@ const maxRunChoices = 12
 
 // runTargets is every run x may act on for the selection or the open PR.
 func (m *Model) runTargets(app *lockedApp) []workflow.RunTarget {
+	app = app.pinned() // the workflows' runs and the PR's are of one selection
 	out := m.wf.RunTargets(app)
 	seen := map[int64]bool{}
 	for _, t := range out {
@@ -320,9 +321,9 @@ func (m *Model) runLogs(app *lockedApp, t workflow.RunTarget) {
 		app.Fail("couldn't write the log: " + werr.Error())
 		return
 	}
-	pager := external.PagerCommand()
-	if err := app.RunExternal(append(pager, path)); err != nil {
-		app.Fail(fmt.Sprintf("couldn't start the pager (%s): %s", pager[0], err))
+	pager := append(external.PagerCommand(), path)
+	if err := m.RunPager(pager); err != nil {
+		app.Fail(external.PagerFailure(pager, err))
 		return
 	}
 	m.mu.Lock()

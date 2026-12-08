@@ -123,8 +123,28 @@ func (m *Model) OpenDetail(repo model.Repo, number int, kind string, listed any)
 	m.openItem(repo, number, kind, lp)
 }
 
-// lockedApp is the action goroutine's view of the model.
-type lockedApp struct{ m *Model }
+// lockedApp is the action goroutine's view of the model. pin, when set,
+// is the selection as one read took it (pinned).
+type lockedApp struct {
+	m   *Model
+	pin *pinnedRow
+}
+
+type pinnedRow struct {
+	row workflow.Row
+	ok  bool
+}
+
+// pinned is app with the selection read once: a refresh landing midway
+// may move the cursor, and an action that reads the row in several steps
+// (its own, then a workflow's) must not act on two items.
+func (a *lockedApp) pinned() *lockedApp {
+	if a.pin != nil {
+		return a
+	}
+	row, ok := a.Selected()
+	return &lockedApp{m: a.m, pin: &pinnedRow{row, ok}}
+}
 
 func (a *lockedApp) lock() func() {
 	a.m.mu.Lock()
@@ -180,6 +200,9 @@ func (a *lockedApp) RestartAfterAction()  { defer a.lock()(); a.m.RestartAfterAc
 func (a *lockedApp) CurrentView() string  { defer a.lock()(); return a.m.view }
 func (a *lockedApp) Rows() []workflow.Row { defer a.lock()(); return a.m.rows }
 func (a *lockedApp) Selected() (workflow.Row, bool) {
+	if a.pin != nil {
+		return a.pin.row, a.pin.ok
+	}
 	defer a.lock()()
 	return a.m.Selected()
 }

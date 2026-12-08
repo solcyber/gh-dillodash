@@ -160,7 +160,7 @@ type part struct {
 func (m *Model) clockSegs() []text.Seg {
 	live := m.liveClock()
 	s := m.clockLoc.Dual(clock.Now(), live)
-	if fx.Subdued {
+	if fx.Subdued() {
 		s = m.clockLoc.DualMinutes(clock.Now())
 	}
 	utc, local, _ := strings.Cut(s, " UTC  ")
@@ -231,7 +231,7 @@ func (m *Model) drawHeader(c *canvas.Canvas, w int) {
 	if !refreshing && backoff <= 0 && m.loaded {
 		left := max(0, int(m.nextRefreshAt-fx.Now()))
 		shown := float64(left)
-		if fx.Subdued { // the meter steps with the minutes it shows
+		if fx.Subdued() { // the meter steps with the minutes it shows
 			shown = math.Ceil(shown/60) * 60
 		}
 		segs := []text.Seg{text.S("  next ", "faint")}
@@ -589,18 +589,23 @@ func (m *Model) positionSegs() []text.Seg {
 // drawStatus: the status line (second from the bottom). A message stays
 // up for ToastSecs (types itself in, then fades) or until a newer one
 // replaces it; results are blue, refusals and errors gold (with a shake),
-// and an error stays until something supersedes it.
+// and an error stays until something supersedes it or a key is pressed.
+// GitHub's wall holds the refresh, not the actions: an action's spinner,
+// and an error or a toast said since the wall went up, outrank the hold,
+// which shows whenever nothing newer is up.
 func (m *Model) drawStatus(c *canvas.Canvas, h, w int) {
-	backoff := int(m.backoff.RateLimitWait(clock.Now()).Seconds())
+	hold := m.backoff.RateLimitWait(clock.Now())
+	held := int(hold.Seconds()) > 0
+	fresh := !held || m.msgSeq != m.holdSeq // said since the wall went up
 	age := fx.Now() - m.statusAt
 	var segs []text.Seg
 	switch {
-	case backoff > 0:
-		segs = []text.Seg{text.S(fmt.Sprintf(" %srate limited by GitHub — refresh paused %s; raise refresh_secs if it recurs", glyphs.Ico("warn"), waitText(m.backoff.RateLimitWait(clock.Now()))), "toast.warn")}
-	case m.errText != "":
+	case m.errText != "" && fresh:
 		segs = []text.Seg{text.S(" ", "text"), text.S(" "+glyphs.G("err")+" ", "chip.err"), text.S(" "+m.errText, "toast.warn")}
 	case m.status != "" && m.statusKind == "spin":
 		segs = []text.Seg{text.S(" "+glyphs.SpinnerFrame()+" "+m.status, "spin")}
+	case held && !(fresh && m.status != "" && age < fx.ToastSecs):
+		segs = []text.Seg{text.S(fmt.Sprintf(" %srate limited by GitHub — refresh paused %s; raise refresh_secs if it recurs", glyphs.Ico("warn"), waitText(hold)), "toast.warn")}
 	case m.status != "" && age < fx.ToastSecs:
 		kind := m.statusKind
 		style := "toast." + kind
@@ -834,7 +839,7 @@ func (m *Model) drawHelp(c *canvas.Canvas, h, w int) {
 		m.colorsLegend(label("colors")),
 		[]text.Seg{label("motion"), text.S(string([]rune(glyphs.G("spark"))[min(3, len([]rune(glyphs.G("spark")))-1)])+" ", "num.new"), text.S("new since the last refresh   ", "muted"), text.S("--motion off", "md.inline"), text.S(" stills it all   ", "muted"), text.S("z", "md.inline"), text.S(" subdued", "muted")},
 		nil,
-		[]text.Seg{text.S(fmt.Sprintf("%s %s icons %s %s theme %s %s motion %s %s subdued %s %s refresh every %ds", m.ver, glyphs.G("sep"), glyphs.Active(), glyphs.G("sep"), theme.Current(), glyphs.G("sep"), fx.Motion, glyphs.G("sep"), onOff(fx.Subdued), glyphs.G("sep"), m.cfg.Display.RefreshSecs), "faint")},
+		[]text.Seg{text.S(fmt.Sprintf("%s %s icons %s %s theme %s %s motion %s %s subdued %s %s refresh every %ds", m.ver, glyphs.G("sep"), glyphs.Active(), glyphs.G("sep"), theme.Current(), glyphs.G("sep"), fx.Motion, glyphs.G("sep"), onOff(fx.Subdued()), glyphs.G("sep"), m.cfg.Display.RefreshSecs), "faint")},
 	)
 	if line := m.usageLine(); line != "" {
 		rows = append(rows, []text.Seg{text.S(line, "faint")})
@@ -919,9 +924,10 @@ func (m *Model) drawList(c *canvas.Canvas, h, w int) {
 	n := len(m.rows)
 	m.listVisible = visible
 	// sticky viewport: scroll only when the cursor leaves it, and keep a
-	// section's header in view above its first row
+	// section's header in view above its first row (when there is room
+	// for both: one line shows the row, never the header alone)
 	wantTop := m.selected
-	if m.selected > 0 && m.rows[m.selected-1].Kind == "header" {
+	if m.selected > 0 && visible > 1 && m.rows[m.selected-1].Kind == "header" {
 		wantTop = m.selected - 1
 	}
 	if wantTop < m.listTop {
@@ -1279,8 +1285,9 @@ func splitPath(p string) (dir, base string) {
 
 // drawPatch paints one file's diff.
 func (m *Model) drawPatch(c *canvas.Canvas, h, w int) {
-	if m.patchStamp != (patchStamp{m.fileSel, w}) {
-		m.buildPatchLines(max(20, w-3))
+	// the stamp holds the width the lines were wrapped to, not the screen's
+	if pw := max(20, w-3); m.patchStamp != (patchStamp{m.fileSel, pw}) {
+		m.buildPatchLines(pw)
 	}
 	top := 2
 	visible := max(1, h-4)

@@ -95,7 +95,11 @@ func newHarness(t *testing.T, repos ...model.Repo) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(context.Background(), Options{Config: cfg, GH: gh, Workflows: set, Me: "alice", Host: "github.com", Version: "test"})
+	ctx, cancel := context.WithCancel(context.Background())
+	m := New(ctx, Options{Config: cfg, GH: gh, Workflows: set, Me: "alice", Host: "github.com", Version: "test"})
+	// the background goroutines (a run follower) end with the test, before
+	// any global a test set is put back
+	t.Cleanup(func() { cancel(); m.bg.Wait() })
 	h := &harness{t: t, m: m, gh: gh, msgs: make(chan tea.Msg, 64)}
 	m.sendFn = func(msg tea.Msg) { h.msgs <- msg }
 	// o and y must never start the real browser or clipboard tool from a

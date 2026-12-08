@@ -127,6 +127,8 @@ type Model struct {
 	// status
 	loaded     bool
 	errText    string
+	bg         sync.WaitGroup // background goroutines (goBackground)
+	errAt      float64        // fx.Now() when errText was said: a key read it only once it had been up a moment
 	warn       string
 	status     string
 	statusKind string // "ok" | "warn" | "info"
@@ -139,6 +141,12 @@ type Model struct {
 	// actionRow is the list row the action in flight was started on.
 	actionRow string
 	msgSeq    int // bumped by every status or error message, so a pass can tell a workflow spoke
+	// holdSeq is msgSeq when GitHub's wall last went up: a message since
+	// outranks the hold on the status line (actions are never held)
+	holdSeq int
+	// refreshErrSeq is msgSeq when a refresh put its own error up: the
+	// next clean refresh takes back that error, and no other
+	refreshErrSeq int
 
 	// refresh
 	refreshing bool
@@ -295,6 +303,8 @@ type Model struct {
 	installing       bool
 	installErr       string
 	installTried     string
+	dlFails          int    // downloads of dlFailsFor that failed
+	dlFailsFor       string // the release dlFails counts
 	nextBuildCheckAt float64
 	restartQueued    bool
 	// the config's source (config pull) and a newer blob sha there
@@ -468,12 +478,40 @@ func (m *Model) notice(msg string) {
 var cancelRE = regexp.MustCompile(`^([a-z][a-z -]* )?canceled$`)
 
 func (m *Model) fail(msg string) {
-	m.errText = msg
+	m.errText, m.errAt = msg, fx.Now()
 	m.lastMsg = msg
 	m.msgSeq++
 	m.status = ""
 	m.fx.Start("toast", 0.25, nil)
 	m.fx.Start("toast.shake", 0.3, nil)
+}
+
+// aside says a message from a goroutine that outlives the action that
+// started it (X's run follower) and reports whether it did. It never
+// replaces the spinner of an action running (that action owns the line:
+// the caller says it again later) and never names that action's row.
+// kind is "ok", "warn", "fail" or "info".
+func (m *Model) aside(kind, msg string) bool {
+	switch {
+	case m.action && m.status != "" && m.statusKind == "spin":
+		return false // an action owns the line
+	case m.errText != "":
+		return false // an error is up until it is read: never wiped from aside
+	case m.status != "" && fx.Now()-m.statusAt < fx.ToastSecs:
+		return false // another message's toast is still being read
+	}
+	switch kind {
+	case "ok":
+		m.ok(msg)
+	case "warn":
+		m.notice(msg)
+	case "fail":
+		m.fail(msg)
+	default:
+		m.setStatus(msg)
+	}
+	m.statusRow = ""
+	return true
 }
 
 // celebrate is confetti for a posted approval; a smaller burst for a

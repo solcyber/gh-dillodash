@@ -36,6 +36,11 @@ var ErrInterrupted = errors.New("interrupted")
 // so the context given here is not a signal context: it is the parent
 // of the workers' context, which is canceled when the dashboard ends so
 // a refresh or action in flight stops with it.
+
+// errReadSecs is how long an error is up before a key counts as reading
+// it: one that lands while a key repeats is not read by that key.
+const errReadSecs = 1.5
+
 func Run(ctx context.Context, o Options) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -138,7 +143,7 @@ func (m *Model) baseTickMS() int {
 	if m.fx.Active() {
 		return fx.FrameMS
 	}
-	if m.animating && !fx.Subdued { // subdued: the spinners hold still
+	if m.animating && !fx.Subdued() { // subdued: the spinners hold still
 		return TickMS
 	}
 	if m.animating {
@@ -174,7 +179,7 @@ func (m *Model) idleWakeMS() int {
 	// the fraction of a second until a countdown's next whole second;
 	// subdued, the time until its next whole minute (what it shows)
 	unit := 1.0
-	if fx.Subdued {
+	if fx.Subdued() {
 		unit = 60
 	}
 	frac := func(d float64) float64 {
@@ -202,7 +207,7 @@ func (m *Model) idleWakeMS() int {
 	if m.clockLoc != nil { // the still clock's next whole wall second (minute, subdued)
 		t := clock.Now()
 		into := float64(t.Nanosecond()) / 1e9
-		if fx.Subdued {
+		if fx.Subdued() {
 			into += float64(t.Second())
 		}
 		at(now + frac(unit-into))
@@ -434,6 +439,12 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 	}
 	// any key ends the release launch and still does its own job
 	m.fx.Stop("launch")
+	if m.loaded && fx.Now()-m.errAt >= errReadSecs {
+		// a key is the error read: it goes (e still shows it); before the
+		// first load the list points at it, so it stays; one that landed
+		// under a held key (j/k repeating) stays until a key after it
+		m.errText = ""
+	}
 	if m.overlay != "" {
 		m.overlayKey(k)
 		return nil
@@ -457,7 +468,7 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 		view = "issue"
 	}
 	page := max(1, m.layoutH()-4)
-	app := &lockedApp{m}
+	app := &lockedApp{m: m}
 	if b := lookup(view, k); b != nil && b.Do != nil {
 		if b.Acts && m.listOnly && k.Rune != 'U' {
 			m.notice(m.workflowsHeld())

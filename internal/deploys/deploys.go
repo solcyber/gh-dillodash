@@ -442,7 +442,7 @@ func FmtSecs(d time.Duration) string {
 		secs = 0
 	}
 	switch {
-	case secs < 60 && fx.Subdued:
+	case secs < 60 && fx.Subdued():
 		return "<1m" // subdued: minutes only, nothing ticks by the second
 	case secs < 60:
 		return fmt.Sprintf("%ds", secs)

@@ -187,7 +187,7 @@ func (m *Model) doDispatch(app *lockedApp) {
 			return
 		}
 		app.Fail(fmt.Sprintf("%s may have been dispatched (%s) — looking for its run; don't send it again until this says", d.Name, err))
-		go m.followDispatch(app, d, since, before)
+		m.goBackground(func() { m.followDispatch(d, since, before) })
 		return
 	}
 	if err != nil {
@@ -208,13 +208,16 @@ func (m *Model) doDispatch(app *lockedApp) {
 		return
 	}
 	app.OK(fmt.Sprintf("dispatched %s on %s@%s — looking for its run...", d.Workflow, d.Repo, d.Ref))
-	go m.followDispatch(app, d, since, before)
+	m.goBackground(func() { m.followDispatch(d, since, before) })
 }
 
 // followDispatch finds the run a dispatch started (the newest
 // workflow_dispatch run of the file by the viewer since the dispatch)
-// and says on the status line how it goes, until it completes.
-func (m *Model) followDispatch(app *lockedApp, d config.DispatchConfig, since time.Time, before map[int64]bool) {
+// and says on the status line how it goes, until it completes. It
+// outlives the action that started it, so it speaks aside: never over a
+// later action's spinner (a state it could not say is said at the next
+// look) and never about that action's row.
+func (m *Model) followDispatch(d config.DispatchConfig, since time.Time, before map[int64]bool) {
 	defer func() { _ = recover() }() // a broken follow never takes the dashboard down
 	var run *model.WorkflowRun
 	deadline := time.Now().Add(dispatchFindFor)
@@ -241,8 +244,7 @@ func (m *Model) followDispatch(app *lockedApp, d config.DispatchConfig, since ti
 			}
 			if run == nil {
 				if time.Now().After(deadline) {
-					app.Notice(fmt.Sprintf("%s: no run showed within %s — check %s's Actions", d.Name, dispatchFindFor, d.Repo))
-					m.redraw()
+					m.asideWait("warn", fmt.Sprintf("%s: no run showed within %s — check %s's Actions", d.Name, dispatchFindFor, d.Repo))
 					return
 				}
 				continue
@@ -260,26 +262,76 @@ func (m *Model) followDispatch(app *lockedApp, d config.DispatchConfig, since ti
 			}
 		}
 		state := runState(*run)
-		if state != last {
-			last = state
-			msg := fmt.Sprintf("%s: run %d %s", d.Name, run.ID, state)
-			switch {
-			case run.Status == "completed" && run.Conclusion == "success":
-				app.OK(msg)
-			case run.Status == "completed":
-				app.Fail(msg)
-			default:
-				app.Status(msg)
-			}
-			m.redraw()
+		msg := fmt.Sprintf("%s: run %d %s", d.Name, run.ID, state)
+		kind := "info"
+		switch {
+		case run.Status == "completed" && run.Conclusion == "success":
+			kind = "ok"
+		case run.Status == "completed":
+			kind = "fail"
 		}
-		if run.Status == "completed" || time.Now().After(deadline) {
+		if run.Status == "completed" {
+			if state != last {
+				m.asideWait(kind, msg) // the end is said, once the line is free
+			}
+			return
+		}
+		if state != last && m.sayAside(kind, msg) {
+			last = state
+		}
+		if time.Now().After(deadline) {
 			return
 		}
 		select {
 		case <-m.ctx.Done():
 			return
 		case <-time.After(dispatchPollEvery):
+		}
+	}
+}
+
+// sayAside is aside from the follower's goroutine, with a redraw.
+func (m *Model) sayAside(kind, msg string) bool {
+	m.mu.Lock()
+	said := m.aside(kind, msg)
+	m.mu.Unlock()
+	if said {
+		m.redraw()
+	}
+	return said
+}
+
+// asideWaitMax is the longest a background message waits for the line.
+const asideWaitMax = 10 * time.Minute
+
+// goBackground runs f on a goroutine that may outlive the action that
+// started it; tests wait for these before their globals change back.
+func (m *Model) goBackground(f func()) {
+	m.bg.Add(1)
+	go func() {
+		defer m.bg.Done()
+		f()
+	}()
+}
+
+// asideWait says msg aside as soon as the line is free (no spinner, no
+// error up, no toast being read), or after asideWaitMax whatever holds it:
+// a run's end is never lost to an error nobody dismissed.
+func (m *Model) asideWait(kind, msg string) {
+	give := time.Now().Add(asideWaitMax)
+	for !m.sayAside(kind, msg) {
+		if time.Now().After(give) {
+			m.mu.Lock()
+			m.errText = "" // read or not, it has had its time
+			m.aside(kind, msg)
+			m.mu.Unlock()
+			m.redraw()
+			return
+		}
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(dispatchPollEvery / 2):
 		}
 	}
 }

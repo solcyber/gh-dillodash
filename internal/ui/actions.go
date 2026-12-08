@@ -412,6 +412,7 @@ func mergeSHA(pr *model.PR) string {
 // workflow points at), or on a workflow row of its own (a waiting run,
 // RowDeployer), and nothing else.
 func (m *Model) doDeployApprove(app *lockedApp) {
+	app = app.pinned() // the row, the workflow's target and the PR read as one
 	if !workflow.StaleGate(app, "deploy") {
 		return
 	}
@@ -427,15 +428,14 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 		}
 	} else {
 		// a workflow row with deployments of its own (a waiting run) first
-		if row, ok := app.Selected(); ok && m.wf.DeployRow(app, row) {
+		row, sel := app.Selected()
+		if sel && m.wf.DeployRow(app, row) {
 			return
 		}
 		pr = m.wf.DeployTarget(app)
-		if pr == nil {
-			if row, ok := app.Selected(); ok {
-				if p, ok := row.Item.(*model.PR); ok && p.State == "MERGED" {
-					pr = p
-				}
+		if pr == nil && sel {
+			if p, ok := row.Item.(*model.PR); ok && p.State == "MERGED" {
+				pr = p
 			}
 		}
 	}
@@ -625,9 +625,9 @@ func (m *Model) openDiffPager(app *lockedApp) {
 		return
 	}
 	defer cleanup()
-	pager := external.PagerCommand()
-	if err := app.RunExternal(append(pager, path)); err != nil {
-		app.Fail(fmt.Sprintf("couldn't start the pager (%s): %s", pager[0], err))
+	pager := append(external.PagerCommand(), path)
+	if err := m.RunPager(pager); err != nil {
+		app.Fail(external.PagerFailure(pager, err))
 	}
 	m.mu.Lock()
 	if m.statusKind == "spin" {

@@ -25,6 +25,7 @@ type redrawMsg struct{}
 type execMsg struct {
 	cmd  *exec.Cmd
 	done chan error
+	hold bool // wait for Enter before the dashboard comes back (a pager that prints)
 }
 
 type execDoneMsg struct {
@@ -137,15 +138,29 @@ func (m *Model) RunExternal(argv []string) error {
 	if m.prog == nil && m.sendFn == nil {
 		return cmd.Run()
 	}
-	m.send(execMsg{cmd, done})
+	m.send(execMsg{cmd: cmd, done: done})
+	return <-done
+}
+
+// RunPager runs a pager on a file like RunExternal, but a pager that
+// prints and exits (GH_PAGER=cat) is held on Enter: the next frame would
+// paint over what it printed before it was read.
+func (m *Model) RunPager(argv []string) error {
+	if len(argv) == 0 || m.tp != nil && m.tp.RunExternal != nil || m.prog == nil && m.sendFn == nil {
+		return m.RunExternal(argv)
+	}
+	done := make(chan error, 1)
+	m.send(execMsg{cmd: exec.Command(argv[0], argv[1:]...), done: done, hold: external.PagerPrints(argv)})
 	return <-done
 }
 
 // handleExec returns the Bubble Tea command that runs the process.
 func (m *Model) handleExec(msg execMsg) tea.Cmd {
-	return tea.ExecProcess(msg.cmd, func(err error) tea.Msg {
-		return execDoneMsg{msg.done, err}
-	})
+	cb := func(err error) tea.Msg { return execDoneMsg{msg.done, err} }
+	if msg.hold {
+		return tea.Exec(&external.HoldForEnter{Cmd: msg.cmd}, cb)
+	}
+	return tea.ExecProcess(msg.cmd, cb)
 }
 
 // openURL starts a browser on url and reports whether one started.
