@@ -824,16 +824,6 @@ func searchParts(w *Workflow, c *Change) []string {
 	return []string{"promote", c.Repo.String(), fmt.Sprintf("#%d", c.Number()), c.Title(), c.Author(), where, w.tierName(c), c.Tag}
 }
 
-func matches(parts, terms []string) bool {
-	hay := strings.ToLower(strings.Join(parts, " "))
-	for _, t := range terms {
-		if !strings.Contains(hay, t) {
-			return false
-		}
-	}
-	return true
-}
-
 // SearchText is what the filter matches a change row on.
 func (w *Workflow) SearchText(row workflow.Row) string {
 	c, ok := row.Item.(*Change)
@@ -846,17 +836,8 @@ func (w *Workflow) SearchText(row workflow.Row) string {
 // Sections is the "promote (N)" section: the changes on their way, repo
 // by repo, furthest along first.
 func (w *Workflow) Sections(app workflow.App, terms []string, _ string) []workflow.Row {
-	var rows []workflow.Row
-	for _, c := range state(app).Changes() {
-		if matches(searchParts(w, c), terms) {
-			rows = append(rows, workflow.Row{Kind: RowChange, Item: c})
-		}
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	head := workflow.Row{Kind: "header", Item: fmt.Sprintf("promote (%d)", len(rows)), Meta: map[string]any{"icon": "branch"}}
-	return append([]workflow.Row{head}, rows...)
+	parts := func(c *Change) []string { return searchParts(w, c) }
+	return workflow.Section("promote", "branch", RowChange, state(app).Changes(), parts, terms)
 }
 
 // SummarySegs is "N to promote" in the header, gold with ", M wait (D)"
@@ -966,26 +947,7 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 		}
 		cols["repo"] = min(workflow.RepoCap(width), max(repoW, maxRepo))
 	}
-	return fit(cols, width, numW, "age", "author", "deploy", "repo")
-}
-
-// fit drops columns in order until the title keeps 24 cells.
-func fit(cols workflow.Layout, w, numW int, dropOrder ...string) workflow.Layout {
-	fixed := func() int {
-		n := 4 + numW + 1
-		for _, v := range cols {
-			n += v + 1
-		}
-		return n
-	}
-	for _, name := range dropOrder {
-		if w-fixed() >= 24 {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
+	return workflow.FitColumns(cols, width, numW, workflow.MinTitle, "age", "author", "deploy", "repo")
 }
 
 func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, width, pos int) []text.Seg {

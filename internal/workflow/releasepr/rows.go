@@ -128,19 +128,6 @@ func (w *Workflow) queued(pr *model.PR) bool {
 	return queuedFor(pr, w.kindOf(pr), w.win.QueuedLabel, w.cfg.ApprovalQueuesForWindow, clock.Now()) && !w.inFlight(pr)
 }
 
-func matches(parts []string, terms []string) bool {
-	if len(terms) == 0 {
-		return true
-	}
-	hay := strings.ToLower(strings.Join(parts, " "))
-	for _, t := range terms {
-		if !strings.Contains(hay, t) {
-			return false
-		}
-	}
-	return true
-}
-
 func (w *Workflow) prParts(pr *model.PR) []string {
 	return []string{fmt.Sprintf("#%d", pr.Number), pr.Title, pr.Author.Login,
 		strings.Join(pr.Labels.Names(), " "), pr.Repo.Name,
@@ -163,7 +150,7 @@ func (w *Workflow) Sections(app workflow.App, terms []string, _ string) []workfl
 		if w.queued(pr) {
 			continue
 		}
-		if !matches(w.prParts(pr), terms) {
+		if !workflow.MatchesTerms(w.prParts(pr), terms) {
 			continue
 		}
 		if !w.NotARelease(pr) {
@@ -174,7 +161,7 @@ func (w *Workflow) Sections(app workflow.App, terms []string, _ string) []workfl
 		byRepo[pr.Repo] = append(byRepo[pr.Repo], pr)
 	}
 	for _, s := range st.Stages {
-		if !matches([]string{"stage", s.Repo.Name, w.stageText(s), w.sinceText(s)}, terms) {
+		if !workflow.MatchesTerms([]string{"stage", s.Repo.Name, w.stageText(s), w.sinceText(s)}, terms) {
 			continue
 		}
 		stages[s.Repo] = s
@@ -286,34 +273,6 @@ func maxw(items []workflow.Row, f func(workflow.Row) string, limit int) int {
 	return min(limit, n)
 }
 
-// titleRoom is what the columns leave the title.
-func titleRoom(cols workflow.Layout, w, numW int) int {
-	n := 4 + numW + 1 // gutter 2 + icon 2 + "#num "
-	for name, v := range cols {
-		if name != "num" {
-			n += v + 1 // the column and its gap
-		}
-	}
-	return w - n
-}
-
-// fit drops columns in order until the title keeps 24 cells.
-func fit(cols workflow.Layout, w, numW int, dropOrder ...string) workflow.Layout {
-	return fitTo(cols, w, numW, 24, dropOrder...)
-}
-
-// fitTo drops columns in order until the title keeps room cells.
-func fitTo(cols workflow.Layout, w, numW, room int, dropOrder ...string) workflow.Layout {
-	for _, name := range dropOrder {
-		if titleRoom(cols, w, numW) >= room {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
-}
-
 func repoWidth(items []workflow.Row, width int) int {
 	n := 0
 	for _, it := range items {
@@ -363,14 +322,14 @@ func (w *Workflow) releaseLayout(app workflow.App, items []workflow.Row, width, 
 	}
 	// narrow: the repo goes last; the chip (needs approval) never. A
 	// release in flight sheds its rail before its phase goes.
-	cols = fit(cols, width, numW, "age", "author", "ci")
-	if titleRoom(cols, width, numW) < 24 {
+	cols = workflow.FitColumns(cols, width, numW, workflow.MinTitle, "age", "author", "ci")
+	if workflow.TitleRoom(cols, width, numW) < workflow.MinTitle {
 		cols["kind"] = maxSegs(items, func(r workflow.Row) []text.Seg { return w.kindChip(app, r.Item.(*model.PR), -1, true) }, 99)
 	}
 	// a release's title is its branch (release/<date>), the least of
 	// what the row says: on a narrow screen it is clipped to 12 cells
 	// before the phase (the slot, the rail, bumped) or the repo goes
-	return fitTo(cols, width, numW, 12, "kind", "repo")
+	return workflow.FitColumns(cols, width, numW, 12, "kind", "repo")
 }
 
 func (w *Workflow) stageLayout(_ workflow.App, items []workflow.Row, width, numW, repoW int) workflow.Layout {

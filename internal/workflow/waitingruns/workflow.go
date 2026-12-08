@@ -637,30 +637,10 @@ func searchParts(it *Item) []string {
 		it.Run.Actor.Login, fmt.Sprint(it.Run.ID), it.Num()}, it.Envs()...)
 }
 
-func matches(parts, terms []string) bool {
-	hay := strings.ToLower(strings.Join(parts, " "))
-	for _, t := range terms {
-		if !strings.Contains(hay, t) {
-			return false
-		}
-	}
-	return true
-}
-
 // Sections is the "deploys waiting (N)" section: the runs that match
 // the filter, the one waiting longest first.
 func (w *Workflow) Sections(app workflow.App, terms []string, _ string) []workflow.Row {
-	var rows []workflow.Row
-	for _, it := range w.visible(app) {
-		if matches(searchParts(it), terms) {
-			rows = append(rows, workflow.Row{Kind: RowRun, Item: it})
-		}
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	head := workflow.Row{Kind: "header", Item: fmt.Sprintf("deploys waiting (%d)", len(rows)), Meta: map[string]any{"icon": "shield"}}
-	return append([]workflow.Row{head}, rows...)
+	return workflow.Section("deploys waiting", "shield", RowRun, w.visible(app), searchParts, terms)
 }
 
 // RowKinds renders the run rows.
@@ -788,26 +768,7 @@ func (w *Workflow) layout(app workflow.App, items []workflow.Row, width, numW, r
 		cols["repo"] = min(workflow.RepoCap(width), max(repoW, maxw(items, func(it *Item) string { return it.Repo.Name }, workflow.RepoCap(width))))
 	}
 	// narrow: the chips, what D acts on, never go
-	return fit(cols, width, numW, "age", "branch", "actor", "workflow", "repo")
-}
-
-// fit drops columns in order until the title keeps 24 cells.
-func fit(cols workflow.Layout, w, numW int, dropOrder ...string) workflow.Layout {
-	fixed := func() int { // gutter 2 + icon 2 + the number column + each column and its gap
-		n := 4 + numW + 1
-		for _, v := range cols {
-			n += v + 1
-		}
-		return n
-	}
-	for _, name := range dropOrder {
-		if w-fixed() >= 24 {
-			break
-		}
-		delete(cols, name)
-	}
-	cols["num"] = numW
-	return cols
+	return workflow.FitColumns(cols, width, numW, workflow.MinTitle, "age", "branch", "actor", "workflow", "repo")
 }
 
 func authorStyle(app workflow.App, login string) string {

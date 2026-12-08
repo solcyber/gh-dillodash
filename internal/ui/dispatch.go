@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -31,6 +32,10 @@ var (
 	// window when the runs already there could not be read.
 	dispatchLookBack = 10 * time.Minute
 	dispatchNarrow   = 30 * time.Second
+	// dispatchWait is the follower's pause between looks (time.After);
+	// a test swaps it for a channel it sends on, to step the follower one
+	// look at a time.
+	dispatchWait = time.After
 )
 
 // dispatchLabel is an entry's line in the menu.
@@ -220,14 +225,14 @@ func (m *Model) doDispatch(app *lockedApp) {
 func (m *Model) followDispatch(d config.DispatchConfig, since time.Time, before map[int64]bool) {
 	defer func() { _ = recover() }() // a broken follow never takes the dashboard down
 	var run *model.WorkflowRun
-	deadline := time.Now().Add(dispatchFindFor)
+	deadline := clock.Now().Add(dispatchFindFor)
 	followCtx := ghapi.WithSource(m.ctx, "dispatch-follow")
 	last := ""
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-time.After(dispatchPollEvery / 2):
+		case <-dispatchWait(dispatchPollEvery / 2):
 		}
 		if run == nil {
 			runs, err := m.gh.WorkflowFileRuns(followCtx, d.Repo, d.Workflow, "workflow_dispatch", since)
@@ -243,13 +248,13 @@ func (m *Model) followDispatch(d config.DispatchConfig, since time.Time, before 
 				}
 			}
 			if run == nil {
-				if time.Now().After(deadline) {
+				if clock.Now().After(deadline) {
 					m.asideWait("warn", fmt.Sprintf("%s: no run showed within %s — check %s's Actions", d.Name, dispatchFindFor, d.Repo))
 					return
 				}
 				continue
 			}
-			deadline = time.Now().Add(dispatchFollowFor)
+			deadline = clock.Now().Add(dispatchFollowFor)
 		} else {
 			runs, err := m.gh.WorkflowFileRuns(followCtx, d.Repo, d.Workflow, "workflow_dispatch", since)
 			if err == nil {
@@ -279,13 +284,13 @@ func (m *Model) followDispatch(d config.DispatchConfig, since time.Time, before 
 		if state != last && m.sayAside(kind, msg) {
 			last = state
 		}
-		if time.Now().After(deadline) {
+		if clock.Now().After(deadline) {
 			return
 		}
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-time.After(dispatchPollEvery):
+		case <-dispatchWait(dispatchPollEvery):
 		}
 	}
 }
@@ -318,9 +323,9 @@ func (m *Model) goBackground(f func()) {
 // error up, no toast being read), or after asideWaitMax whatever holds it:
 // a run's end is never lost to an error nobody dismissed.
 func (m *Model) asideWait(kind, msg string) {
-	give := time.Now().Add(asideWaitMax)
+	give := clock.Now().Add(asideWaitMax)
 	for !m.sayAside(kind, msg) {
-		if time.Now().After(give) {
+		if clock.Now().After(give) {
 			m.mu.Lock()
 			m.errText = "" // read or not, it has had its time
 			m.aside(kind, msg)
@@ -331,7 +336,7 @@ func (m *Model) asideWait(kind, msg string) {
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-time.After(dispatchPollEvery / 2):
+		case <-dispatchWait(dispatchPollEvery / 2):
 		}
 	}
 }
