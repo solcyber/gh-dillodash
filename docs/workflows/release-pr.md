@@ -28,8 +28,9 @@ the day after it is enrolled, or at once after the cache file is deleted.
   open PR into production, per repo, as `repo#N`: a chip for its review
   state (`needs approval` gold, `approved by <who>`, `approved by me`,
   `changes requested`, `DRAFT`), a kind chip (`release`, or gold
-  `hotfix`), CI (read through the same Actions fallback as the review list
-  when the token cannot see the check rollup), author, age, title. `A`
+  `hotfix`), CI (read through the same Actions fallback as the pull
+  requests section when the token cannot see the check rollup), author,
+  age, title. `A`
   never hides a release: an approved one is in flight until it merges.
 - **The `stage:` line** under each repo counts what the staging branch
   carries ahead of production by tag: `stage: 3 units ahead of main · 1 go
@@ -160,9 +161,7 @@ own PRs, merged ones and a PR that is not a release, then offers:
   reason prompt and exact comment, then `/release-now "<reason>"` and the
   dispatch, with **no second review** (yours stands). This is the path for
   an approved release the window bumped or rolled. Once the release is on
-  its way, `A` says so and posts nothing. Before 1.5.3 the core refused `a`
-  on any PR you had approved, so an approved release could only be
-  released now by posting the comment and firing the dispatch by hand.
+  its way, `A` says so and posts nothing.
 - **Request changes**, always the last entry: a request-changes review
   with a reason of at least ten characters. The conductor's freeze skips a
   release that is not approved, so this is how a release comes out of
@@ -404,30 +403,30 @@ review that does not stand. dillodash shows why and what moves it on:
 - **A refusal** (the release job's `**/release-now refused:** <reason>`
   comment) reads `release refused` on the row, and its turn and hint
   carry the reason's first sentence (`release refused: … is BLOCKED by
-  gate 4 …`) with the next step: fix what it names, then `A` posts the
+  gate 2 …`) with the next step: fix what it names, then `A` posts the
   command again. The card's outcome line has the whole reason. The hint
-  no longer offers `x` and `X`: a refusal is not a run.
+  offers neither `x` nor `X`: a refusal is not a run.
 - **Merged anyway.** A release merged after its refusal (by hand, so not
   by the release job) reads `merged, not released` and is a failed turn:
-  nothing ran or verified it. Its card keeps the refusal's reason. It
-  read `release refused` before 2.11.1, which hid the merge.
+  nothing ran or verified it. Its card keeps the refusal's reason.
 - **A body that already says so.** With `blocked_line` (a regular
   expression matched per line), a release whose body has a matching line,
   and no line matching `unblocked_line`, reads `blocked` on its row
   before anything is posted. Its turn shows the line and that a fix or
   an unblocking line clears it; `A`'s NOW confirm warns that the release
   job will refuse it; the whole-set NOW leaves it out, with the line as
-  the reason. Say the release tooling writes one verdict line per cut,
-  `**Release gate 2.1: pass**`, `**Release gate 2.1: tracked**` or
-  `**Release gate 2.1: BLOCKED**`, and a waiver as
-  `Release-Waiver: acme/web#12`:
+  the reason. All three lines are regular expressions you write for
+  your own tooling; dillodash matches no fixed text. For example, say
+  the release tooling writes one verdict line per cut,
+  `**Gate 2: pass**`, `**Gate 2: tracked**` or `**Gate 2: BLOCKED**`,
+  and a waiver as `Waiver: acme/web-portal#124`:
 
   ```toml
   [workflows.release_pr]
-  required_line = '^\*\*Release gate [0-9.]+: '                          # any verdict line
-  blocked_line = '^\*\*Release gate [0-9.]+: (BLOCKED|tracked)\*\*'      # both verdicts that need a waiver
-  unblocked_line = '^Release-Waiver: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+[ \t]*$'   # only owner/repo#N counts
-  required_line_repos = ["acme/web", "acme/api"]                        # the repos the gate runs in
+  required_line = '^\*\*Gate [0-9.]+: '                                  # any verdict line
+  blocked_line = '^\*\*Gate [0-9.]+: (BLOCKED|tracked)\*\*'              # both verdicts that need a waiver
+  unblocked_line = '^Waiver: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+[ \t]*$'   # only owner/repo#N counts
+  required_line_repos = ["acme/web-portal", "acme/infra"]               # the repos the gate runs in
   ```
 
   `blocked_line` covers `tracked` as well as `BLOCKED`: both need a

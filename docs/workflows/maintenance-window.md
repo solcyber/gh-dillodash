@@ -73,7 +73,7 @@ own, such as EST/EDT). The examples below assume the example window.
   carrying `missed_freeze_marker` (`MISSED FREEZE`), or by the manifest
   still `open` `missed_freeze_grace_mins` (30) after the cutoff. A
   `/window-cancel` is still offered.
-- **A queue entry a later push killed goes back to the pull-request list.**
+- **A queue entry a later push killed goes back to the pull requests section.**
   The queued label stays on a PR until the freeze re-validates it, so
   dillodash compares the queue notice's plan id with the PR's plans: still
   one of them, the row stays; dead with no `/approve` on the new plan, the

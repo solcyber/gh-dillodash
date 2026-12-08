@@ -6,7 +6,7 @@ package ui
 // two and the docs in step.
 var ShotCaptions = map[string]string{
 	"list":                   "The list: \"your turn\" at the top, each row with the key that moves it on and what that key does",
-	"list-narrow":            "The list at eighty columns: the diffstat and author go first, the titles stay",
+	"list-narrow":            "The list at eighty columns: the diffstat and the age go first, the author and the titles stay",
 	"narrow-50x12":           "Fifty columns by twelve rows: number, chip and title, and a key bar down to ? help",
 	"pr-detail":              "A pull request's detail: the header, the description rendered from markdown, then comments and reviews in order",
 	"pr-files":               "The changed files of a pull request, with their status and diffstat; enter opens a file's diff",

@@ -31,7 +31,7 @@ with one), create it with:
 | Resource owner | your organization (not your personal account, or the repos 404) |
 | Repository access | every repo in `[reviews] repos` and, for `release_pr`, every release repo; for `waiting_runs`, every repo in its `repos`, or every repo of the organization with `repos = "auto"`; for `promote`, every repo in its `repos` |
 | Pull requests | **Read and write**: the dashboard, reviews, approval comments |
-| Issues | **Read and write**: the issues section, issue comments, tagging, labels (`L`), assignees (`S`), close and reopen (`Z`), the hand-off to an agent (`H`), and the window and release commands, which are comments. Without it the dashboard shows PRs only and says so on the warn line |
+| Issues | **Read and write**: the issues section, issue comments, tagging, labels (`L`), assignees (`S`), close and reopen (`Z`), the handoff to an agent (`H`), and the window and release commands, which are comments. Without it the dashboard shows PRs only and says so on the warn line |
 | Actions | **Read**: the CI column, see below; the deploy state of merged releases; the waiting runs |
 | Contents | **Read**: commit data and the diff viewers |
 | Metadata | Read (added automatically); `release_pr` discovery reads the org's repos and rulesets with it |
@@ -75,7 +75,7 @@ GitHub offers no Checks permission for fine-grained tokens (only GitHub
 Apps have one), so the GraphQL check rollup is invisible to them. dillodash
 detects that and reads CI from the Actions API (workflow runs by head
 commit) instead, which `Actions: read` covers; the release PRs of the
-`release_pr` workflow go through the same fallback as the review list. A
+`release_pr` workflow go through the same fallback as the pull requests section. A
 token that can read the rollup directly, such as a classic token or the
 `gh` OAuth token, uses it and never touches the fallback. A repo where the
 Actions call is refused (401, 403, 404) is left alone until the next
@@ -123,7 +123,7 @@ minute, as GitHub asks.
   - **deployments:** `D` approves them; `X` rejects one;
   - **runs:** `X` re-runs or cancels one, or starts a listed workflow;
   - **issues:** `L` labels, `S` assignees, `Z` close or reopen, `H` the
-    hand-off to an agent;
+    handoff to an agent;
   - **promotion** (`P`, only in a `promote` repo): a branch, a commit
     and the promotion PR, its merge, and the `go/<N>` or `hold/<N>` tag.
 

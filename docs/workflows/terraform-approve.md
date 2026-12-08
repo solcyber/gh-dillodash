@@ -46,8 +46,7 @@ flags, the minimum reason length, the ceremony window.
    usually requires one for the eventual merge), best effort. When your
    review already stands on the PR (a plan you queued that the window
    bumped, now approved with `--outside-window`), `A` still offers the
-   command and skips the review: since 1.5.3 the core's "already approved"
-   refusal no longer stops it.
+   command and skips the review.
 5. With no live plan it falls back to a plain review approval after a
    confirmation that says what it found. An **applied** plan is not live:
    an applied PR that is still open is waiting for the review that lets it
@@ -213,7 +212,7 @@ destroy count from, and dillodash posts `<flag>=<N>` with it.
 | `## Apply REFUSED — saved plan is stale` | push to re-plan. `A` posts nothing: the same plan is refused the same way |
 | `## Window apply FAILED verification … AUTO-REVERTED` | reverted: fix the change and push for a new plan. `A` posts nothing: the reverted plan is never approved again |
 | `## Window apply FAILED verification … NOT reverted` | a human is paged. `A` posts nothing: re-run nothing until live state is known |
-| `**Apply refused — …**`, `**Apply refused: …**`, `**Ceremony refused: …**`, `**Window item refused before apply (P0):**`, `**Dropped from the maintenance-window queue (night of …):**` | pinned to the newest `/approve` before them; read the refusal before approving again |
+| `**Apply refused — …**`, `**Apply refused: …**`, `**Ceremony refused: …**`, `**Window item refused before apply …**`, `**Dropped from the maintenance-window queue (night of …):**` | pinned to the newest `/approve` before them; read the refusal before approving again |
 | The window conductor's `**Queued for the maintenance window…**`, `**Scheduled** …`, `**Not scheduled tonight…**`, `**Rolled:** …`, `**Removed from the maintenance window** by @login` | queued (for which night), scheduled, not scheduled tonight (why), rolled (why), removed by @login; see [the window's protocol](maintenance-window.md#the-protocol-the-conductor-must-speak). After a removal, or a roll because the approval no longer validated, the card says `/approve again to re-queue` and `A` posts it |
 | `Auto-generated apply-log entry` (anywhere in a comment) | a bot bookkeeping comment; never read as a digest |
 

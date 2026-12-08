@@ -107,9 +107,10 @@ usage:
   gh dillodash config pull [OWNER/REPO[:PATH]] [--config PATH] [--host HOST] [--force]
                                   install (or refresh) the config from a repo you can read;
                                   --force replaces a hand-written config or switches repos
-                                  (the old file is kept as config.toml.bak)
+                                  (the old file is kept as config.toml.bak, or a timestamped
+                                  .bak when that one exists)
   gh dillodash config init [--config PATH]
-                                  write a starter config
+                                  write a starter config (never overwrites one)
   gh dillodash font install [--force]
                                   install the bundled Nerd Font (icons = "nerd")
   gh dillodash font check         say whether it is installed and current
@@ -130,7 +131,8 @@ exit status:
 
 flags:
   --config PATH      config file (default: $DILLODASH_CONFIG, else
-                     $XDG_CONFIG_HOME/dillodash/config.toml, else ~/.config/dillodash/config.toml)
+                     $XDG_CONFIG_HOME/dillodash/config.toml, else %APPDATA%\dillodash\config.toml
+                     on Windows, else ~/.config/dillodash/config.toml)
   --repo OWNER/NAME  review this repo (repeatable; replaces [reviews] repos)
   --refresh SECS     auto-refresh interval (floor 5)
   --icons SET        nerd | unicode | ascii
@@ -154,9 +156,9 @@ environment:
   GH_HOST            the GitHub host when [github] host is unset (gh's default otherwise)
   GH_TOKEN, GITHUB_TOKEN
                      a token that overrides the gh login (config check says when one does)
-  GH_PAGER, PAGER    the pager for v (default less)
+  GH_PAGER, PAGER    the pager for v (diffs) and x (job logs) (default less; more on Windows)
   GH_EDITOR, VISUAL, EDITOR
-                     the editor for C and T (default vi)
+                     the editor for C and T (default vi; notepad on Windows)
   NO_COLOR           no colors, like --mono
 `
 
@@ -535,7 +537,7 @@ func dashboard(args []string) error {
 	}
 	if cfg.GitHub.Login != "" && !strings.EqualFold(cfg.GitHub.Login, me) {
 		fmt.Fprintf(os.Stderr, "warning: config expects login %q but gh is signed in as %q\n", cfg.GitHub.Login, me)
-		fmt.Fprintln(os.Stderr, "actions will be performed as", me, "(gh auth switch changes it); ctrl-c now to abort")
+		fmt.Fprintln(os.Stderr, "actions will be performed as", me, "(gh auth switch changes it); Ctrl-C now to abort")
 		select {
 		case <-time.After(3 * time.Second):
 		case <-sig.Done():

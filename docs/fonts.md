@@ -18,8 +18,8 @@ gh dillodash font install
 ```
 
 writes the two font files where your OS looks for per-user fonts, skips any
-copy that is already current (byte for byte), never deletes anything, and
-needs no network or admin rights. Then set your terminal's font to
+copy that is already current (byte for byte; `--force` rewrites it anyway),
+never deletes anything, and needs no network or admin rights. Then set your terminal's font to
 **Hack Nerd Font Mono** and run `gh dillodash glyph-test`: the `nerd` column
 should show icons, not boxes.
 
@@ -84,6 +84,7 @@ If you cannot or do not want to change the terminal font, switch the icon
 set. In the config:
 
 ```toml
+[display]
 icons = "unicode"
 ```
 
@@ -99,10 +100,6 @@ icons being Nerd Font glyphs.
   Bitstream Vera License covering its Vera base (`internal/fonts/LICENSE.md`).
 - The **Nerd Fonts** patched fonts are under the SIL Open Font License 1.1
   and the patcher under MIT (`internal/fonts/NERD-FONTS-LICENSE.md`).
-
-`gh dillodash font license` prints both texts, and `font install` writes
-them beside the font files as `LICENSE-Hack.md` and `LICENSE-NerdFonts.md`,
-so an installed copy carries its notices.
 - The icon sets patched into the font carry their own licenses, listed in
   `internal/fonts/NERD-FONTS-README.md`: Octicons (MIT), Codicons and Font
   Awesome (CC BY 4.0), Devicons, Font Awesome Extension, Powerline Extra,
@@ -110,6 +107,10 @@ so an installed copy carries its notices.
   (Apache 2.0), Pomicons and Weather Icons (OFL 1.1), Font Logos
   (unlicensed), and Hack's own extra glyphs (MIT). The dashboard draws
   Octicons, a few Font Awesome glyphs and the Powerline caps.
+
+`gh dillodash font license` prints both texts, and `font install` writes
+them beside the font files as `LICENSE-Hack.md` and `LICENSE-NerdFonts.md`,
+so an installed copy carries its notices.
 
 The pinned version, checksums and how to re-pin are in
 `internal/fonts/README.md`.

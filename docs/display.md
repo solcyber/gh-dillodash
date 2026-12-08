@@ -171,6 +171,11 @@ and cancellations (`approve canceled`, `you authored #N`) are gold and
 shake once. Errors are gold on a gold chip and stay until something
 supersedes them.
 
+**The warn line** is what the status line shows when no newer message is
+up: the last refresh's warnings (a repo that failed to load, issues the
+token cannot read, the budget governor's note) and the update banner, in
+gold. Each refresh replaces it, so it clears when the cause does.
+
 ## The detail view
 
 The body, comments and reviews render as light markdown. Code blocks sit

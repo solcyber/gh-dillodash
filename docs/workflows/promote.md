@@ -206,8 +206,8 @@ Then, for each repo:
 
 The repos are read side by side, and the workflow starts beside the
 dashboard's list rather than after it. Nothing else waits for it: the
-review list, the releases and their CI land on the same refresh without
-waiting on promote's reads. A shorter `lookback_days` means fewer search
+pull requests section, the releases and their CI land on the same refresh
+without waiting on promote's reads. A shorter `lookback_days` means fewer search
 pages on the first load. The ancestry answers and commit lists kept are
 those of the PRs still in view.
 
