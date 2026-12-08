@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
 
@@ -179,15 +180,15 @@ func (c *GitHub) listSearches(ctx context.Context, repos []model.Repo, searches 
 func (c *GitHub) runSearches(ctx context.Context, searches []string, what string, keep func(nameWithOwner string) (model.Repo, bool)) (ListResult, error) {
 	key := what + "\x00" + strings.Join(searches, "\n")
 	if !c.isHeavySearch(key) {
-		began := time.Now()
-		out, found, err := c.searchWhole(ctx, searches, what, keep)
+		sctx, took := timeServed(ctx)
+		out, found, err := c.searchWhole(sctx, searches, what, keep)
 		if err == nil {
-			if c.slowAfter > 0 && time.Since(began) > c.slowAfter && found >= listLightBelow {
+			if c.slowAfter > 0 && time.Duration(took.Load()) > c.slowAfter && found >= listLightBelow {
 				c.setHeavySearch(key, true)
 			}
 			return out, nil
 		}
-		if !Ambiguous(err) || ctx.Err() != nil {
+		if !tooHeavy(err) || ctx.Err() != nil {
 			return out, err
 		}
 	}
@@ -360,7 +361,7 @@ func (c *GitHub) searchSplit(ctx context.Context, searches []string, what string
 func (c *GitHub) searchRows(ctx context.Context, ids []string, repos []model.Repo, halve bool) listRows {
 	data, _, err := c.graphql(ctx, requestedRowsQuery, map[string]any{"ids": ids})
 	if err != nil {
-		if halve && len(ids) > 1 && Ambiguous(err) && ctx.Err() == nil {
+		if halve && len(ids) > 1 && tooHeavy(err) && ctx.Err() == nil {
 			mid := len(ids) / 2
 			a := c.searchRows(ctx, ids[:mid], repos[:mid], false)
 			if IsRateLimit(a.err) {
@@ -407,7 +408,12 @@ func (c *GitHub) searchRows(ctx context.Context, ids []string, repos []model.Rep
 func (c *GitHub) isHeavySearch(key string) bool {
 	c.heavyMu.Lock()
 	defer c.heavyMu.Unlock()
-	return c.heavySearch[key]
+	at, ok := c.heavySearch[key]
+	if ok && clock.Now().Sub(at) >= heavyFor {
+		delete(c.heavySearch, key)
+		return false
+	}
+	return ok
 }
 
 func (c *GitHub) setHeavySearch(key string, heavy bool) {
@@ -418,7 +424,9 @@ func (c *GitHub) setHeavySearch(key string, heavy bool) {
 		return
 	}
 	if c.heavySearch == nil {
-		c.heavySearch = make(map[string]bool)
+		c.heavySearch = make(map[string]time.Time)
 	}
-	c.heavySearch[key] = true
+	if _, ok := c.heavySearch[key]; !ok {
+		c.heavySearch[key] = clock.Now()
+	}
 }

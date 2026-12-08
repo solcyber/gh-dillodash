@@ -635,6 +635,18 @@ func (c *Cache) Fetch(ctx context.Context, gh ghapi.Client, repo model.Repo, sha
 	return st, nil
 }
 
+// Last is the commit's last read state however old (false when it was
+// never read): what a refresh past a rate limit shows until it lifts.
+func (c *Cache) Last(repo model.Repo, sha string) (State, bool) {
+	if c == nil {
+		return State{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	hit, ok := c.items[Key(repo, sha)]
+	return hit.state, ok
+}
+
 // Forget drops a commit from the cache (after an approval).
 func (c *Cache) Forget(repo model.Repo, sha string) {
 	if c == nil {
