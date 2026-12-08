@@ -12,6 +12,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
+	"github.com/solcyber/gh-dillodash/internal/keymap"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/scenes"
 	"github.com/solcyber/gh-dillodash/internal/text"
@@ -635,9 +636,9 @@ func (w *Workflow) SummarySegs(app workflow.App) []text.Seg {
 // manifest's own: an issue opens in the "issue" view).
 func (w *Workflow) Keys() []workflow.Key {
 	return []workflow.Key{
-		{View: "list", Ch: "W", Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
-		{View: "detail", Ch: "W", Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
-		{View: "issue", Ch: "W", Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
+		{View: "list", Ch: keymap.S(keymap.Window), Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
+		{View: "detail", Ch: keymap.S(keymap.Window), Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
+		{View: "issue", Ch: keymap.S(keymap.Window), Label: "window", Priority: 50, Handler: w.DoWindow, Offer: w.offerWindow},
 	}
 }
 

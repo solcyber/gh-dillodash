@@ -515,7 +515,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 	if len(mine) == 0 {
 		switch {
 		case len(st.Waits) > 0:
-			app.Notice(fmt.Sprintf("%s: %s on %s, but %s is not a reviewer of %s", where, plural(len(st.Waits), "wait"), model.ShortSHA(sha), m.me, strings.Join(st.Envs(), ", ")))
+			app.Notice(fmt.Sprintf("%s: %s on %s, but %s is not a reviewer of %s", where, text.Count(len(st.Waits), "wait"), model.ShortSHA(sha), m.me, strings.Join(st.Envs(), ", ")))
 		case st.Phase == "running" || st.Phase == "none":
 			app.Notice(fmt.Sprintf("%s: nothing waits on %s yet (%s) — dillodash says when it does", where, model.ShortSHA(sha), st.Text))
 			app.RefreshSoon(m.deployRefresh())
@@ -530,7 +530,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 	for i, w := range mine {
 		lines[i] = fmt.Sprintf("%s (%s %s)", w.EnvName, text.Ellip(text.OrQ(w.Run.Name), 40), runNum(w.Run))
 	}
-	if !app.Confirm(fmt.Sprintf("%sapprove %s of %s on merge %s as %s?\n%s", early, plural(len(mine), "deployment"), where, model.ShortSHA(sha), m.me, strings.Join(lines, "\n"))) {
+	if !app.Confirm(fmt.Sprintf("%sapprove %s of %s on merge %s as %s?\n%s", early, text.Count(len(mine), "deployment"), where, model.ShortSHA(sha), m.me, strings.Join(lines, "\n"))) {
 		app.Notice("deployment approval canceled")
 		return
 	}
@@ -538,7 +538,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 	if comment == "" {
 		comment = fmt.Sprintf("dillodash: %s merged as %s", where, model.ShortSHA(sha))
 	}
-	app.Flash(fmt.Sprintf("approving %s of %s...", plural(len(mine), "deployment"), where))
+	app.Flash(fmt.Sprintf("approving %s of %s...", text.Count(len(mine), "deployment"), where))
 	done := 0
 	var failed []string
 	for _, w := range mine {
@@ -553,7 +553,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 		app.Fail(fmt.Sprintf("approved %d of %d; failed: %s", done, len(mine), strings.Join(failed, "; ")))
 	} else {
 		names := envNames(mine)
-		app.OK(fmt.Sprintf("approved %s of %s (%s); dillodash says when the next environment waits", plural(done, "deployment"), where, strings.Join(names, ", ")))
+		app.OK(fmt.Sprintf("approved %s of %s (%s); dillodash says when the next environment waits", text.Count(done, "deployment"), where, strings.Join(names, ", ")))
 		app.Celebrate(false)
 	}
 	app.Refresh(true)
@@ -727,7 +727,7 @@ func (m *Model) doGoto(app *lockedApp) {
 		return
 	}
 	// several repos: one request says where #n is, then one reads it
-	app.Flash(fmt.Sprintf("looking for #%d in %s...", n, plural(len(tries), "repo")))
+	app.Flash(fmt.Sprintf("looking for #%d in %s...", n, text.Count(len(tries), "repo")))
 	found, err := m.gh.FindNumber(m.ctx, tries, n)
 	if err != nil {
 		app.Fail(fmt.Sprintf("couldn't look for #%d: %s", n, err))
@@ -949,14 +949,6 @@ func (m *Model) openOrCopy(url string) {
 	} else {
 		m.notice("no browser here — the URL is " + url)
 	}
-}
-
-// plural is "1 deployment" / "3 deployments".
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // envNames is the sorted, deduplicated environment names of the waits.

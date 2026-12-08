@@ -1,6 +1,7 @@
 package fortress
 
 import (
+	"math"
 	"strings"
 
 	"github.com/solcyber/gh-dillodash/internal/canvas"
@@ -186,7 +187,7 @@ func (v *View) placeEpigraph(h, w, top, mh, x0, mw, vt, vl int) *epiPlace {
 	best := &epiPlace{key: key, cost: epiBlocked, curY: cy, curX: cx}
 	bestFar := 0
 	for inner := epiMinInner; inner <= min(epiMaxInner, w-x0-4); inner++ {
-		far := abs(float64(inner - epiReadInner))
+		far := math.Abs(float64(inner - epiReadInner))
 		lines := epigraphLines(inner, ascii)
 		bh, bw := len(lines)+2, inner+4
 		for t := top; t+bh <= top+mh; t++ {

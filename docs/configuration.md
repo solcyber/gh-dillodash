@@ -44,7 +44,6 @@ of `host`, the way every `gh` extension does; `GH_TOKEN` and
 | Key | Default | Meaning |
 |---|---|---|
 | `auto` | `true` | Keep this install on the latest release. A running dashboard checks at startup and every 30 minutes (a conditional request: free when nothing changed); a newer release is downloaded in the background, verified (its digest and its build attestation, [SECURITY.md](../SECURITY.md)), and installed over every gh extension or standalone binary it may replace, the old one kept as `<name>.prev`. The status line then says `dillodash vX.Y.Z installed — U: restart now (keeps your place)`, and `A`, `M`, `D`, `W` and `P` offer that restart first. `false` keeps the check and the banner and installs nothing (a pinned host). `DILLODASH_AUTO_UPDATE=0` turns it off on one host whatever a pulled config says. |
-| `channel` | `stable` | Which releases count: `stable`, the published releases. A draft or a prerelease is never installed. |
 
 `gh dillodash update` installs the latest release now (whatever `auto`
 says) and prints the first lines of what changed; `gh dillodash update

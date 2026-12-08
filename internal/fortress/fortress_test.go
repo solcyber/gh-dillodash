@@ -241,33 +241,6 @@ func TestItems(t *testing.T) {
 	}
 }
 
-func TestWorkflowItemsShadowTheCore(t *testing.T) {
-	in := fixtureInput()
-	in.Extra = []*Item{
-		{Kind: KindQueued, Repo: infra, ID: PRID(infra, 4002), Color: "lblue", Anim: AnimSleep, Zone: ZoneBarracks, Text: "infra#4002 · queued"},
-		{Kind: KindStage, Repo: portal, ID: "wagon:web-portal:go0", Color: "yellow", Zone: ZoneDepot, Text: "web-portal stage"},
-	}
-	items := Items(in)
-	var queued, wagon *Item
-	for _, it := range items {
-		if it.ID == PRID(infra, 4002) {
-			if queued != nil {
-				t.Error("the queued PR is on the map twice")
-			}
-			queued = it
-		}
-		if it.ID == "wagon:web-portal:go0" {
-			wagon = it
-		}
-	}
-	if queued == nil || queued.Kind != KindQueued || queued.Zone != ZoneBarracks {
-		t.Errorf("queued = %+v", queued)
-	}
-	if wagon == nil || wagon.Kind != KindWagon || wagon.Lane != 1 || wagon.Urgency != 9 {
-		t.Errorf("wagon = %+v", wagon)
-	}
-}
-
 func TestClassify(t *testing.T) {
 	cases := []struct {
 		st               PRState
@@ -322,7 +295,7 @@ func TestPlacement(t *testing.T) {
 				t.Errorf("%s: %s not placed", key, it.ID)
 				continue
 			}
-			if !fm.Placeable(it.Cell.R, it.Cell.C) && it.Age <= float64(fm.City.Limit) && it.Zone == "" {
+			if !fm.Placeable(it.Cell.R, it.Cell.C) && it.Age <= float64(fm.City.Limit) {
 				t.Errorf("%s: %s stands on %q", key, it.ID, fm.T[it.Cell.R][it.Cell.C])
 			}
 			if it.Kind == KindIssue && it.Age > float64(fm.City.Limit) {
@@ -331,7 +304,7 @@ func TestPlacement(t *testing.T) {
 					t.Errorf("%s: old %s at y %v, not beyond", key, it.ID, y)
 				}
 			}
-			if it.Zone == "" && it.Age < 60 {
+			if it.Age < 60 {
 				young++
 				if d := it.Cell.R - fm.AgeRow(it.Age); d < -2 || d > 2 {
 					t.Errorf("%s: %s is %d rows off its street", key, it.ID, d)
@@ -366,10 +339,10 @@ func TestPlacementStacksRuinsWhenFull(t *testing.T) {
 }
 
 func TestHash(t *testing.T) {
-	if Hash("x") != 0x9dd4e461 {
-		t.Errorf("Hash(x) = %x", Hash("x"))
+	if fhash("x") != 0x9dd4e461 {
+		t.Errorf("fhash(x) = %x", fhash("x"))
 	}
-	if Hash("pr:infra#1") == Hash("pr:infra#2") {
+	if fhash("pr:infra#1") == fhash("pr:infra#2") {
 		t.Error("hash collides")
 	}
 }
@@ -379,10 +352,6 @@ func TestGlyphs(t *testing.T) {
 	alert := &Item{Kind: KindPR, Anim: AnimAlert, ID: "x"}
 	if Glyph(fire, 0, true) != "df.fire" || Glyph(alert, 0, true) != "df.alert" {
 		t.Error("still draws the status glyph")
-	}
-	sleeper := &Item{Kind: KindQueued, Anim: AnimSleep, ID: "y"}
-	if g := Glyph(sleeper, 0, true); g != "df.sleep" {
-		t.Errorf("sleeper = %s", g)
 	}
 	// moving, the glyph alternates between the shape and the status
 	seen := map[string]bool{}
@@ -417,7 +386,7 @@ func TestLegendCoversEveryKind(t *testing.T) {
 func TestDFGlyphsExistInEverySet(t *testing.T) {
 	for _, set := range []glyphs.Set{glyphs.Nerd, glyphs.Unicode, glyphs.ASCII} {
 		all := glyphs.All(set)
-		names := []string{"df.water", "df.cursor", "df.wild", "df.tree", "df.ground", "df.street", "df.road", "df.bridge", "df.rail", "df.alert", "df.fire", "df.sleep", "df.glint", "df.up", "df.down"}
+		names := []string{"df.water", "df.cursor", "df.wild", "df.tree", "df.ground", "df.street", "df.road", "df.bridge", "df.rail", "df.alert", "df.fire", "df.glint", "df.up", "df.down"}
 		for _, g := range Kinds {
 			names = append(names, g)
 		}
@@ -701,7 +670,7 @@ func TestKowloonGeography(t *testing.T) {
 		if kw.T[r][c] != 'w' || kw.Main[r][c] {
 			t.Errorf("%s: Kowloon Bay: code %q main %v", zoom, kw.T[r][c], kw.Main[r][c])
 		}
-		for _, z := range []string{"barracks", "depot", "far", ZoneBeyond} {
+		for _, z := range []string{ZoneBeyond} {
 			if len(kw.ZoneCells(z)) == 0 {
 				t.Errorf("%s: no cells in the %s", zoom, z)
 			}
@@ -828,7 +797,7 @@ func TestFractionalAgesShareTheirDay(t *testing.T) {
 			if m.AgeRow(c.a) != m.AgeRow(c.day) {
 				t.Errorf("%s: %.2f days on row %d, day %v on %d", city, c.a, m.AgeRow(c.a), c.day, m.AgeRow(c.day))
 			}
-			if got := int(abs(m.RowY(m.AgeRow(c.a)))); got != int(c.day) {
+			if got := int(math.Abs(m.RowY(m.AgeRow(c.a)))); got != int(c.day) {
 				t.Errorf("%s: %.2f days: the look panel says %d", city, c.a, got)
 			}
 		}

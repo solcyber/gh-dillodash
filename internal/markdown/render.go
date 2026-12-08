@@ -57,13 +57,6 @@ func splitLines(s string) []string {
 	return out
 }
 
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // Render turns PR/issue/comment text into styled lines wrapped to width.
 // raw=true shows the source untouched (hard-wrapped), for when rendering
 // hides something. hooks may be nil.
@@ -157,7 +150,7 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 		}
 		if hrRE.MatchString(stripped) {
 			out = append(out, text.Line{Segs: []text.Seg{
-				text.S(strings.Repeat(Glyphs.Rule, minInt(width, 60)), "md.rule")}})
+				text.S(strings.Repeat(Glyphs.Rule, min(width, 60)), "md.rule")}})
 			continue
 		}
 		if m := summaryRE.FindStringSubmatch(stripped); m != nil {
@@ -176,14 +169,14 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 			continue
 		}
 		if m := bulletRE.FindStringSubmatch(line); m != nil {
-			indent := strings.Repeat(" ", minInt(runeCount(m[1]), 8))
+			indent := strings.Repeat(" ", min(runeCount(m[1]), 8))
 			head := []text.Seg{text.S(indent+Glyphs.Bullet+" ", "md.bullet")}
 			rest := []text.Seg{text.S(strings.Repeat(" ", text.SegsWidth(head)), "text")}
 			out = append(out, Wrap(Inline(m[2], "text", hooks), width, head, rest, false)...)
 			continue
 		}
 		if m := orderedRE.FindStringSubmatch(line); m != nil {
-			indent := strings.Repeat(" ", minInt(runeCount(m[1]), 8))
+			indent := strings.Repeat(" ", min(runeCount(m[1]), 8))
 			head := []text.Seg{text.S(indent+m[2]+" ", "md.num")}
 			rest := []text.Seg{text.S(strings.Repeat(" ", text.SegsWidth(head)), "text")}
 			out = append(out, Wrap(Inline(m[3], "text", hooks), width, head, rest, false)...)
@@ -192,7 +185,7 @@ func Render(src string, width int, raw bool, hooks *Hooks) []text.Line {
 		lead := len(line) - len(strings.TrimLeft(line, " "))
 		var pre []text.Seg
 		if lead > 0 {
-			pre = []text.Seg{text.S(strings.Repeat(" ", minInt(lead, 8)), "text")}
+			pre = []text.Seg{text.S(strings.Repeat(" ", min(lead, 8)), "text")}
 		}
 		out = append(out, Wrap(Inline(stripped, "text", hooks), width, pre, nil, false)...)
 	}

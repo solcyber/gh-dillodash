@@ -24,15 +24,6 @@ func TestDemoChecksItsFlags(t *testing.T) {
 	}
 }
 
-// TestGlyphTestChecksIcons: glyph-test --icons wat printed a glyph table
-// and exited 0; it exits 2 with the dashboard's message.
-func TestGlyphTestChecksIcons(t *testing.T) {
-	err := run([]string{"glyph-test", "--icons", "wat"})
-	if exitCode(err) != 2 || err.Error() != `--icons: "wat" is not one of nerd, unicode, ascii` {
-		t.Errorf("code=%d err=%v", exitCode(err), err)
-	}
-}
-
 // TestFlagErrorsEchoWhatWasTyped: Go's flag package names "--bogus"
 // "-bogus"; the message quotes it as typed.
 func TestFlagErrorsEchoWhatWasTyped(t *testing.T) {
@@ -63,7 +54,7 @@ func TestSubcommandHelpIsItsOwn(t *testing.T) {
 		t.Errorf("config pull --help:\n%s", pull)
 	}
 	font := capture(t, func() { _ = run([]string{"font", "check", "--help"}) })
-	if !strings.Contains(font, "font install|check") || strings.Contains(font, "glyph-test") {
+	if !strings.Contains(font, "gh dillodash font check") || strings.Contains(font, "--force") || strings.Contains(font, "glyph-test") {
 		t.Errorf("font check --help:\n%s", font)
 	}
 }

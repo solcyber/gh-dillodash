@@ -171,15 +171,6 @@ func RefreshInterval(secs int) time.Duration {
 	return RefreshEvery
 }
 
-// compute is the pure part: runs on the sha, and the pending deployments
-// of the runs that wait. Phase priority: waiting, failed, stuck, running,
-// done, cancelled, none (a canceled run beside a successful one is
-// usually superseded). A run queued or running longer than StuckAfter
-// is stuck; ComputeWith takes the threshold.
-func compute(runs []model.WorkflowRun, pending map[int64][]model.PendingDeployment, now time.Time) State {
-	return ComputeWith(runs, pending, now, Options{})
-}
-
 // Options are what ComputeWith reads besides the runs.
 type Options struct {
 	// StuckAfter is the stuck threshold (zero or less means StuckAfter).
@@ -197,7 +188,11 @@ type Options struct {
 	Jobs map[int64][]model.WorkflowJob
 }
 
-// ComputeWith is compute with its options given.
+// ComputeWith is the pure part of a deploy read: the runs on the sha,
+// and the pending deployments of the runs that wait. Phase priority:
+// waiting, failed, stuck, running, done, cancelled, none (a canceled run
+// beside a successful one is usually superseded). A run queued or
+// running longer than o.StuckAfter is stuck.
 func ComputeWith(runs []model.WorkflowRun, pending map[int64][]model.PendingDeployment, now time.Time, o Options) State {
 	stuckAfter := o.StuckAfter
 	if stuckAfter <= 0 {

@@ -24,8 +24,6 @@ var (
 	MotionChoices = []string{"full", "off"}
 	MascotChoices = []string{"sprite", "ascii", "none"}
 	MergeChoices  = []string{"merge", "squash", "rebase"}
-	// ChannelChoices are the update channels: published releases only.
-	ChannelChoices = []string{"stable"}
 )
 
 // Load reads and parses the TOML file at path, applying the overrides.
@@ -77,7 +75,7 @@ func (p *parser) errf(where, format string, args ...any) {
 
 // CheckChoice is the error for a flag's value that is none of choices
 // ("" is unset, and fine): what the dashboard says, for the commands
-// that read the flag without a config (--demo, glyph-test).
+// that read the flag without a config (--demo).
 func CheckChoice(flag, v string, choices []string) error {
 	if v == "" || contains(choices, v) {
 		return nil
@@ -700,7 +698,6 @@ func (p *parser) parseBots(top *table, cfg *Config) {
 func (p *parser) parseUpdate(top *table, cfg *Config) {
 	t, _ := top.sub("update")
 	cfg.Update.Auto = t.boolean("auto", cfg.Update.Auto)
-	cfg.Update.Channel = t.choice("channel", cfg.Update.Channel, ChannelChoices)
 	t.done()
 }
 

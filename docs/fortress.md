@@ -4,7 +4,7 @@
 
 ![Fortress mode over Chicago: Madison is today and older work lies south toward Indiana, Lake Michigan to the east](shots/fortress-chicago.png)
 
-![Fortress mode over the Kowloon Walled City: the south wall is today, older work lies north toward Lion Rock, releases wait at Kai Tak](shots/fortress-kowloon.png)
+![Fortress mode over the Kowloon Walled City: the south wall is today, older work lies north toward Lion Rock](shots/fortress-kowloon.png)
 
 `d` in the list draws everything open as a Dwarf Fortress map over
 **Manhattan**, **Chicago** or the **Kowloon Walled City** (picked at random
@@ -31,9 +31,6 @@ you can read it:
   | `g` goblin, `T` troll | issue, epic issue | yellow: assigned to you · red: a bug, incident or security label |
   | `░▒▓` · `.:#` ruins | branches with no open PR | denser shade = more branches in that cell (a stale-branch heatmap) |
   | `Ω` · `^` statue | commits on the default branch (newest 30 per repo) | white and glinting: under 24 hours old |
-  | `$` merchant | release PR into production, at the **depot** (the Seaport / Navy Pier / Kai Tak) | yellow: needs approval · cyan: approved · blue, across the bridge, out on the pier or down the runway: merged in the last 12 hours (`release_pr`) |
-  | `■` / `□` · `W` / `w` wagon | staging units ahead of production, at the depot | yellow `■`: go · gray `□`: hold or untagged (`release_pr`) |
-  | `z` sleeper | queued for the maintenance window, in the **barracks** (Battery Park / River North / Kowloon City) | yellow: attended night needed · gray: rolled (`maintenance_window`) |
 
 The **look cursor** names whatever is under it in the look panel: the repo
 and number, state, title, age. `hjkl`/arrows move it (`HJKL` by 8),

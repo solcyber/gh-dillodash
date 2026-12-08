@@ -67,14 +67,14 @@ func artWidth(art []string) int {
 	return w
 }
 
-// useAmos says whether the mascot draws as the Amos sprite: a 256-color
-// or truecolor terminal, a glyph set with the half blocks, and room for
-// the sprite (rows is what the scene needs around it).
 // Mascot is how Amos is drawn, from [display] mascot: "sprite" (the
 // pixel art, where the terminal can show it), "ascii" (the line art
 // everywhere) or "none" (no mascot at all).
 var Mascot = "sprite"
 
+// useAmos says whether the mascot draws as the Amos sprite: a 256-color
+// or truecolor terminal, a glyph set with the half blocks, and room for
+// the sprite (rows is what the scene needs around it).
 func useAmos(tier theme.Tier, h, w, rows int) bool {
 	return Mascot == "sprite" && tier >= theme.Color256 && glyphs.Active() != glyphs.ASCII &&
 		w >= amos.Width()+4 && h >= amos.Height()+rows

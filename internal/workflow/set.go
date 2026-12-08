@@ -1008,16 +1008,6 @@ func (s *Set) CodeLineSegs(line, lang string) []text.Seg {
 	return nil
 }
 
-// FortressItems lets every workflow place items on the map.
-func (s *Set) FortressItems(app App, add func(item any)) {
-	if s == nil {
-		return
-	}
-	for _, w := range s.Items {
-		w.FortressItems(app, add)
-	}
-}
-
 // FortressLaneLabel returns the first workflow's label for a lane.
 func (s *Set) FortressLaneLabel(repo model.Repo) string {
 	if s == nil {

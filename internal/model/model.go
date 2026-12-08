@@ -497,9 +497,7 @@ type PendingDeployment struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	} `json:"environment"`
-	WaitTimer             int    `json:"wait_timer"`
-	WaitTimerStartedAt    string `json:"wait_timer_started_at"`
-	CurrentUserCanApprove bool   `json:"current_user_can_approve"`
+	CurrentUserCanApprove bool `json:"current_user_can_approve"`
 	// Reviewers are the environment's required reviewers: who can approve.
 	Reviewers []DeploymentReviewer `json:"reviewers"`
 }
@@ -511,7 +509,6 @@ type Deployment struct {
 	Ref         string    `json:"ref"`
 	SHA         string    `json:"sha"`
 	Environment string    `json:"environment"`
-	Task        string    `json:"task"`
 	Description string    `json:"description"`
 	Creator     Actor     `json:"creator"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -588,8 +585,7 @@ func (e Environment) Gated() bool {
 
 // Ruleset is a repo ruleset summary.
 type Ruleset struct {
-	Name       string `json:"name"`
-	SourceType string `json:"source_type"`
+	Name string `json:"name"`
 }
 
 // NewCommits builds a commits(last: 1) connection around one commit

@@ -2,8 +2,9 @@ package ui
 
 import (
 	"fmt"
-	"github.com/solcyber/gh-dillodash/internal/fortress"
 	"time"
+
+	"github.com/solcyber/gh-dillodash/internal/fortress"
 
 	tea "charm.land/bubbletea/v2"
 

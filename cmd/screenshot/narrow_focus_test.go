@@ -82,7 +82,7 @@ func TestWMenuWrapsItsEntries(t *testing.T) {
 // message "Scouts sent out fo".
 func TestFortressKeepsWholeWords(t *testing.T) {
 	lines := screen(t, day, 80, 24, "d")
-	if !regexp.MustCompile(`\d+ (dwarves|goblins|ruins|statues|merchants)$`).MatchString(strings.TrimRight(lines[1], " ")) {
+	if !regexp.MustCompile(`\d+ (dwarves|goblins|ruins|statues)$`).MatchString(strings.TrimRight(lines[1], " ")) {
 		t.Errorf("the tallies end mid-word: %q", lines[1])
 	}
 	for _, l := range lines[2:5] {

@@ -106,9 +106,6 @@ var stepPhases = []struct{ prefix, phase string }{
 	{"fail the run unless", PhaseFinishing},
 }
 
-// StepPhase is the phase a step name belongs to.
-func StepPhase(name string) string { return stepPhaseAfter(name, PhaseSetup) }
-
 // stepPhaseAfter is the phase of a step that follows a step in phase
 // prev: the phase its name names, else prev. A step no prefix names
 // (a token, a role, a gate) is part of what runs around it, so one

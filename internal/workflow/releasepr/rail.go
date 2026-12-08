@@ -593,18 +593,7 @@ func settleSegs(el, settle time.Duration) []text.Seg {
 			b.WriteRune(shade[0])
 		}
 	}
-	return []text.Seg{text.S("settle ", "faint"), text.S(b.String(), "fx.b4"), text.S(" "+fmtLeft(left)+" left", "faint")}
-}
-
-// fmtClock is m:ss (whole minutes in subdued mode).
-func fmtClock(d time.Duration) string {
-	return fx.Since(d)
-}
-
-// fmtLeft is the time left, m:ss (whole minutes, rounded up, in subdued
-// mode).
-func fmtLeft(d time.Duration) string {
-	return fx.Countdown(d)
+	return []text.Seg{text.S("settle ", "faint"), text.S(b.String(), "fx.b4"), text.S(" "+fx.Countdown(left)+" left", "faint")}
 }
 
 // stateGlyph is the timeline glyph and style for a row state.
@@ -668,9 +657,9 @@ func (w *Workflow) progressCard(app workflow.App, pr *model.PR, p Progress, widt
 				at = now
 			}
 		}
-		clock := "T+" + fmtClock(at.Sub(p.Started))
+		clock := "T+" + fx.Since(at.Sub(p.Started))
 		if p.Phase == PhaseScheduled && !p.SlotAt.IsZero() && now.Before(p.SlotAt) {
-			clock = "T-" + fmtLeft(p.SlotAt.Sub(now))
+			clock = "T-" + fx.Countdown(p.SlotAt.Sub(now))
 			if p.SlotEstimate {
 				clock = "est. " + clock
 			}
@@ -714,7 +703,7 @@ func (w *Workflow) progressCard(app workflow.App, pr *model.PR, p Progress, widt
 	// before the run: where it stands
 	if PhaseIndex(p.Phase) < 0 && !p.Terminal {
 		g, st := stateGlyph("running")
-		clock := text.S(fmtClock(p.Elapsed(now)), "muted")
+		clock := text.S(fx.Since(p.Elapsed(now)), "muted")
 		if p.Phase == PhaseNotTold {
 			g, st = glyphs.G("fail"), "chip.act"
 			clock = text.S(strings.Repeat(" ", 6), "text")
@@ -744,7 +733,7 @@ func (w *Workflow) progressCard(app workflow.App, pr *model.PR, p Progress, widt
 		}
 		line := []text.Seg{text.S("  "+g+" ", st), text.S(text.Pad(r.phase, nameCol), nst)}
 		if r.timed && r.state != "pending" && r.state != "skipped" {
-			line = append(line, text.S(text.Pad(fmtClock(r.elapsed), 6), cst))
+			line = append(line, text.S(text.Pad(fx.Since(r.elapsed), 6), cst))
 		} else {
 			line = append(line, text.S(strings.Repeat(" ", 6), "text"))
 		}

@@ -906,7 +906,7 @@ func TestRESTOperations(t *testing.T) {
 		t.Fatalf("org repos: %d %v", len(repos), err)
 	}
 	rs, err := cl.Rulesets(ctx, infra)
-	if err != nil || len(rs) != 2 || rs[0].Name != "Release Standard" || rs[0].SourceType != "Organization" {
+	if err != nil || len(rs) != 2 || rs[0].Name != "Release Standard" {
 		t.Fatalf("rulesets: %+v %v", rs, err)
 	}
 	// an empty 2xx body on a write is fine

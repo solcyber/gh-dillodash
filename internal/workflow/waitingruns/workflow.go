@@ -871,7 +871,7 @@ func (w *Workflow) SummarySegs(app workflow.App) []text.Seg {
 			mine++
 		}
 	}
-	txt := fmt.Sprintf("%s%s waiting", glyphs.Ico("shield"), plural(len(items), "run"))
+	txt := fmt.Sprintf("%s%s waiting", glyphs.Ico("shield"), text.Count(len(items), "run"))
 	if mine == 0 {
 		return []text.Seg{text.S(txt, "sum.muted")}
 	}
@@ -964,7 +964,7 @@ func (w *Workflow) DeployRow(app workflow.App, row workflow.Row) bool {
 	if len(theirs) > 0 {
 		lines = append(lines, "not yours: "+strings.Join(theirs, ", "))
 	}
-	q := fmt.Sprintf("approve %s of %s as %s?", plural(len(mine), "deployment"), where, me)
+	q := fmt.Sprintf("approve %s of %s as %s?", text.Count(len(mine), "deployment"), where, me)
 	if s := it.ships(); s != "" {
 		q += "\nships " + s
 	}
@@ -972,7 +972,7 @@ func (w *Workflow) DeployRow(app workflow.App, row workflow.Row) bool {
 		app.Notice("deployment approval canceled")
 		return true
 	}
-	app.Flash(fmt.Sprintf("approving %s of %s...", plural(len(mine), "deployment"), where))
+	app.Flash(fmt.Sprintf("approving %s of %s...", text.Count(len(mine), "deployment"), where))
 	comment := w.cfg.Comment(it.Repo, it.Name(), it.Run.ID)
 	var done, failed []string
 	for _, p := range mine {
@@ -985,7 +985,7 @@ func (w *Workflow) DeployRow(app workflow.App, row workflow.Row) bool {
 	if len(failed) > 0 {
 		app.Fail(fmt.Sprintf("approved %d of %d; failed: %s", len(done), len(mine), strings.Join(failed, "; ")))
 	} else {
-		app.OK(fmt.Sprintf("approved %s of %s (%s)", plural(len(done), "deployment"), where, strings.Join(done, ", ")))
+		app.OK(fmt.Sprintf("approved %s of %s (%s)", text.Count(len(done), "deployment"), where, strings.Join(done, ", ")))
 		app.Celebrate(false)
 	}
 	app.Refresh(true)
@@ -1028,14 +1028,6 @@ func reviewersNote(pend []model.PendingDeployment) string {
 		return ""
 	}
 	return " (" + strings.Join(parts, "; ") + ")"
-}
-
-// plural is "1 run" / "3 runs".
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // RunTargets offers the selected waiting run to x (re-run, cancel,

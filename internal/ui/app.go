@@ -481,25 +481,7 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 		m.runAction(func() { wk.Handler(app) })
 		return nil
 	}
-	if to, ok := movedKey(view, k.Rune); ok {
-		m.notice(fmt.Sprintf("%c is now %s: Shift acts, lowercase looks (? lists every key)", k.Rune, to))
-	}
 	return nil
-}
-
-// movedKey is where a 1.x key went in 2.0 (Shift acts, lowercase looks),
-// for a key that no longer does anything in view: the old habit gets a
-// pointer, never a different action.
-func movedKey(view string, r rune) (string, bool) {
-	moved := map[rune]string{'a': "A", 'c': "C", 't': "T", 'p': "P", 'R': "U"}
-	if view == "issue" {
-		moved['s'] = "S"
-	}
-	if view == ViewList {
-		moved['P'] = "U (pull the newer config)"
-	}
-	to, ok := moved[r]
-	return to, ok
 }
 
 // ---- the key table's actions (lock held) ----
