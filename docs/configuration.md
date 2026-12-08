@@ -7,9 +7,11 @@ dillodash reads one TOML file. It looks, in order, at `--config PATH`,
 annotated example to the first of those that is set (`--config`,
 `$DILLODASH_CONFIG`, else the default); `gh dillodash config check`
 validates a config and probes GitHub with it. Every write (`init`,
-`pull`) is atomic; `init` never overwrites, and a `pull` that replaces a
-hand-written or hand-edited file, or switches repos, keeps the previous
-one as `config.toml.bak` (a timestamped `.bak` when that one exists).
+`pull`) is atomic and writes through a symlinked config to the file it
+points to, keeping that file's mode; `init` never overwrites, and a
+`pull` that replaces a hand-written or hand-edited file, or switches
+repos, keeps the previous one as `config.toml.bak` (a timestamped `.bak`
+when that one exists).
 
 [`config.example.toml`](../config.example.toml) shows every key with its
 default and a comment. This page explains the sections.
@@ -44,11 +46,14 @@ of `host`, the way every `gh` extension does; `GH_TOKEN` and
 
 | Key | Default | Meaning |
 |---|---|---|
-| `auto` | `true` | Keep this install on the latest release. A running dashboard checks at startup and every 30 minutes (a conditional request: free when nothing changed); a newer release is downloaded in the background, verified (its digest and its build attestation, [SECURITY.md](../SECURITY.md)), and installed over every gh extension or standalone binary it may replace, the old one kept as `<name>.prev`. The status line then says `dillodash vX.Y.Z installed — U: restart now (keeps your place)`, and `A`, `M`, `D`, `W` and `P` offer that restart first. `false` keeps the check and the banner and installs nothing (a pinned host). `DILLODASH_AUTO_UPDATE=0` turns it off on one host whatever a pulled config says. |
+| `auto` | `true` | Keep this install on the latest release. A running dashboard checks at startup and every 30 minutes (a conditional request: free when nothing changed); a newer release is downloaded in the background, verified (its digest and its build attestation, [SECURITY.md](../SECURITY.md)), and installed over every gh extension or standalone binary it may replace, the old one kept as `<name>.prev`. The status line then says `dillodash vX.Y.Z installed — U: restart now (keeps your place)`, and `A`, `M`, `D`, `W` and `P` offer that restart first. `false` keeps the check and the banner and installs nothing (a pinned host). `DILLODASH_AUTO_UPDATE=0` turns it off on one host whatever a pulled config says (`1` on; any other value warns and changes nothing). |
 
 `gh dillodash update` installs the latest release now (whatever `auto`
-says) and prints the first lines of what changed; `gh dillodash update
---rollback` puts the `.prev` binaries back. A launcher script on `PATH`
+says) over every install older than it, the running one or not, and
+prints the first lines of what changed; `gh dillodash update
+--rollback` puts the `.prev` binaries back. A symlinked install is
+replaced through the link, its `.prev` beside the file it points to, and
+the new binary keeps the old one's mode. A launcher script on `PATH`
 (a wrapper that sets a token and runs `gh dillodash`) is never replaced:
 it runs whatever it wraps.
 
@@ -163,6 +168,8 @@ a `[[workflows.deployments.follow]]` entry has an `owner/name` `repo` and at lea
 a `[[workflows.failed_runs.follow]]` entry has an `owner/name` `repo`, a `workflow` file name (`ci.yml`, not a path), a valid `branch_glob`, and `lookback_hours` of at least 1;
 `release_pr.apply_workflow` is a file name (`apply.yml`), not a path;
 `release_pr.release_now_dispatch` is true, false or `"comment"`;
+`release_pr.repos` and `waiting_runs.repos` are `"auto"` or a non-empty
+list, and their `cache` is not empty;
 `release_pr.approval_queues_for_window`
 needs `maintenance_window` enabled; `release_pr.org` is required when the
 review repos span several owners; times are `HH:MM`, zones are IANA
@@ -182,7 +189,10 @@ is followed once, and `deployments` enabled with no `follow` entry stays off;
 followed once, and `failed_runs` enabled with no `follow` entry stays off; an `apply_run_match` without `{number}`
 would match every release of a repo; `release_now_dispatch`,
 `apply_workflow` and `progress_poll_secs` do nothing without
-`maintenance_window`, whose `manifest_repo` runs the release.
+`maintenance_window`, whose `manifest_repo` runs the release; and
+`reviews.ci_recheck_secs` and `release_pr`'s `progress_timeout_secs`,
+`merged_keep_secs`, `deploy_stuck_secs` and `deploy_refresh_secs` have no
+off: 0 means the default.
 
 ## Installing the config from a repo
 
@@ -207,12 +217,12 @@ gh dillodash config pull                             # refresh from the recorded
 The pulled file is validated with the same parser the dashboard uses and
 refused if it does not pass, so a broken commit never replaces a working
 config. The installed copy starts with two comment lines recording the
-source, the blob sha and the time; a bare `config pull` reads them, and
-`config check` says `source: current` or `OUTDATED` after asking GitHub
-for the file's current sha.
+source, the blob sha, the time and the host; a bare `config pull` reads
+them (no `--host` needed), and `config check` says `source: current` or
+`OUTDATED` after asking that host for the file's current sha.
 
 `config pull` never silently replaces a config you wrote by hand, or
-switches the repo an installed one follows: both need `--force`, and the
+switches the repo (or host) an installed one follows: both need `--force`, and the
 previous file is kept as `config.toml.bak`. `--force` also reinstalls an
 unchanged file. `--config PATH` installs elsewhere (otherwise
 `$DILLODASH_CONFIG`, then the default path, so the dashboard reads what
@@ -234,8 +244,8 @@ times and malformed repo names are errors. Errors read
 | `$XDG_CACHE_HOME/dillodash/release-repos-<org>.json` (default `~/.cache/dillodash/`) | The `release_pr` workflow's discovered repo list, cached for `discover_ttl_secs`. Written 0600. Delete it to re-discover now. |
 | `$XDG_CACHE_HOME/dillodash/waiting-repos-<org>.json` (default `~/.cache/dillodash/`) | The `waiting_runs` workflow's discovered repos (`repos = "auto"`), cached for its `discover_ttl_secs`. Written 0600. Delete it to re-discover now. |
 | `$XDG_CACHE_HOME/dillodash/latest-release.json` (default `~/.cache/dillodash/`) | The latest dillodash release and its ETag, from the build check at startup and in `config check`. Each check is a conditional request (free when nothing changed); offline, the last answer stands. Written 0600. |
-| `<install>.prev`, and `manifest.yml.prev` beside the gh extension | The binary (and gh's manifest) an update or `gh dillodash update` replaced. `gh dillodash update --rollback` swaps it back. A temporary `.dillodash-*` file beside an install exists only while an update is written. |
-| `config.toml.bak` beside the config | The previous config, kept whenever `config pull --force` replaces one, or `config pull` replaces a file edited by hand. When a `.bak` is already there, the copy is `config.toml.bak.<UTC timestamp>`. |
+| `<install>.prev`, and `manifest.yml.prev` beside the gh extension | The binary (and gh's manifest) an update or `gh dillodash update` replaced. `gh dillodash update --rollback` swaps it back. A temporary `.dillodash-*` file beside an install exists only while an update is written. On Windows a `.prev` still running (a dashboard not restarted since the last update) is moved aside to `<install>.prev.old` and removed by a later update. |
+| `config.toml.bak` beside the config | The previous config, kept whenever `config pull --force` replaces one, or `config pull` replaces a file edited by hand. When a `.bak` is already there, the copy is `config.toml.bak.<UTC timestamp>` (then `.1`, `.2`, ... for more in the same second). |
 | `$XDG_CACHE_HOME/dillodash/seen-2.0`, `seen-2.7` | That this host saw the 2.0 key card and the 2.7 first-start card (each shows once). |
 | `$XDG_CACHE_HOME/dillodash/rolled-back-from` | The release `update --rollback` rolled back from, so the background update doesn't put it straight back. |
 | `$TMPDIR/dillodash-*.md`, `*.diff`, `dillodash-run-<id>-*.log` | A comment being edited in `$EDITOR`, a diff or a run's log shown in `$PAGER`. Created 0600 and removed afterwards. |

@@ -12,7 +12,6 @@
 package hygiene
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -163,15 +162,15 @@ type Hit struct {
 	Hash string // the list entry
 }
 
-// Text is every hit in a text, line by line.
+// Text is every hit in a text, line by line. Every line is read, however
+// long (a minified file is one line): a scanner with a line limit would
+// stop at the first longer one and pass the rest unread.
 func (m *Matcher) Text(data []byte) []Hit {
 	var out []Hit
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	n := 0
-	for sc.Scan() {
-		n++
-		for _, h := range m.Line(sc.Text()) {
+	for n := 1; len(data) > 0; n++ {
+		line, rest, _ := bytes.Cut(data, []byte("\n"))
+		data = rest
+		for _, h := range m.Line(string(bytes.TrimSuffix(line, []byte("\r")))) {
 			out = append(out, Hit{Line: n, Hash: h})
 		}
 	}

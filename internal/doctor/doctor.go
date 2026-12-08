@@ -16,6 +16,7 @@ import (
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/config"
+	"github.com/solcyber/gh-dillodash/internal/external"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/text"
@@ -39,7 +40,7 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	if build != nil {
 		st, installs := build(ctx)
 		Build(w, st, installs)
-		AutoUpdate(w, cfg.Update.Auto, os.Getenv("DILLODASH_AUTO_UPDATE"))
+		AutoUpdate(w, cfg.Update.Auto, os.Getenv(config.AutoUpdateVar))
 	}
 	fmt.Fprintf(w, "config: %s\n", cfg.Path)
 	var src config.Source
@@ -47,7 +48,7 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 	raw, rerr := os.ReadFile(cfg.Path)
 	if rerr == nil {
 		if src, pulled = config.ParseSource(raw); pulled {
-			fmt.Fprintf(w, "  source: %s @ %s, pulled %s\n", src.Spec(), model.ShortSHA(src.SHA), ago(src.At))
+			fmt.Fprintf(w, "  source: %s @ %s, pulled %s\n", src.Where(), model.ShortSHA(src.SHA), ago(src.At))
 		}
 	}
 	for _, warn := range cfg.Warnings {
@@ -59,6 +60,9 @@ func Run(ctx context.Context, w io.Writer, cfg *config.Config, version string, b
 		subdued = "on (z turns it off)"
 	}
 	fmt.Fprintf(w, "display: icons %s · theme %s · motion %s · subdued %s\n", d.Icons, d.Theme, d.Motion, subdued)
+	if warn := external.PagerWarning(); warn != "" {
+		fmt.Fprintf(w, "  warning: %s\n", warn)
+	}
 	// config init's example repo is not a repo anyone reviews: say so,
 	// not that the token cannot see it; the sign-in is still checked, so
 	// a new user learns both at once
@@ -157,6 +161,35 @@ func approversLine(ctx context.Context, w io.Writer, cfg *config.Config, gh Clie
 	}
 }
 
+// sourceLine says whether the pulled config is current, asking the host
+// it was pulled from (the config's own host when the stamp names none,
+// as a bare config pull does). The advice names --config when the file is
+// not the one a bare pull writes.
+func sourceLine(ctx context.Context, w io.Writer, gh Client, src config.Source, path string) {
+	from := ghapi.Client(gh)
+	repo := src.Repo.String()
+	if src.Host != "" && !strings.EqualFold(src.Host, gh.Host()) {
+		repo = src.Host + " " + repo
+		c, err := newClient(ghapi.Options{Host: src.Host, Timeout: 15 * time.Second})
+		if err != nil {
+			fmt.Fprintf(w, "  source: couldn't check %s: %s\n", src.Where(), err)
+			return
+		}
+		from = c
+	}
+	if _, sha, err := from.FileContents(ctx, src.Repo, src.Path, ""); err != nil {
+		fmt.Fprintf(w, "  source: couldn't check %s: %s\n", src.Where(), err)
+	} else if sha != src.SHA {
+		cmd := "gh dillodash config pull"
+		if path != "" && path != config.InstallPath(os.Getenv) {
+			cmd += " --config " + path
+		}
+		fmt.Fprintf(w, "  source: OUTDATED — %s has a newer %s; run: %s\n", repo, src.Path, cmd)
+	} else {
+		fmt.Fprintln(w, "  source: current")
+	}
+}
+
 // Report prints everything after the client exists: the token and the
 // login, the source check, every repo's reach and the token's role in
 // it, the budget and the workflows. Every review repo read-only fails
@@ -205,13 +238,7 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 		fmt.Fprintln(w)
 	}
 	if pulled {
-		if _, sha, err := gh.FileContents(ctx, src.Repo, src.Path, ""); err != nil {
-			fmt.Fprintf(w, "  source: couldn't check %s: %s\n", src.Spec(), err)
-		} else if sha != src.SHA {
-			fmt.Fprintf(w, "  source: OUTDATED — %s has a newer %s; run: gh dillodash config pull\n", src.Repo, src.Path)
-		} else {
-			fmt.Fprintln(w, "  source: current")
-		}
+		sourceLine(ctx, w, gh, src, cfg.Path)
 	}
 	failed := false
 	listed, readOnly := 0, 0

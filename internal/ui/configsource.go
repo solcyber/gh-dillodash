@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/fx"
@@ -48,6 +49,9 @@ func (m *Model) checkConfig() {
 			return
 		}
 		src = s
+	}
+	if !m.sameHost(src.Host) {
+		return // read from another host: config check and config pull ask it
 	}
 	m.cfgSource, m.cfgChecking = src, true
 	ctx, gh := ghapi.WithSource(m.ctx, "config"), m.gh
@@ -101,13 +105,17 @@ func (m *Model) doConfigPull(app *lockedApp) {
 		app.Notice("canceled — gh dillodash config pull does it by hand")
 		return
 	}
+	if !m.sameHost(src.Host) {
+		app.Notice(fmt.Sprintf("the config was pulled from %s, not this dashboard's host: gh dillodash config pull reads it there", src.Host))
+		return
+	}
 	app.Flash(fmt.Sprintf("reading %s...", src.Spec()))
-	data, sha, err := m.gh.FileContents(m.ctx, src.Repo, src.Path, "")
+	raw, sha, err := m.gh.FileContents(m.ctx, src.Repo, src.Path, "")
 	if err != nil {
 		app.Fail(fmt.Sprintf("could not read %s: %s", src.Spec(), err))
 		return
 	}
-	data = config.StripHeader(data)
+	data := config.StripHeader(raw)
 	if _, err := config.Parse(data, src.Spec(), config.Overrides{}); err != nil {
 		app.Fail(fmt.Sprintf("not installed: %s does not validate: %s", src.Spec(), err))
 		return
@@ -122,7 +130,7 @@ func (m *Model) doConfigPull(app *lockedApp) {
 		}
 		kept = " (your local edits are in " + dst + ")"
 	}
-	if err := config.WriteFileAtomic(path, config.Stamp(src, data), 0o600); err != nil {
+	if err := config.WriteFileAtomic(path, config.StampPulled(src, raw), 0o600); err != nil {
 		app.Fail("could not write the config: " + err.Error())
 		return
 	}
@@ -131,4 +139,16 @@ func (m *Model) doConfigPull(app *lockedApp) {
 	m.mu.Unlock()
 	app.OK(fmt.Sprintf("installed %s @ %s%s — restarting into it", src.Spec(), model.ShortSHA(sha), kept))
 	app.RestartAfterAction()
+}
+
+// sameHost reports whether a config stamped as pulled from host was read
+// from the host this dashboard reads (an empty host is the default).
+func (m *Model) sameHost(host string) bool {
+	norm := func(h string) string {
+		if h == "" {
+			return config.DefaultHost
+		}
+		return strings.ToLower(h)
+	}
+	return norm(host) == norm(m.host)
 }

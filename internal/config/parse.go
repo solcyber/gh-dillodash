@@ -178,6 +178,17 @@ func (t *table) atLeastOne(key string, def int) int {
 	return n
 }
 
+// positive reads a duration whose 0 would mean the default anyway: it
+// warns and uses def, so a 0 meant as "off" is never taken silently.
+func (t *table) positive(key string, def int) int {
+	n := t.int(key, def)
+	if v := t.m[key]; v == any(int64(0)) {
+		t.warnf(key, "0 means the default, using %d", def)
+		return def
+	}
+	return n
+}
+
 // int reads an integer; non-negative unless allowNeg.
 func (t *table) int(key string, def int) int {
 	v, ok := t.get(key)
@@ -588,7 +599,7 @@ func (p *parser) parseReviews(top *table, cfg *Config, ov Overrides) {
 	}
 	applies, _ := t.repos("merge_applies")
 	cfg.Reviews.MergeApplies = applies
-	cfg.Reviews.CIRecheckSecs = t.int("ci_recheck_secs", cfg.Reviews.CIRecheckSecs)
+	cfg.Reviews.CIRecheckSecs = t.positive("ci_recheck_secs", cfg.Reviews.CIRecheckSecs)
 	t.done()
 
 	if len(ov.Repos) > 0 {
@@ -941,11 +952,11 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 		t.warnf("progress_poll_secs", "%d is below the floor of %d, using %d", w.ProgressPollSecs, MinProgressPollSecs, MinProgressPollSecs)
 		w.ProgressPollSecs = MinProgressPollSecs
 	}
-	w.ProgressTimeoutSecs = t.int("progress_timeout_secs", w.ProgressTimeoutSecs)
+	w.ProgressTimeoutSecs = t.positive("progress_timeout_secs", w.ProgressTimeoutSecs)
 	w.ApprovalQueuesForWindow = t.boolean("approval_queues_for_window", w.ApprovalQueuesForWindow)
 	w.MergeMethod = t.choice("merge_method", w.MergeMethod, MergeChoices)
-	w.MergedKeepSecs = t.int("merged_keep_secs", w.MergedKeepSecs)
-	w.DeployStuckSecs = t.int("deploy_stuck_secs", w.DeployStuckSecs)
+	w.MergedKeepSecs = t.positive("merged_keep_secs", w.MergedKeepSecs)
+	w.DeployStuckSecs = t.positive("deploy_stuck_secs", w.DeployStuckSecs)
 	w.NoRunnerAfterSecs = t.int("no_runner_after_secs", w.NoRunnerAfterSecs)
 	if w.NoRunnerAfterSecs > 0 && w.NoRunnerAfterSecs < MinNoRunnerAfterSecs {
 		t.warnf("no_runner_after_secs", "%d is below the floor of %d, using %d", w.NoRunnerAfterSecs, MinNoRunnerAfterSecs, MinNoRunnerAfterSecs)
@@ -953,7 +964,7 @@ func (p *parser) parseReleasePR(wt *table, cfg *Config) {
 	}
 	w.DeployAutoGraceSecs = t.int("deploy_auto_grace_secs", w.DeployAutoGraceSecs)
 	w.LeaseLabel = strings.TrimSpace(t.str("lease_label", w.LeaseLabel))
-	w.DeployRefreshSecs = t.int("deploy_refresh_secs", w.DeployRefreshSecs)
+	w.DeployRefreshSecs = t.positive("deploy_refresh_secs", w.DeployRefreshSecs)
 	w.DeployApprovalComment = t.nonEmpty("deploy_approval_comment", w.DeployApprovalComment)
 	if lane, present := t.strs("lane_order", nil); present {
 		seen := map[string]bool{}
@@ -1053,7 +1064,12 @@ func (p *parser) parseWaitingRuns(wt *table, cfg *Config) {
 				t.errf("repos", "%q must be \"auto\" or a list of \"owner/name\"", v)
 			}
 		case []any:
-			if repos, ok := t.repos("repos"); ok && len(repos) > 0 {
+			// an empty list reads nothing: said, never a quiet "auto" (a
+			// warning, not release_pr's error, so a config that loaded before
+			// still loads)
+			if len(v) == 0 {
+				t.warnf("repos", "an empty list reads no repos: using \"auto\" (write \"auto\" or name the repos)")
+			} else if repos, ok := t.repos("repos"); ok && len(repos) > 0 {
 				w.Auto, w.Repos = false, repos
 			}
 		default:
@@ -1075,8 +1091,14 @@ func (p *parser) parseWaitingRuns(wt *table, cfg *Config) {
 		}
 	}
 	w.DiscoverTTLSecs = t.int("discover_ttl_secs", w.DiscoverTTLSecs)
-	if c := strings.TrimSpace(t.str("cache", w.Cache)); c != "" {
-		w.Cache = c
+	if _, present := t.get("cache"); present {
+		// an empty cache path is said, and the default kept (a warning, so
+		// a config that loaded before still loads)
+		if c := strings.TrimSpace(t.str("cache", w.Cache)); c != "" {
+			w.Cache = c
+		} else if !hasErrorAt(t.p.errs, t.where("cache")) {
+			t.warnf("cache", "is empty: using %s", w.Cache)
+		}
 	}
 	w.ApprovalComment = t.nonEmpty("approval_comment", w.ApprovalComment)
 	w.PollSecs = t.int("poll_secs", w.PollSecs)
