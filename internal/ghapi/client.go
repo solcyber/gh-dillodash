@@ -178,6 +178,9 @@ type Client interface {
 	// IssuesWithLabel is the open issues carrying label (newest first,
 	// at most first), each with its last 100 comments.
 	IssuesWithLabel(ctx context.Context, repo model.Repo, label string, first int) ([]*model.Issue, error)
+	// IssueBodiesWithLabel is IssuesWithLabel without the comments, for
+	// a reader of the bodies alone (the release leases).
+	IssueBodiesWithLabel(ctx context.Context, repo model.Repo, label string, first int) ([]*model.Issue, error)
 
 	// Approve posts an APPROVE review pinned to headSHA, the commit the
 	// reviewer saw: GitHub attaches the review to that commit, so a push
@@ -263,6 +266,9 @@ type Client interface {
 	PRFiles(ctx context.Context, repo model.Repo, number int) ([]model.PRFile, error)
 	PRDiff(ctx context.Context, repo model.Repo, number int) (string, error)
 	Compare(ctx context.Context, repo model.Repo, base, head string) (CompareResult, error)
+	// CompareCounts is Compare's counts alone (AheadBy, BehindBy,
+	// TotalCommits; Commits at most one): for a reader of the counts.
+	CompareCounts(ctx context.Context, repo model.Repo, base, head string) (CompareResult, error)
 	// MergedSince is what merged into the first tier and into staging
 	// after a moment, and the two branches' root trees.
 	MergedSince(ctx context.Context, repo model.Repo, first, stage string, since time.Time) (Since, error)
@@ -361,7 +367,11 @@ type GitHub struct {
 	heavyMu     sync.Mutex
 	heavy       map[model.Repo]time.Time // when it was found heavy (heavyFor)
 	heavySearch map[string]time.Time
-	slowAfter   time.Duration
+	// dropSearch are the searches whose last read found PRs keep drops
+	// (a repo the list reads in full): they are read split, numbers
+	// first, so only the PRs kept cost a row
+	dropSearch map[string]bool
+	slowAfter  time.Duration
 }
 
 // heavyFor is how long a repo or search found heavy is read in parts

@@ -22,7 +22,7 @@ type aheadCache struct {
 
 // read finds every PR whose approval is stale and reads how far its
 // head is ahead, one compare call per new (repo, approved, head), side
-// by side; apply then sets ApprovalAhead. read only reads the PRs, so
+// by side (its counts alone: CompareCounts); apply then sets ApprovalAhead. read only reads the PRs, so
 // it runs beside the workflows; keys[i] is prs[i]'s pair ("" for none).
 // Advisory: a failed compare leaves the count out of the reason and is
 // retried next time.
@@ -53,7 +53,7 @@ func (a *aheadCache) read(ctx context.Context, gh ghapi.Client, prs []*model.PR,
 		go func() {
 			defer wg.Done()
 			defer func() { _ = recover() }() // a panic is an unanswered compare: the chip waits
-			c, err := gh.Compare(ctx, q.repo, q.base, q.head)
+			c, err := gh.CompareCounts(ctx, q.repo, q.base, q.head)
 			if err != nil {
 				return
 			}

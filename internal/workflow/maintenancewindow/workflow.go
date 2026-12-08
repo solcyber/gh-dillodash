@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/clock"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
@@ -40,6 +41,66 @@ type Workflow struct {
 	// workflow had queued releases: the worker then fetches the
 	// manifests even when no review PR is queued.
 	relQueued atomic.Bool
+	// comments are the queued PRs' comments as last read, each with the
+	// PR's UpdatedAt then: a comment moves UpdatedAt, so while it holds
+	// the comments are reused, not read again every refresh.
+	commentsMu sync.Mutex
+	comments   map[model.Ident]prComments
+}
+
+// prComments is one queued PR's comments, its UpdatedAt and when they
+// were read.
+type prComments struct {
+	at   time.Time
+	read time.Time
+	cs   []model.Comment
+}
+
+// UpdatedAt has whole seconds, and the conductor labels a PR, then posts
+// its marker a moment later: comments read within commentsSettle of the
+// PR's UpdatedAt may predate a comment of that same second, so they are
+// not kept. An edited or deleted comment does not move UpdatedAt: kept
+// comments are read again after commentsMaxAge whatever.
+const (
+	commentsSettle = 30 * time.Second
+	commentsMaxAge = 10 * time.Minute
+)
+
+// cachedComments is the PR's comments when they were read at its
+// current UpdatedAt (a PR without one is always read).
+func (w *Workflow) cachedComments(p *model.PR) ([]model.Comment, bool) {
+	if p.UpdatedAt.IsZero() {
+		return nil, false
+	}
+	w.commentsMu.Lock()
+	defer w.commentsMu.Unlock()
+	c, ok := w.comments[p.Ident()]
+	if !ok || !c.at.Equal(p.UpdatedAt) || clock.Now().Sub(c.read) >= commentsMaxAge {
+		return nil, false
+	}
+	return c.cs, true
+}
+
+// keepComments remembers what was read for the PRs queued now and
+// forgets the PRs no longer queued.
+func (w *Workflow) keepComments(queued []*model.PR, read map[model.Ident]prComments) {
+	w.commentsMu.Lock()
+	defer w.commentsMu.Unlock()
+	if w.comments == nil {
+		w.comments = map[model.Ident]prComments{}
+	}
+	live := make(map[model.Ident]bool, len(queued))
+	for _, p := range queued {
+		live[p.Ident()] = true
+	}
+	for id := range w.comments {
+		if !live[id] {
+			delete(w.comments, id)
+		}
+	}
+	for id, c := range read {
+		w.comments[id] = c
+	}
 }
 
 // State is what a refresh computes: the open manifests by night, their
@@ -116,7 +177,8 @@ func (w *Workflow) manifestRepo(repos []model.Repo) model.Repo {
 // ---- refresh ----
 
 // Refresh fetches the open manifests and each queued PR's comments, when
-// some PR (or a queued release) carries the queued label. Best-effort: a
+// some PR (or a queued release) carries the queued label. A queued PR's
+// comments are read again only when its UpdatedAt moved. Best-effort: a
 // failure leaves the queue section showing labels only.
 func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.Repo, prs []*model.PR, issues []*model.Issue) (workflow.State, []string, error) {
 	var queued []*model.PR
@@ -126,6 +188,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 		}
 	}
 	if len(queued) == 0 && !w.relQueued.Load() {
+		w.keepComments(nil, nil)
 		return &State{}, nil, nil
 	}
 	st := &State{Manifests: map[string]*Manifest{}, infos: map[model.Ident]*Info{}}
@@ -148,11 +211,18 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 			st.Manifests = ParseManifests(st.Issues, w.cfg)
 		}
 	}
-	// the queued PRs' comments side by side, read in list order
+	// the queued PRs' comments side by side, read in list order; a PR
+	// not updated since its comments were read reuses them
 	comments := make([][]model.Comment, len(queued))
 	errs := make([]error, len(queued))
+	fresh := make([]bool, len(queued))
 	var wg sync.WaitGroup
 	for i, p := range queued {
+		if cs, ok := w.cachedComments(p); ok {
+			comments[i] = cs
+			continue
+		}
+		fresh[i] = true
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -161,6 +231,14 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 		}()
 	}
 	wg.Wait()
+	read := map[model.Ident]prComments{}
+	for i, p := range queued {
+		now := clock.Now()
+		if fresh[i] && errs[i] == nil && !p.UpdatedAt.IsZero() && now.Sub(p.UpdatedAt) >= commentsSettle {
+			read[p.Ident()] = prComments{at: p.UpdatedAt, read: now, cs: comments[i]}
+		}
+	}
+	w.keepComments(queued, read)
 	for i, p := range queued {
 		if err := errs[i]; err != nil {
 			if ghapi.IsRateLimit(err) {

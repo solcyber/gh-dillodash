@@ -21,11 +21,16 @@ Or list the repos explicitly: `repos = ["acme/web-portal", "acme/etl-jobs"]`.
 Discovery reads the org's repo list and each non-archived repo's rulesets
 once a day (cached under `~/.cache/dillodash/`); a repo appears by itself
 the day after it is enrolled, or at once after the cache file is deleted.
+A discovery that fails warns, keeps the last list, and is tried again ten
+minutes later, not on every refresh. A repo whose rulesets can't be read
+is named on the warn line and left out (kept, if the last list had it);
+the other repos are enrolled, and discovery runs again ten minutes later.
 
 ## What you see
 
 - **The `releases` section** sits below the pull requests. One row per
-  open PR into production, per repo, as `repo#N`: a chip for its review
+  open PR into production, per repo (the 50 most recently updated; a repo
+  with more says how many are not shown on the warn line), as `repo#N`: a chip for its review
   state (`needs approval` gold, `approved by <who>`, `approved by me`,
   `changes requested`, `DRAFT`), a kind chip (`release`, or gold
   `hotfix`), CI (read through the same Actions fallback as the pull

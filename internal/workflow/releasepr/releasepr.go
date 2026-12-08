@@ -293,6 +293,8 @@ type Workflow struct {
 	// worker goroutine only
 	repoCache  []model.Repo
 	repoAt     time.Time
+	repoRetry  time.Time // a failed discovery is not tried again before
+	repoWarn   string    // what the last discovery could not do ("" when whole)
 	last       map[model.Repo]lastGood
 	stageCache map[model.Repo]stageCached // under stageMu: the stage reads run side by side
 	stageMu    sync.Mutex
