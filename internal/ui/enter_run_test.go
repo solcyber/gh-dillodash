@@ -54,7 +54,7 @@ func TestEnterOpensTheRun(t *testing.T) {
 	if len(h.copied) != 0 {
 		t.Errorf("Enter copied %q", h.copied)
 	}
-	if !strings.HasPrefix(h.m.status, url+" — no browser") {
+	if !strings.HasPrefix(h.m.status, "no browser on this host") || !strings.HasSuffix(h.m.status, ": "+url) {
 		t.Errorf("no browser: %q", h.m.status)
 	}
 }
