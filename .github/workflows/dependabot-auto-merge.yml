@@ -1,0 +1,62 @@
+# Arms GitHub auto-merge on a Dependabot pull request whose update is a patch
+# or minor bump, security fixes included. GitHub merges it only after every
+# required check is green; this workflow never merges, approves or bypasses
+# anything. A major bump gets one comment and waits for a person.
+#
+# The token comes from a GitHub App (secrets DEPENDABOT_MERGE_APP_ID and
+# DEPENDABOT_MERGE_APP_KEY), not GITHUB_TOKEN: a merge armed with GITHUB_TOKEN
+# starts no workflows.
+name: dependabot-auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  arm:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      contains(fromJSON('["main"]'), github.event.pull_request.base.ref)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Read the update metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+
+      - name: Mint a token scoped to this repo
+        id: app
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+          steps.meta.outputs.update-type == 'version-update:semver-minor' ||
+          (steps.meta.outputs.update-type == 'version-update:semver-major' && github.event.action == 'opened')
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.DEPENDABOT_MERGE_APP_ID }}
+          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Arm auto-merge for a patch or minor update
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+          steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
+
+      - name: Hold a major update for a person
+        if: steps.meta.outputs.update-type == 'version-update:semver-major' && github.event.action == 'opened'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr comment "$PR_URL" --body "This is a major version update, so it is not auto-merged. A person reads the changelog and merges it."

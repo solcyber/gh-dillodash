@@ -10,6 +10,9 @@ updates:
     cooldown:
       default-days: 5
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       go:
         patterns: ["*"]
   - package-ecosystem: gomod
@@ -19,6 +22,9 @@ updates:
     cooldown:
       default-days: 5
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       tools:
         patterns: ["*"]
   - package-ecosystem: github-actions
@@ -28,5 +34,8 @@ updates:
     cooldown:
       default-days: 5
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       actions:
         patterns: ["*"]
