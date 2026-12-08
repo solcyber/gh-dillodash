@@ -30,9 +30,18 @@ never downgrades. Before a downloaded binary replaces anything, both
 checks must pass:
 
 1. its SHA-256 equals the `digest` GitHub reports for that release asset;
-2. `gh attestation verify <file> --repo solcyber/gh-dillodash` passes:
-   the binary carries a build-provenance attestation from this
-   repository's release workflow.
+2. the binary carries a build-provenance attestation from this
+   repository's release workflow, run for that very tag:
+
+   ```sh
+   gh attestation verify <file> --repo solcyber/gh-dillodash \
+     --cert-identity https://github.com/solcyber/gh-dillodash/.github/workflows/release.yml@refs/tags/<tag>
+   ```
+
+   The same command verifies a binary by hand.
+
+The release workflow builds only a tag on `main` whose tree passes every
+CI check, with its actions pinned to commits.
 
 Either one failing (or `gh` missing) refuses the install, deletes the
 download, and leaves every binary on disk as it was; the status line

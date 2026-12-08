@@ -3,9 +3,11 @@
 *.token
 # build output
 /gh-dillodash
-/gh-dillodash.exe
 /screenshot
 /gen-amos
+/scan
+/gen-denylist
+*.exe
 dist/
 *.test
 *.out
@@ -16,3 +18,6 @@ Thumbs.db
 *.swp
 .idea/
 .vscode/
+# a local go.work never belongs here
+go.work
+go.work.sum
