@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/selfupdate"
 )
 
@@ -79,15 +80,20 @@ func Build(w io.Writer, st selfupdate.Status, installs []selfupdate.Install) {
 
 // AutoUpdate prints whether a newer release installs itself, and when
 // it doesn't, what turned it off (env is DILLODASH_AUTO_UPDATE, which
-// the caller has already applied over [update] auto).
+// the caller has already applied over [update] auto). A value the
+// variable does not know is named as ignored, never as the cause.
 func AutoUpdate(w io.Writer, auto bool, env string) {
+	_, set, err := config.AutoUpdateEnv(env)
 	switch {
 	case auto:
 		fmt.Fprintln(w, "auto-update: on — a newer release installs in the background once verified; U restarts into it")
-	case strings.TrimSpace(env) != "":
-		fmt.Fprintf(w, "auto-update: off (DILLODASH_AUTO_UPDATE=%s) — gh dillodash update installs one by hand\n", strings.TrimSpace(env))
+	case set:
+		fmt.Fprintf(w, "auto-update: off (%s=%s) — gh dillodash update installs one by hand\n", config.AutoUpdateVar, strings.TrimSpace(env))
 	default:
 		fmt.Fprintln(w, "auto-update: off ([update] auto = false) — gh dillodash update installs one by hand")
+	}
+	if err != nil {
+		fmt.Fprintf(w, "  warning: %s\n", err)
 	}
 }
 

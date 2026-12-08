@@ -28,6 +28,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/demo"
 	"github.com/solcyber/gh-dillodash/internal/doctor"
+	"github.com/solcyber/gh-dillodash/internal/external"
 	"github.com/solcyber/gh-dillodash/internal/fonts"
 	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
@@ -106,6 +107,7 @@ usage:
                                   (takes the dashboard flags: --config, --repo, ...)
   gh dillodash config pull [OWNER/REPO[:PATH]] [--config PATH] [--host HOST] [--force]
                                   install (or refresh) the config from a repo you can read;
+                                  with no repo, refresh from the repo and host it came from;
                                   --force replaces a hand-written config or switches repos
                                   (the old file is kept as config.toml.bak, or a timestamped
                                   .bak when that one exists)
@@ -152,13 +154,16 @@ flags:
 environment:
   DILLODASH_CONFIG   the config file, when --config is not given
   DILLODASH_AUTO_UPDATE
-                     0 turns installing updates off on this host ([update] auto)
+                     0 turns installing updates off on this host, 1 on (over [update] auto);
+                     any other value warns and changes nothing
   GH_HOST            the GitHub host when [github] host is unset (gh's default otherwise)
   GH_TOKEN, GITHUB_TOKEN
                      a token that overrides the gh login (config check says when one does)
-  GH_PAGER, PAGER    the pager for v (diffs) and x (job logs) (default less; more on Windows)
+  GH_PAGER, PAGER    the pager for v (diffs) and x (job logs) (default less; more on Windows);
+                     one that does not parse warns and falls back
   GH_EDITOR, VISUAL, EDITOR
                      the editor for C and T (default vi; notepad on Windows)
+                     (both split as the platform's shell would: on Windows C:\tools\vim.exe stays whole)
   NO_COLOR           no colors, like --mono
 `
 
@@ -259,26 +264,40 @@ func subFlags(name string, args []string, define func(*flag.FlagSet)) error {
 }
 
 // subFlagsArgs is subFlags for a command that takes up to max words
-// besides its flags, before or after them: they come back in order.
+// besides its flags, before, between or after them: they come back in
+// order. After "--" every word is a word.
 func subFlagsArgs(name string, args []string, max int, define func(*flag.FlagSet)) ([]string, error) {
-	var words []string
-	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		words, args = append(words, args[0]), args[1:]
-	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	if define != nil {
 		define(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(cmdUsage(name))
-			return nil, errHelp
+	var words []string
+	for rest := args; len(rest) > 0; {
+		if rest[0] == "--" {
+			words = append(words, rest[1:]...)
+			break
 		}
-		return nil, exitError{2, fmt.Errorf("%s: %s (see gh dillodash help)", name, typedFlag(err, args))}
+		if rest[0] == "-" || !strings.HasPrefix(rest[0], "-") {
+			words, rest = append(words, rest[0]), rest[1:]
+			continue
+		}
+		// the flag package stops at the first word; parse on after it
+		if err := fs.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Print(cmdUsage(name))
+				return nil, errHelp
+			}
+			return nil, exitError{2, fmt.Errorf("%s: %s (see gh dillodash help)", name, typedFlag(err, args))}
+		}
+		next := fs.Args()
+		if used := len(rest) - len(next); used > 0 && rest[used-1] == "--" {
+			words = append(words, next...)
+			break
+		}
+		rest = next
 	}
-	words = append(words, fs.Args()...)
 	if len(words) > max {
 		return nil, exitError{2, fmt.Errorf("%s: unexpected %q (see gh dillodash help)", name, words[max])}
 	}
@@ -455,8 +474,9 @@ func (f flags) overrides() config.Overrides {
 	return ov
 }
 
-// loadConfig finds and loads the config, printing its warnings.
-func loadConfig(f flags) (*config.Config, error) {
+// loadConfig finds and loads the config, printing its warnings to warn
+// (nil prints none: config check reports them itself).
+func loadConfig(f flags, warn io.Writer) (*config.Config, error) {
 	path, err := config.FindPath(f.config, os.Getenv)
 	if err != nil {
 		return nil, exitError{2, err}
@@ -468,8 +488,10 @@ func loadConfig(f flags) (*config.Config, error) {
 	if err != nil {
 		return nil, exitError{2, err}
 	}
-	for _, w := range cfg.Warnings {
-		fmt.Fprintln(os.Stderr, "warning:", w)
+	if warn != nil {
+		for _, w := range cfg.Warnings {
+			fmt.Fprintln(warn, "warning:", w)
+		}
 	}
 	return cfg, nil
 }
@@ -498,11 +520,16 @@ func dashboard(args []string) error {
 	if f.demo || f.demoNight || f.demoAgent {
 		return runDemo(context.Background(), f)
 	}
-	cfg, err := loadConfig(f)
+	cfg, err := loadConfig(f, os.Stderr)
 	if err != nil {
 		return err
 	}
-	autoUpdateEnv(cfg, os.Getenv)
+	if w := autoUpdateEnv(cfg, os.Getenv); w != "" {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
+	if w := external.PagerWarning(); w != "" {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
 	restore := ui.DecodeRestore(os.Getenv(ui.RestoreEnv))
 	os.Unsetenv(ui.RestoreEnv) // the next restart sets its own
 	if err := needTerminal(); err != nil {
@@ -572,14 +599,17 @@ func dashboard(args []string) error {
 }
 
 // autoUpdateEnv applies DILLODASH_AUTO_UPDATE over [update] auto: a
-// pulled org config replaces the file, so one host pins itself here.
-func autoUpdateEnv(cfg *config.Config, getenv func(string) string) {
-	switch strings.ToLower(strings.TrimSpace(getenv("DILLODASH_AUTO_UPDATE"))) {
-	case "0", "false", "off", "no":
-		cfg.Update.Auto = false
-	case "1", "true", "on", "yes":
-		cfg.Update.Auto = true
+// pulled org config replaces the file, so one host pins itself here. A
+// value it does not know changes nothing and comes back as a warning.
+func autoUpdateEnv(cfg *config.Config, getenv func(string) string) string {
+	auto, set, err := config.AutoUpdateEnv(getenv(config.AutoUpdateVar))
+	if set {
+		cfg.Update.Auto = auto
 	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // restart runs the binary this process started from (now the new
@@ -648,12 +678,21 @@ func runUpdate(ctx context.Context, u *selfupdate.Updater, w io.Writer) error {
 		return exitError{1, fmt.Errorf("couldn't read the latest release (%s): check gh auth status --hostname github.com, or by hand: %s", why, selfupdate.ManualHint)}
 	}
 	fmt.Fprintf(w, "dillodash %s; the latest release is %s\n", st.Running, st.Latest)
-	switch {
-	case !selfupdate.Comparable(st.Running):
+	if !selfupdate.Comparable(st.Running) {
 		return exitError{1, fmt.Errorf("%s is not a release build, and update replaces release builds only; run: gh extension install solcyber/gh-dillodash", st.Running)}
-	case !st.Stale():
-		fmt.Fprintln(w, "already current")
-		return nil
+	}
+	// the running build may be current while another install (the gh
+	// extension, a binary on PATH) is not: update brings every one up
+	selfCurrent := !st.Stale()
+	if selfCurrent {
+		behind := u.Installer.Behind(st.Latest)
+		if len(behind) == 0 {
+			fmt.Fprintln(w, "already current")
+			return nil
+		}
+		for _, i := range behind {
+			fmt.Fprintf(w, "this build is current; %s runs %s\n", i.Path, i.Version)
+		}
 	}
 	u.Installer.ClearSkip() // an explicit update wants the release, rolled back from or not
 	res := u.Install(ctx, st)
@@ -671,6 +710,10 @@ func runUpdate(ctx context.Context, u *selfupdate.Updater, w io.Writer) error {
 	}
 	if notes := firstLines(st.Notes, 8); notes != "" {
 		fmt.Fprintf(w, "what changed in %s:\n%s\n", res.Version, notes)
+	}
+	if selfCurrent {
+		fmt.Fprintf(w, "this dillodash already runs %s: no restart needed\n", st.Running)
+		return nil
 	}
 	fmt.Fprintln(w, "restart dillodash to run it (U in a running dashboard)")
 	return nil
@@ -883,19 +926,19 @@ func configCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		cfg, err := loadConfig(f)
+		cfg, err := loadConfig(f, nil) // the report prints the warnings, once
 		if err != nil {
 			return err
 		}
-		autoUpdateEnv(cfg, os.Getenv) // report what the dashboard would do
+		autoUpdateEnv(cfg, os.Getenv) // report what the dashboard would do; the report names a bad value
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return checkExit(doctor.Run(ctx, os.Stdout, cfg, version, buildCheck))
 	case "pull":
 		var path, host string
 		var force bool
-		// OWNER/REPO[:PATH] before or after the flags: "--force acme/x"
-		// switches repos as "acme/x --force" does
+		// OWNER/REPO[:PATH] before, between or after the flags:
+		// "--force acme/x" switches repos as "acme/x --force" does
 		words, err := subFlagsArgs("config pull", args[1:], 1, func(fs *flag.FlagSet) {
 			fs.StringVar(&path, "config", "", "config path")
 			fs.StringVar(&host, "host", "", "GitHub host")
@@ -910,6 +953,15 @@ func configCmd(args []string) error {
 		}
 		if path == "" {
 			path = config.InstallPath(os.Getenv)
+		}
+		if spec == "" && host == "" {
+			// a bare pull refreshes from where the file came from, its
+			// host included
+			if data, err := os.ReadFile(path); err == nil {
+				if src, ok := config.ParseSource(data); ok {
+					host = src.Host
+				}
+			}
 		}
 		gh, err := newClient(ghapi.Options{Host: host, Version: version})
 		if err != nil {
@@ -1005,11 +1057,8 @@ func fontCmd(args []string) error {
 	for _, p := range res.Missing {
 		fmt.Println("missing:", p)
 	}
-	for _, n := range res.Notes {
+	for _, n := range res.Notes { // the SSH hint, over SSH, is one of them
 		fmt.Println(n)
-	}
-	for _, l := range fonts.SSHHint(o) {
-		fmt.Println(l)
 	}
 	if args[0] == "check" && len(res.Missing) > 0 {
 		return exitError{1, fmt.Errorf("%d font file(s) missing or outdated: gh dillodash font install", len(res.Missing))}
@@ -1019,8 +1068,9 @@ func fontCmd(args []string) error {
 
 // pullConfig installs or refreshes the config from a repo: it fetches
 // the file through the gh token, refuses one the parser rejects, and
-// stamps the installed copy with its source so a bare `config pull`
-// refreshes it and `config check` can tell whether it is current.
+// stamps the installed copy with its source (the host included) so a
+// bare `config pull` refreshes it and `config check` can tell whether
+// it is current.
 func pullConfig(ctx context.Context, gh ghapi.Client, spec, path string, force bool, w io.Writer) error {
 	var src config.Source
 	var installed []byte
@@ -1033,6 +1083,7 @@ func pullConfig(ctx context.Context, gh ghapi.Client, spec, path string, force b
 			return exitError{2, fmt.Errorf("%s was not pulled from a repo; say where: gh dillodash config pull OWNER/REPO", path)}
 		}
 		src = old
+		src.Body = ""
 	} else {
 		s, err := config.ParseSpec(spec)
 		if err != nil {
@@ -1040,41 +1091,43 @@ func pullConfig(ctx context.Context, gh ghapi.Client, spec, path string, force b
 		}
 		src = s
 	}
+	if h, ok := gh.(interface{ Host() string }); ok {
+		src.Host = h.Host()
+	}
 	// never silently replace a config someone wrote by hand, or switch
-	// the repo it follows: both need --force, and keep a .bak
+	// the repo (or host) it follows: both need --force, and keep a .bak
 	if len(installed) > 0 && !force {
 		switch {
 		case !stamped:
 			return exitError{2, fmt.Errorf("%s exists and was not pulled from a repo; pass --force to replace it (a copy goes to %s.bak)", path, path)}
-		case old.Spec() != src.Spec():
-			return exitError{2, fmt.Errorf("%s was pulled from %s, not %s; pass --force to switch (a copy goes to %s.bak)", path, old.Spec(), src.Spec(), path)}
+		case !old.Same(src):
+			return exitError{2, fmt.Errorf("%s was pulled from %s, not %s; pass --force to switch (a copy goes to %s.bak)", path, old.Where(), src.Where(), path)}
 		}
 	}
-	data, sha, err := gh.FileContents(ctx, src.Repo, src.Path, "")
+	raw, sha, err := gh.FileContents(ctx, src.Repo, src.Path, "")
 	if err != nil {
 		return fmt.Errorf("couldn't read %s: %w", src.Spec(), err)
 	}
-	data = config.StripHeader(data)
-	cfg, err := config.Parse(data, src.Spec(), config.Overrides{})
+	cfg, err := config.Parse(config.StripHeader(raw), src.Spec(), config.Overrides{})
 	if err != nil {
 		return fmt.Errorf("refusing to install %s: it does not validate:\n%w", src.Spec(), err)
 	}
 	for _, warn := range cfg.Warnings {
 		fmt.Fprintln(w, "warning:", warn)
 	}
-	if stamped && !force && old.Spec() == src.Spec() && old.SHA == sha && !config.Edited(installed) {
+	if stamped && !force && old.Same(src) && old.SHA == sha && !config.Edited(installed) {
 		fmt.Fprintf(w, "%s is current: %s @ %s (pulled %s)\n", path, src.Spec(), model.ShortSHA(sha), old.At.Local().Format("2006-01-02 15:04"))
 		return nil
 	}
 	src.SHA, src.At = sha, clock.Now()
 	// a pulled file edited by hand since is kept too: a refresh must not
 	// throw away a local change without a copy
-	if len(installed) > 0 && (!stamped || old.Spec() != src.Spec() || config.Edited(installed)) {
+	if len(installed) > 0 && (!stamped || !old.Same(src) || config.Edited(installed)) {
 		if err := backup(path, w); err != nil {
 			return err
 		}
 	}
-	if err := config.WriteFileAtomic(path, config.Stamp(src, data), 0o600); err != nil {
+	if err := config.WriteFileAtomic(path, config.StampPulled(src, raw), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "installed %s from %s @ %s\n", path, src.Spec(), model.ShortSHA(sha))

@@ -90,6 +90,80 @@ func splitWords(s string) ([]string, error) {
 	return out, nil
 }
 
+// splitWindows splits a command line by the Windows rules
+// (CommandLineToArgvW), so EDITOR=C:\tools\vim.exe keeps its
+// backslashes: whitespace outside double quotes separates words, double
+// quotes group, and a backslash is literal unless it comes before a
+// double quote (2n backslashes there are n, and the quote opens or
+// closes; 2n+1 are n and a literal quote). Single quotes group too, with
+// everything inside them literal, as Git Bash users write
+// EDITOR='C:\Program Files\Vim\vim.exe'. An unterminated quote is an
+// error, as in splitWords.
+func splitWindows(s string) ([]string, error) {
+	var out []string
+	var cur strings.Builder
+	have, quoted, squoted := false, false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case squoted && c != '\'':
+			cur.WriteByte(c)
+		case c == '\'' && !quoted:
+			squoted = !squoted
+			have = true
+		case c == '\\':
+			n := 0
+			for i < len(s) && s[i] == '\\' {
+				n++
+				i++
+			}
+			if i < len(s) && s[i] == '"' {
+				cur.WriteString(strings.Repeat(`\`, n/2))
+				if n%2 == 1 {
+					cur.WriteByte('"')
+				} else {
+					quoted = !quoted
+				}
+			} else {
+				cur.WriteString(strings.Repeat(`\`, n))
+				i--
+			}
+			have = true
+		case c == '"':
+			quoted = !quoted
+			have = true
+		case !quoted && (c == ' ' || c == '\t' || c == '\n' || c == '\r'):
+			if have {
+				out = append(out, cur.String())
+				cur.Reset()
+				have = false
+			}
+		default:
+			cur.WriteByte(c)
+			have = true
+		}
+	}
+	if quoted {
+		return nil, errors.New("unterminated double quote")
+	}
+	if squoted {
+		return nil, errors.New("unterminated single quote")
+	}
+	if have {
+		out = append(out, cur.String())
+	}
+	return out, nil
+}
+
+// splitCommand splits an $EDITOR or $PAGER value by the rules of the
+// platform's shell: Windows rules on Windows, POSIX rules elsewhere.
+func splitCommand(s string, windows bool) ([]string, error) {
+	if windows {
+		return splitWindows(s)
+	}
+	return splitWords(s)
+}
+
 // EditorCommand is the editor to run: $GH_EDITOR (the gh convention),
 // else $VISUAL, else $EDITOR, else vi (notepad on Windows), split into
 // words.
@@ -101,7 +175,7 @@ func EditorCommand() ([]string, error) {
 			ed = "notepad"
 		}
 	}
-	argv, err := splitWords(ed)
+	argv, err := splitCommand(ed, goos == "windows")
 	if err != nil {
 		return nil, fmt.Errorf("editor %q: %w", ed, err)
 	}
@@ -113,17 +187,52 @@ func EditorCommand() ([]string, error) {
 
 // PagerCommand is the pager to run: $GH_PAGER (the gh convention), else
 // $PAGER, split into words; else less (more on Windows, which has no
-// less out of the box).
+// less out of the box). A value that does not split falls back too, and
+// PagerWarning says so.
 func PagerCommand() []string {
-	if p := firstEnv("GH_PAGER", "PAGER"); p != "" {
-		if argv, err := splitWords(p); err == nil && len(argv) > 0 {
-			return argv
-		}
+	if argv, _ := pagerFromEnv(); len(argv) > 0 {
+		return argv
 	}
 	if goos == "windows" {
 		return []string{"more"}
 	}
 	return []string{"less"}
+}
+
+// PagerWarning is the warning for a $GH_PAGER or $PAGER that does not
+// split into a command ("" when it does, or is unset): the dashboard
+// and config check print it, since the pager itself runs with the TUI
+// suspended.
+func PagerWarning() string {
+	_, err := pagerFromEnv()
+	if err == nil {
+		return ""
+	}
+	fallback := "less"
+	if goos == "windows" {
+		fallback = "more"
+	}
+	return fmt.Sprintf("%s; using %s", err, fallback)
+}
+
+// pagerFromEnv splits the pager variable, naming it in an error.
+func pagerFromEnv() ([]string, error) {
+	name := "GH_PAGER"
+	p := os.Getenv(name)
+	if p == "" {
+		name, p = "PAGER", os.Getenv("PAGER")
+	}
+	if p == "" {
+		return nil, nil
+	}
+	argv, err := splitCommand(p, goos == "windows")
+	if err == nil && len(argv) == 0 {
+		err = errors.New("empty command")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s %q: %w", name, p, err)
+	}
+	return argv, nil
 }
 
 // firstEnv is the first non-empty variable of the names.

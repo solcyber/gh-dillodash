@@ -105,15 +105,37 @@ const ManualHint = "gh extension upgrade dillodash"
 // a downgrade) and any asset whose digest or attestation does not
 // verify; a refusal leaves every binary on disk untouched.
 func (in *Installer) Install(ctx context.Context, rel *ghapi.Release, running string) Result {
+	if res, ok := refuse(rel); !ok {
+		return res
+	}
 	switch {
-	case rel == nil:
-		return Result{Err: errors.New("no release known yet")}
-	case rel.Draft || rel.Prerelease || !Comparable(rel.Tag):
-		return Result{Err: fmt.Errorf("%s is not a published stable release — never installed", rel.Tag)}
 	case !Comparable(running):
 		return Result{Err: fmt.Errorf("%s is not a release build — only a release build is replaced", running)}
 	case !Newer(rel.Tag, running):
 		return Result{Version: rel.Tag, Err: fmt.Errorf("%s is not newer than %s — nothing to install", rel.Tag, running)}
+	}
+	return in.InstallBehind(ctx, rel)
+}
+
+// refuse is the refusal of a release that is never installed: none, a
+// draft, a prerelease or not a version; ok when rel may be.
+func refuse(rel *ghapi.Release) (Result, bool) {
+	switch {
+	case rel == nil:
+		return Result{Err: errors.New("no release known yet")}, false
+	case rel.Draft || rel.Prerelease || !Comparable(rel.Tag):
+		return Result{Err: fmt.Errorf("%s is not a published stable release — never installed", rel.Tag)}, false
+	}
+	return Result{}, true
+}
+
+// InstallBehind installs rel over every install older than it, whatever
+// the running build is: `update` on a current build still brings a stale
+// gh extension or standalone binary up. No install is ever downgraded;
+// the refusals are Install's.
+func (in *Installer) InstallBehind(ctx context.Context, rel *ghapi.Release) Result {
+	if res, ok := refuse(rel); !ok {
+		return res
 	}
 	res := Result{Version: rel.Tag}
 	name := AssetName(in.GOOS, in.GOARCH)
@@ -169,6 +191,13 @@ func (in *Installer) Install(ctx context.Context, rel *ghapi.Release, running st
 		}
 	}
 	return res
+}
+
+// Behind is every install Install would replace with release tag: the
+// release installs older than it.
+func (in *Installer) Behind(tag string) []Install {
+	out, _ := in.targets(tag)
+	return out
 }
 
 // targets are the installs Install may replace: release installs older
@@ -274,9 +303,19 @@ func firstLine(s string) string {
 // place copies the verified src beside t, checks it again, keeps t as
 // <t>.prev and renames the copy over t; for the gh extension the
 // manifest's tag follows (its old manifest kept as manifest.yml.prev).
-// A failure leaves t as it was.
+// A t that is a symlink is replaced through the link (the file it
+// points to, its .prev beside it), and the new binary takes the old
+// one's mode. A failure leaves t as it was.
 func place(src, want string, t Install, tag string) error {
-	dir := filepath.Dir(t.Path)
+	target, err := config.ResolveLink(t.Path)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0o755)
+	if st, err := os.Stat(target); err == nil {
+		mode = st.Mode().Perm()
+	}
+	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, ".dillodash-new-*")
 	if err != nil {
 		return fmt.Errorf("not writable (%v)", err)
@@ -300,14 +339,14 @@ func place(src, want string, t Install, tag string) error {
 	if hex.EncodeToString(h.Sum(nil)) != want {
 		return fail(errors.New("the copy does not match the verified download"))
 	}
-	if err := os.Chmod(tmpPath, 0o755); err != nil {
+	if err := os.Chmod(tmpPath, mode); err != nil {
 		return fail(err)
 	}
-	if err := swapIn(tmpPath, t.Path); err != nil {
+	if err := swapIn(tmpPath, target); err != nil {
 		return fail(err)
 	}
 	if t.Kind == KindExtension {
-		manifest := filepath.Join(dir, "manifest.yml")
+		manifest := filepath.Join(filepath.Dir(t.Path), "manifest.yml")
 		if err := setManifestTag(manifest, tag); err != nil {
 			return errManifest{err}
 		}
@@ -321,8 +360,10 @@ func place(src, want string, t Install, tag string) error {
 // running binary aside instead, and puts it back on a failure.
 func swapIn(tmp, path string) error {
 	prev := path + ".prev"
-	_ = os.Remove(prev)
 	if goos() == "windows" {
+		if err := clearPrev(prev); err != nil {
+			return err
+		}
 		if err := os.Rename(path, prev); err != nil {
 			return err
 		}
@@ -332,12 +373,58 @@ func swapIn(tmp, path string) error {
 		}
 		return nil
 	}
+	_ = os.Remove(prev)
 	if err := os.Link(path, prev); err != nil {
 		if err := copyFile(path, prev); err != nil {
 			return fmt.Errorf("couldn't keep %s: %v", filepath.Base(prev), err)
 		}
 	}
 	return os.Rename(tmp, path)
+}
+
+// clearPrev makes room for a new .prev on Windows. The old one may be a
+// running binary (a dashboard started before the last update, not yet
+// restarted): Windows refuses to delete it but lets it be renamed, so
+// it moves aside to a name of its own, cleared by a later update once
+// nothing runs it.
+func clearPrev(prev string) error {
+	for _, old := range asides(prev) {
+		_ = os.Remove(old)
+	}
+	err := os.Remove(prev)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	aside := asideName(prev)
+	if rerr := os.Rename(prev, aside); rerr != nil {
+		return fmt.Errorf("couldn't clear %s (%v; moving it aside: %v): a dillodash still runs it — quit every dillodash and run gh dillodash update again", filepath.Base(prev), err, rerr)
+	}
+	return nil
+}
+
+// asideName is the first free name for a .prev moved aside:
+// <prev>.old, else <prev>.old2, <prev>.old3, ...
+func asideName(prev string) string {
+	name := prev + ".old"
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(name); err != nil {
+			return name // free (or unreadable: the rename then says why)
+		}
+		name = fmt.Sprintf("%s.old%d", prev, n)
+	}
+}
+
+// asides are the .prev copies moved aside by earlier updates.
+func asides(prev string) []string {
+	dir, base := filepath.Dir(prev), filepath.Base(prev)+".old"
+	es, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range es {
+		if strings.HasPrefix(e.Name(), base) {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
 }
 
 // goos is runtime.GOOS; a var so the Windows branch is testable.
@@ -398,11 +485,17 @@ func (in *Installer) Rollback() Result {
 		if i.Kind == KindLauncher {
 			continue
 		}
-		prev := i.Path + ".prev"
+		// an update replaced a symlinked install through the link, and
+		// kept the .prev beside the file it points to
+		path, err := config.ResolveLink(i.Path)
+		if err != nil {
+			continue
+		}
+		prev := path + ".prev"
 		if _, err := os.Stat(prev); err != nil {
 			continue
 		}
-		if err := swapBack(i.Path, prev); err != nil {
+		if err := swapBack(path, prev); err != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s NOT rolled back: %s", i.Path, err))
 			continue
 		}
@@ -457,7 +550,8 @@ type Updater struct {
 }
 
 // Install installs the latest release the check read over every install
-// it may replace.
+// it may replace; when the running build is that release, over the
+// installs still behind it.
 func (u *Updater) Install(ctx context.Context, st Status) Result {
 	if u.Installer == nil {
 		return Result{Err: errors.New("no installer")}
@@ -465,6 +559,11 @@ func (u *Updater) Install(ctx context.Context, st Status) Result {
 	rel := u.Checker.Release()
 	if rel != nil && rel.Tag == u.Installer.Skipped() {
 		return Result{Version: rel.Tag, Err: fmt.Errorf("you rolled back from %s — auto-update waits for a newer release (gh dillodash update installs it now)", rel.Tag)}
+	}
+	if rel != nil && Comparable(st.Running) && Comparable(rel.Tag) && Compare(rel.Tag, st.Running) <= 0 {
+		// this build is the release (or ahead of it: a release pulled back,
+		// a lagging API): the installs behind the release catch up
+		return u.Installer.InstallBehind(ctx, rel)
 	}
 	return u.Installer.Install(ctx, rel, st.Running)
 }
