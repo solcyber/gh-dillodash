@@ -598,7 +598,9 @@ func doOpen(m *Model, _ widgets.Key, _ int, app *lockedApp) tea.Cmd {
 			case m.openURL(url):
 				m.ok("opened " + url)
 			default:
-				m.notice(fmt.Sprintf("%s — no browser on this host to open the %s; y copies the URL, e shows it whole", url, rk.Browse))
+				// the words first: a status line too narrow for the URL
+				// (shown whole or not at all) still says what happened
+				m.notice(fmt.Sprintf("no browser on this host to open the %s; y copies the URL, e shows it whole: %s", rk.Browse, url))
 			}
 			return nil
 		}
