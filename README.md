@@ -16,7 +16,7 @@ list is empty.
 
 Needs the GitHub CLI (`gh` 2.x; 2.49 or newer to verify updates) and a terminal with 256 colors or
 truecolor; the release binaries cover macOS, Linux, FreeBSD and Windows,
-and building from source needs Go 1.27.3 or newer.
+and building from source needs Go 1.27.4 or newer.
 
 ```sh
 gh extension install solcyber/gh-dillodash

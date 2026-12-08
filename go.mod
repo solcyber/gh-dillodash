@@ -1,6 +1,6 @@
 module github.com/solcyber/gh-dillodash
 
-go 1.27.3
+go 1.27.4
 
 require (
 	charm.land/bubbletea/v2 v2.2.0
