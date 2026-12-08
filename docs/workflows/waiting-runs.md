@@ -78,7 +78,8 @@ deployment APIs.
 - `/` matches the repo, the workflow, the title, the branch, who started
   it, the environments, the run number and the run id. `o` opens the run
   on GitHub, `y` copies its URL; Enter shows the URL (a run has no detail
-  view).
+  view). A run link on another host is never opened: the run's page is
+  built from its id instead.
 
 The title is the run's `display_title`: the workflow's `run-name:`, else
 the commit headline. The Actions runs API does not return a dispatch's

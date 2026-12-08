@@ -15,6 +15,7 @@ import (
 func TestTagFlipKeepsAHoldWhenTheDeleteFails(t *testing.T) {
 	w, app := newWF(t)
 	selectChange(app, stageUnit("go", "success"))
+	app.Fake.Tags = map[model.Repo][]string{web: {"go/301"}}
 	app.Fake.Fail = map[string]error{"delete_ref": &ghapi.Error{Status: 500, Message: "GitHub 500"}}
 	app.Picks, app.Prompts, app.Confirms = []int{0}, []string{"hold"}, []bool{true}
 	w.doPromote(app)

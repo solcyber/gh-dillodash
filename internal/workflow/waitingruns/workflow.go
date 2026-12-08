@@ -706,14 +706,15 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 	}
 }
 
-// runURL is the run's page: GitHub's html_url, else built from its id.
+// runURL is the run's page: GitHub's html_url when it is on the host
+// dillodash talks to, else built from its id.
 func runURL(app workflow.App, it *Item) string {
-	if it.Run.HTMLURL != "" {
-		return it.Run.HTMLURL
-	}
 	host := ""
 	if cfg := app.Config(); cfg != nil {
 		host = cfg.GitHub.Host
+	}
+	if ghapi.OnWebHost(it.Run.HTMLURL, host) {
+		return it.Run.HTMLURL
 	}
 	return ghapi.RunURL(host, it.Repo, it.Run.ID)
 }

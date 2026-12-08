@@ -124,7 +124,8 @@ func (w *Workflow) dismissMine(app workflow.App, pr *model.PR, wh string) {
 // unpicked is the release-now command on pr that no run has picked up:
 // this session's dispatch failed, or the command has waited refireAfter
 // with no run (posted from the PR page, say, which fires no dispatch).
-// It returns the command comment's id and when it was posted.
+// It returns the command comment's id and when it was posted. Only a
+// command that counts (isNowCommand) is offered.
 func (w *Workflow) unpicked(pr *model.PR, now time.Time) (id int64, at time.Time, ok bool) {
 	if w.win == nil || !w.cfg.ReleaseNowDispatch {
 		return 0, time.Time{}, false
@@ -146,7 +147,7 @@ func (w *Workflow) unpicked(pr *model.PR, now time.Time) (id int64, at time.Time
 	}
 	id, at = t.nowCommentID, t.nowPostedAt
 	for _, c := range t.comments {
-		if c.ID != 0 && w.nowRE != nil && w.nowRE.MatchString(strings.TrimSpace(c.Body)) && (id == 0 || c.CreatedAt.After(at)) {
+		if c.ID != 0 && w.isNowCommand(pr, c) && (id == 0 || c.CreatedAt.After(at)) {
 			id, at = c.ID, c.CreatedAt
 		}
 	}
@@ -170,8 +171,8 @@ func (w *Workflow) refire(app workflow.App, pr *model.PR, wh string, id int64) {
 	}
 	payload := map[string]any{"repo": pr.Repo.Name, "pr": pr.Number, "comment_id": id}
 	workflow.WarmMembership(app)
-	if !app.Confirm(fmt.Sprintf("fire %s on %s for the %s comment on %s?\npayload: repo=%s pr=%d comment_id=%d",
-		w.cfg.ReleaseNowDispatchEvent, target, w.cfg.ReleaseNowCommand, wh, pr.Repo.Name, pr.Number, id)) {
+	if !app.Confirm(fmt.Sprintf("fire %s on %s for the %s comment by %s on %s?\npayload: repo=%s pr=%d comment_id=%d",
+		w.cfg.ReleaseNowDispatchEvent, target, w.cfg.ReleaseNowCommand, w.commentAuthor(pr, id, app.Me()), wh, pr.Repo.Name, pr.Number, id)) {
 		app.Notice("dispatch canceled")
 		return
 	}
@@ -197,6 +198,28 @@ func (w *Workflow) refire(app workflow.App, pr *model.PR, wh string, id int64) {
 	app.OK(fmt.Sprintf("%s: told %s about the posted %s; the release job picks it up within a minute", wh, target, w.cfg.ReleaseNowCommand))
 	app.Launch()
 	app.RefreshSoon(45 * time.Second)
+}
+
+// commentAuthor names who posted pr's comment id, for a confirm: "@login"
+// from the comments read, "you" for this session's own post not read
+// back yet.
+func (w *Workflow) commentAuthor(pr *model.PR, id int64, me string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if t, ok := w.progress[pr.Ident()]; ok {
+		for _, c := range t.comments {
+			if c.ID == id && c.Author.Login != "" {
+				if strings.EqualFold(c.Author.Login, me) {
+					return "you (@" + c.Author.Login + ")"
+				}
+				return "@" + c.Author.Login
+			}
+		}
+		if t.nowCommentID == id {
+			return "you"
+		}
+	}
+	return "an unknown author"
 }
 
 // noteRefired records a dispatch fired for an existing command: the

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/solcyber/gh-dillodash/internal/text"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -459,20 +460,31 @@ func CopyToClipboard(s string) (where string) {
 	return ""
 }
 
-// OpenURL opens url in a browser when one is reachable (macOS, Windows,
+// WebLink reports an http or https URL with a host: the only kind
+// OpenURL hands to the system opener, which runs whatever handler any
+// other scheme has (file:, a custom app's).
+func WebLink(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http")) && u.Host != ""
+}
+
+// OpenURL opens link in a browser when one is reachable (macOS, Windows,
 // or an X11 / Wayland session) and reports whether it was started. Not a
 // generic opener: on a headless host that would happily run lynx or w3m
-// INSIDE this terminal.
-func OpenURL(url string) bool {
+// INSIDE this terminal. A link that is not WebLink is never opened.
+func OpenURL(link string) bool {
+	if !WebLink(link) {
+		return false
+	}
 	var argv []string
 	switch {
 	case goos == "darwin":
-		argv = []string{"open", url}
+		argv = []string{"open", link}
 	case goos == "windows":
 		// not cmd /c start: cmd would interpret & | ^ in the URL
-		argv = []string{"rundll32", "url.dll,FileProtocolHandler", url}
+		argv = []string{"rundll32", "url.dll,FileProtocolHandler", link}
 	case os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "":
-		argv = []string{"xdg-open", url}
+		argv = []string{"xdg-open", link}
 	default:
 		return false
 	}

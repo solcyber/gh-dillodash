@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -359,22 +358,12 @@ func URL(app workflow.App, it *Item) string {
 	}
 	if s := it.Status; s != nil {
 		for _, u := range []string{s.LogURL, s.TargetURL} {
-			if onHost(u, host) {
+			if ghapi.OnWebHost(u, host) {
 				return u
 			}
 		}
 	}
 	return ghapi.DeploymentsURL(host, it.Repo, it.Env)
-}
-
-// onHost reports an https URL whose host is the GitHub web host (no user
-// part, no other port).
-func onHost(raw, host string) bool {
-	if host == "" {
-		host = "github.com"
-	}
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.User == nil && strings.EqualFold(u.Host, host)
 }
 
 // RowKinds renders the environment rows.

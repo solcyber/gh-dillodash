@@ -392,11 +392,7 @@ func (w *Workflow) offerSlotCancel(app workflow.App, pr *model.PR) {
 	if !ok || it.Issue == 0 || (it.Final != nil && *it.Final) || !slotted(it) {
 		return
 	}
-	id := it.ID
-	if !strings.HasPrefix(id, "rel:") {
-		id = fmt.Sprintf("rel:%s#%d", pr.Repo.Name, pr.Number)
-	}
-	text := w.win.CancelCommand + " " + id
+	text := w.win.CancelCommand + " " + workflow.CancelID(it.ID, pr.Repo.Name, pr.Number)
 	slot := "its slot"
 	if t, err := time.Parse(time.RFC3339, it.StartUTC); err == nil {
 		slot = "its " + w.win.Local().In(t).Format("15:04") + " slot"

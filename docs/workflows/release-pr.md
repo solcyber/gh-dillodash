@@ -176,7 +176,10 @@ own PRs, merged ones and a PR that is not a release, then offers:
   two minutes with no run (at once when this session's dispatch failed),
   `A` on the release offers one thing: fire the `release-now` dispatch for
   **that** comment (its id is the payload), with no second comment and no
-  review. `M` stays the last resort after five minutes. In comment mode
+  review. `M` stays the last resort after five minutes. Only a command
+  by an approver of the release (an approving review), by you, or by a
+  `[bots]` login counts, here and as the release being on its way; the
+  dispatch's confirm names who posted it. In comment mode
   the release repo's workflow is expected to fire it, so `A` offers the
   dispatch only after five minutes with no run, as a fallback that fires
   it once (the receiver ignores a comment it already dispatched); `M`
@@ -288,7 +291,11 @@ steps.
   a slot on tonight's manifest (the scheduler's `scheduled` flag, not yet
   run), the same flow asks whether to post `/window-cancel rel:<repo>#<n>`
   there, so the window does not reach a release that is merged already.
-  For a set it is one question for every slot. On an event-driven lane
+  For a set it is one question for every slot; if one of its cancels
+  fails, the status line names the ones posted before it and the ones
+  not tried. The item id comes from the manifest only when it is a
+  well-formed `rel:` id of that release; otherwise it is built from the
+  PR. On an event-driven lane
   the item holds a place in the lane, not a slot, and the question says
   so with its estimate (`a place in the lane (est. 23:12)`).
 

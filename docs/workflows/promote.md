@@ -115,11 +115,22 @@ a side branch, says so: `stage · go · after back-merge #307`.
 ### How a change is followed
 
 - **First tier to staging.** A staging PR carries a first-tier PR when it
-  names it: `#206` in its title or body. A reference to another repo,
-  such as `acme/other#206`, doesn't count. A whole-tier promotion (a
-  staging PR whose head is the first tier itself) carries every
-  first-tier PR whose merge commit is on its head's history. dillodash
-  asks GitHub's compare for that and keeps the answer.
+  references it: `#206` in its title or body, or `web#206` /
+  `acme/web#206` naming the same repo. Another repo's `acme/other#206`
+  doesn't count, and `#2060` is not `#206`. When several staging PRs
+  reference one change, the surest wins: the branch `P` creates
+  (`promote/206-stage`), then a title starting `Promote #206`, then
+  `#206` anywhere in the title (`Stage: thing (#206)`), then the body
+  alone (`dev #206`); among equals, a merged PR before an open one, then
+  the earliest. So a "follow-up to #206" in a body never takes #206 from
+  a PR that names it in its title, and a body mention still links when
+  nothing surer does. The other side of that: a promotion that names its
+  change only in the body loses it to a later staging PR whose title
+  names it (`Stage: fix the regression from #206`); name the change in
+  the title of a promotion you open by hand. A whole-tier promotion (a staging PR whose head is
+  the first tier itself) carries every first-tier PR whose merge commit
+  is on its head's history. dillodash asks GitHub's compare for that and
+  keeps the answer.
 - **Staging to production.** A staging unit is the commit its PR left on
   staging (the merge or squash commit). The unit's tag is
   `go/<staging PR number>` or `hold/<staging PR number>`, as the release
@@ -135,9 +146,9 @@ the change is.
 | Where | `P` does |
 |---|---|
 | `on dev` | **Opens the promotion PR.** It reads the change's merge commit and checks each file against the staging head. A file is taken when staging still has what the first tier had before the change, or already has the result. Any other file is a conflict, and `P` refuses with the files named: promote what the change depends on first, or promote it by hand. Nothing is merged three-way. After a confirm, `P` creates `promote/<N>-stage` from the staging head, commits the change there in one commit that GitHub signs (`createCommitOnBranch`, so a signed-commits rule holds), and opens the PR `Promote #N to stage: <title>`. If the commit fails, the branch is deleted again. If the branch already exists, `P` says so and writes nothing. |
-| `→ stage` | **Merges the promotion PR** once GitHub says it can (`ready`), with `[merge] methods` for the repo and the staging branch. A squash is given the subject `<PR title> (#N)`, so the unit and its tag are still found by number. `checks`, `behind`, `conflicts` and `draft` are said, not forced. The merge's push deploys staging. |
+| `→ stage` | **Merges the promotion PR** once GitHub says it can (`ready`), with `[merge] methods` for the repo and the staging branch. It re-reads the PR first and refuses one whose base is no longer staging; the confirm names the PR's title. A squash is given the subject `<PR title> (#N)`, so the unit and its tag are still found by number. `checks`, `behind`, `conflicts` and `draft` are said, not forced. The merge's push deploys staging. |
 | `stage · awaiting deploy` | **Says how it gets its tag, and writes nothing.** Tagging is automatic: an automation tags a unit `go/<N>` once its staging deploy succeeds, or `hold/<N>` when its staging PR is labeled `hold`, and keeps an unapproved release PR on the go-tagged cut. The chip is neutral while the deploy runs (`awaiting deploy`) and once it passed (`awaiting tag`, the tag follows within minutes, after every unit ahead of it); `deploy failed` when it failed, which stops the cut there until the unit is fixed or its PR labeled `hold`. |
-| `stage · go`, `stage · hold` | **Flips the tag.** A menu offers the other tag alone: `hold/<N>` (keep it on stage) for a go unit, `go/<N>` (release it with the next cut) for a hold unit. Before a go, the confirm says what staging's deploy of the unit did, and asks again unless it passed. Then a tag message (prefilled), and a last confirm. The flip puts the new tag on, then deletes the other one; a unit that carries both reads held, as the release cut reads it, so a flip that stops halfway never releases a unit, and `P` again finishes a flip to go. The tag is annotated, on the unit's commit, with "Tagged with dillodash by <you>." in its message. If the tag is there already when it is written (the automation got there first), `P` re-reads the unit's tags and says which it carries, instead of failing. A go unit's menu title says the last hop: the unit ahead of it that holds the cut, the open release PR (approved: it waits for the next cut, since an approved release is not re-cut; not approved: the auto-cut follows), or the next cut. |
+| `stage · go`, `stage · hold` | **Flips the tag.** A menu offers the other tag alone: `hold/<N>` (keep it on stage) for a go unit, `go/<N>` (release it with the next cut) for a hold unit. Before a go, the confirm says what staging's deploy of the unit did, and asks again unless it passed. Then a tag message (prefilled), and a last confirm, which names the unit's title. Right after it, `P` re-reads the unit's tags: when they are no longer what the list showed, it writes nothing and says what the unit carries. The flip puts the new tag on, then deletes the other one; a unit that carries both reads held, as the release cut reads it, so a flip that stops halfway never releases a unit, and `P` again finishes a flip to go. The tag is annotated, on the unit's commit, with "Tagged with dillodash by <you>." in its message. If the tag is there already when it is written (the automation got there first), `P` re-reads the unit's tags and says which it carries, instead of failing. A write whose answer is lost (a timeout, a 5xx) re-reads them too: landed, the flip goes on; not, the status line says what the unit carries. A go unit's menu title says the last hop: the unit ahead of it that holds the cut, the open release PR (approved: it waits for the next cut, since an approved release is not re-cut; not approved: the auto-cut follows), or the next cut. |
 | with `tag_by_hand = true` | **Tags the unit by hand**, for repos no automation tags: an untagged unit is `stage · untagged` (yours to act on), and `P` offers `go/<N>` and `hold/<N>` on it too. |
 
 Every `P` write passes `allowed_repos`, which refuses it outside the

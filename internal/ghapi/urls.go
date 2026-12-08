@@ -48,6 +48,14 @@ func graphQLURL(host string) string {
 	return fmt.Sprintf("https://api.%s/graphql", host)
 }
 
+// OnWebHost reports an https URL on host's web origin (no user part, no
+// other port): a link GitHub's data carries (a run's html_url, a
+// deployment status's log) that is safe to open as GitHub's own.
+func OnWebHost(raw, host string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.User == nil && strings.EqualFold(u.Host, normalizeHost(host))
+}
+
 // webURL is the browser URL of a repo item on host. kind is one of
 // "pr", "issue", "compare" (ref "base...head"), "tree" (ref is a
 // branch), "commit" (ref is a sha), or "" for the repository itself.

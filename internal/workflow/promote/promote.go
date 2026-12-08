@@ -315,7 +315,7 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 		Repo: repo, First: w.cfg.First(), Stage: w.cfg.Stage(), Prod: w.cfg.Prod(),
 		Set: set, Units: units, Ahead: ahead, AheadOK: ok,
 		Go: tagNumbers(goTags, w.cfg.GoTagPrefix), Hold: tagNumbers(holdTags, w.cfg.HoldTagPrefix),
-		BackmergeTitle: w.cfg.BackmergeTitle,
+		BackmergeTitle: w.cfg.BackmergeTitle, BranchPrefix: w.cfg.BranchPrefix,
 	}
 	if err := w.prefetchAncestry(ctx, gh, in); err != nil {
 		return rs, nil, err

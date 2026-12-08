@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	"net/url"
 	"path"
 	"sort"
 	"strings"
@@ -489,20 +488,10 @@ func URL(app workflow.App, it *Item) string {
 	if cfg := app.Config(); cfg != nil {
 		host = cfg.GitHub.Host
 	}
-	if onHost(it.Run.HTMLURL, host) {
+	if ghapi.OnWebHost(it.Run.HTMLURL, host) {
 		return it.Run.HTMLURL
 	}
 	return ghapi.RunURL(host, it.Repo, it.Run.ID)
-}
-
-// onHost reports an https URL whose host is the GitHub web host (no user
-// part, no other port).
-func onHost(raw, host string) bool {
-	if host == "" {
-		host = "github.com"
-	}
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.User == nil && strings.EqualFold(u.Host, host)
 }
 
 // RowKinds renders the failed-run rows.

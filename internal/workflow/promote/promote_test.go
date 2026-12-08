@@ -615,6 +615,7 @@ func TestPromoteTagsAUnit(t *testing.T) {
 
 	app.Fake.Calls = nil
 	c.Tag = "hold"
+	app.Fake.Tags = map[model.Repo][]string{web: {"hold/301"}}
 	c.Runs = []model.WorkflowRun{{Name: "migrate", Status: "completed", Conclusion: "failure"}}
 	app.Picks = []int{0}
 	app.Prompts = []string{"go"}

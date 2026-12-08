@@ -318,7 +318,15 @@ func LatestPlanStack(comments []model.Comment, marker *Marker) string {
 
 // ---- manifests ----
 
+// parseManifest reads a manifest issue's machine block. The title must
+// be the night's manifest title (cfg.MatchNight), and a night in the
+// block must be that night: anyone can label an issue, and a block in an
+// issue titled otherwise is not the conductor's.
 func parseManifest(i *model.Issue, cfg *config.MaintenanceWindowConfig) (*Manifest, bool) {
+	titled, ok := cfg.MatchNight(i.Title)
+	if !ok {
+		return nil, false
+	}
 	m := ManifestRE.FindStringSubmatch(i.Body)
 	if m == nil {
 		return nil, false
@@ -337,11 +345,16 @@ func parseManifest(i *model.Issue, cfg *config.MaintenanceWindowConfig) (*Manife
 		}
 	}
 	if man.Night == "" {
-		if n, ok := cfg.MatchNight(i.Title); ok {
-			man.Night = n
-		}
+		man.Night = titled
 	}
-	return man, man.Night != ""
+	return man, man.Night == titled
+}
+
+// ManifestAuthor reports whether login may open a manifest issue: the
+// conductor bot, or a [bots] login. Anyone with triage can label an
+// issue; only the conductor's manifest lists the night.
+func ManifestAuthor(login string, cfg *config.MaintenanceWindowConfig, bots config.BotsConfig) bool {
+	return isBot(login, cfg.ConductorBot) || bots.IsBot(login)
 }
 
 // ParseManifests is {night: manifest} from the open manifest issues. If

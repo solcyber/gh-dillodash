@@ -991,6 +991,55 @@ func (w *Workflow) fromJob(c model.Comment, o outcome) bool {
 	return target.IsZero() || (strings.EqualFold(m[1], target.Owner) && strings.EqualFold(m[2], target.Name))
 }
 
+// isNowCommand reports whether c is a release-now command that counts:
+// the command's grammar, posted by an approver of pr (an approving
+// review), the viewer, or a bot (a [bots] login or the window's
+// conductor bot). Anyone can type the command; a stranger's would read
+// as the release on its way, block A, and be offered for a dispatch the
+// bot then refuses. w.mu is held by the caller.
+func (w *Workflow) isNowCommand(pr *model.PR, c model.Comment) bool {
+	if w.nowRE == nil || !w.nowRE.MatchString(strings.TrimSpace(c.Body)) {
+		return false
+	}
+	login := c.Author.Login
+	if login == "" {
+		return false
+	}
+	if w.bots.IsBot(login) || (w.me != "" && strings.EqualFold(login, w.me)) {
+		return true
+	}
+	if w.win != nil && w.win.ConductorBot != "" && config.IsLogin(login, w.win.ConductorBot) {
+		return true
+	}
+	if pr == nil {
+		return false
+	}
+	// a row read without its reviews (GitHub nulled the full node: the
+	// fallback fields carry none) cannot tell an approver: the dispatcher
+	// checked the author when the command was posted, so it counts
+	if len(pr.Opinions.Nodes)+len(pr.LatestReviews.Nodes)+len(pr.Reviews.Nodes) == 0 {
+		return true
+	}
+	// an approver is someone who approved: their approval may since have
+	// been dismissed (a re-cut, a window re-queue), the command stands
+	for _, r := range pr.Opinions.Nodes {
+		if strings.EqualFold(r.Author.Login, login) && r.State == "APPROVED" {
+			return true
+		}
+	}
+	for _, r := range pr.LatestReviews.Nodes {
+		if strings.EqualFold(r.Author.Login, login) && (r.State == "APPROVED" || r.State == "DISMISSED") {
+			return true
+		}
+	}
+	for _, r := range pr.Reviews.Nodes {
+		if strings.EqualFold(r.Author.Login, login) && (r.State == "APPROVED" || r.State == "DISMISSED") {
+			return true
+		}
+	}
+	return false
+}
+
 // verifyingHeadRE is the release job's word at deploy success, before
 // the settle and the alarm check: not an outcome (outcome headings all
 // start "## Release"), only a time for the settle meter. runAnyRE finds
@@ -1143,7 +1192,7 @@ func (w *Workflow) deriveAt(pr *model.PR, t *track, now time.Time) Progress {
 				out = &oc
 			}
 		}
-		if w.nowRE != nil && w.nowRE.MatchString(strings.TrimSpace(c.Body)) && c.CreatedAt.After(cmdAt) {
+		if w.isNowCommand(pr, c) && c.CreatedAt.After(cmdAt) {
 			cmdAt = c.CreatedAt
 		}
 		if m := refRE.FindStringSubmatch(c.Body); m != nil && c.CreatedAt.After(refusedAt) {
