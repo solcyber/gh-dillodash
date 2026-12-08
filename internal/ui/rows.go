@@ -380,7 +380,8 @@ func (m *Model) pinNumText(r workflow.Row) string {
 
 // pinNumCap is the widest a your-turn row's number grows in w cells: the
 // repo it names takes the repo column's place, but a narrow row still
-// needs its chip whole.
+// needs its chip whole. The least is 13: "infra run 412" whole, never
+// "inf… run 412" (a clip that saves one cell and costs the name).
 func pinNumCap(w int) int {
 	switch {
 	case w >= 120:
@@ -388,7 +389,7 @@ func pinNumCap(w int) int {
 	case w >= 50:
 		return 18
 	}
-	return 12
+	return 13
 }
 
 // layoutOf lays out rows in w cells; pinCap > 0 lays them out as the

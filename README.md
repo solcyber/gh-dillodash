@@ -14,25 +14,43 @@ list is empty.
 
 ## Install
 
-Needs the GitHub CLI (`gh` 2.x; 2.49 or newer to verify updates) and a terminal with 256 colors or
-truecolor; the release binaries cover macOS, Linux, FreeBSD and Windows,
-and building from source needs Go 1.27.4 or newer.
+Needs the GitHub CLI (`gh` 2.x; 2.49 or newer to verify updates). Any
+terminal works: truecolor and 256 colors render the full palette, 16 colors
+and `NO_COLOR` get their own ([docs/display.md](docs/display.md)). The
+release binaries cover macOS, Linux, FreeBSD and Windows.
 
 ```sh
+gh auth login                  # if you have not signed in to gh yet
 gh extension install solcyber/gh-dillodash
+gh dillodash font install      # the Nerd Font the default icons need; set it as the terminal's font
 gh dillodash --demo            # try it on an offline fixture first, no GitHub needed
 gh dillodash --demo-night      # replay a manual release night offline
-gh dillodash font install      # optional: the bundled Nerd Font for the icons
+gh dillodash --demo-agent      # replay a team working with an AI agent offline
 ```
 
-Sign in first with `gh auth login` if you have not. Then:
+The default icons need a Nerd Font; without one, pass `--icons unicode`
+(or set `icons = "unicode"`, see [docs/fonts.md](docs/fonts.md)). Then:
 
 ```sh
-gh dillodash config init       # writes ~/.config/dillodash/config.toml
-$EDITOR ~/.config/dillodash/config.toml
+gh dillodash config init       # writes a starter config and prints its path
+$EDITOR <that file>
 gh dillodash config check      # validates it and probes what your token can read
 gh dillodash
 ```
+
+`config init` never overwrites a config that is there; where it looks is
+at the top of [docs/configuration.md](docs/configuration.md).
+
+To build from source (Go 1.27.4 or newer):
+
+```sh
+git clone https://github.com/solcyber/gh-dillodash && cd gh-dillodash
+go build                       # writes ./gh-dillodash
+gh extension install .         # gh dillodash now runs this build
+```
+
+A source build reports `dev+<commit>` as its version and never updates
+itself.
 
 The smallest working config is two lines:
 
@@ -55,8 +73,8 @@ an org's pulled config) only warns: the header turns the version gold,
 before they run. Once a newer release is installed, those keys offer the
 restart first. `config check` lists every dillodash on the machine with
 its version and says whether auto-update is on. Remove it with
-`gh extension remove dillodash` (the config in `~/.config/dillodash` and
-any installed font stay until you delete them). When something looks
+`gh extension remove dillodash` (the config file and any installed font
+stay until you delete them). When something looks
 wrong, [docs/troubleshooting.md](docs/troubleshooting.md) lists the
 symptoms.
 
@@ -94,8 +112,9 @@ More in [docs/keys.md](docs/keys.md) and each workflow's page.
   or that nothing is yours and where `n` goes
   ([docs/display.md](docs/display.md#your-turn)).
 - **The status line** explains every refusal in words; the header shows a UTC
-  and local clock, the tighter of the token's REST and GraphQL budgets, and
-  when the next refresh lands.
+  clock beside a second zone (`clock_timezone`, New York by default), the
+  tighter of the token's REST and GraphQL budgets, and when the next
+  refresh lands.
 - **Fortress mode** (`d`): everything open as a Dwarf Fortress map over
   Manhattan, Chicago or the Kowloon Walled City. Row is age, lane is repo,
   shape is what it is. Borges's "On Exactitude in Science" lies over the
@@ -124,7 +143,7 @@ matching workflow on in the config and dillodash drives it:
 | `terraform_approve` | `A` posts `/approve <plan-id>` from the plan digests on the PR, with the destroy count and the maintenance-window choice; plan cards in the detail view; apply outcomes read back | [docs/workflows/terraform-approve.md](docs/workflows/terraform-approve.md) |
 | `maintenance_window` | a section of PRs queued for a nightly window, grouped by night with the countdown; `W` posts `/attend`, `/release` and `/window-cancel` on the night's manifest issue | [docs/workflows/maintenance-window.md](docs/workflows/maintenance-window.md) |
 | `release_pr` | application releases as PRs into production across many repos, with the staging branch's units by tag (and the go units an approved release leaves for the next cut); `A` on the row or in the detail approves to queue or posts `/release-now` (NOW alone on a release you already approved or the window bumped), the lane's next release and the slot to cancel; `D` for the environment approvals; `M` the last resort when the dispatch can't run | [docs/workflows/release-pr.md](docs/workflows/release-pr.md) |
-| `promote` | a section of the changes on their way through a branch-per-tier repo (dev → stage → main): where each one is, its tier's deploy, and `P` to move it one tier on (open the promotion PR, merge it, flip the unit's go or hold tag); optionally every open PR into the first tier in the review list | [docs/workflows/promote.md](docs/workflows/promote.md) |
+| `promote` | a section of the changes on their way through a branch-per-tier repo (dev → stage → main): where each one is, its tier's deploy, and `P` to move it one tier on (open the promotion PR, merge it, flip the unit's go or hold tag); optionally every open PR into the first tier in the pull requests section | [docs/workflows/promote.md](docs/workflows/promote.md) |
 | `waiting_runs` | a section of Actions runs waiting on an environment approval with no listed PR behind them (a hand-dispatched deploy, an ops run from `main`); `D` approves the environments you review | [docs/workflows/waiting-runs.md](docs/workflows/waiting-runs.md) |
 | `deployments` | a section that follows the newest deployment of chosen environments for days (a review or store environment that sits waiting after its run ended): its state, ref and newest status, flagged `stale` and on your turn once an unfinished one has said nothing for `stale_after_hours`; `o` opens it | [docs/workflows/deployments.md](docs/workflows/deployments.md) |
 | `failed_runs` | a section of the branches whose newest run of a followed workflow failed (work that lands through a workflow, not a PR), on your turn while the branch exists; deleting the branch or a newer passing run clears it; `o` opens the run | [docs/workflows/failed-runs.md](docs/workflows/failed-runs.md) |
@@ -163,7 +182,9 @@ generated from the key table the dashboard itself runs on.
 
 ## More
 
-- [Configuration](docs/configuration.md): every key, with defaults.
+- [Configuration](docs/configuration.md): every key, with defaults; each
+  workflow's keys are in [`config.example.toml`](config.example.toml) and
+  its page.
 - [Authentication and token permissions](docs/auth.md): what the `gh`
   token needs on each repo, and GitHub Enterprise.
 - [Display](docs/display.md): the list columns, the chips, the colorblind

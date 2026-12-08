@@ -124,7 +124,7 @@ var bindings = []binding{
 	{Views: []string{ViewDetail, "issue"}, Keys: []widgets.Key{R('m')}, Bar: "m", Label: "raw", Group: "detail", Prio: 60,
 		Help: "m  raw markdown", Doc: "raw markdown on/off", Do: doRaw},
 	{Views: []string{ViewDetail, "issue"}, Keys: []widgets.Key{R('q'), R('h'), K("esc"), K("left")}, Bar: "q", Label: "back", Group: "detail", Prio: 0,
-		Help: "q  back", Doc: "back to the list (`h`, ← and Esc too; Esc first clears a search)", Do: doBack},
+		Help: "q  back", Doc: "back to the list, or to the fortress map when opened from there (`h`, ← and Esc too; Esc first clears a search)", Do: doBack},
 	// files
 	{Views: []string{ViewFiles}, Keys: []widgets.Key{R('v')}, Bar: "v", Label: "full diff", Group: "files", Prio: 30,
 		Help: "v  whole PR diff", Doc: "the whole PR diff in `$PAGER`", Do: doDiff},
@@ -497,6 +497,8 @@ func docKey(b *binding) string {
 			parts = append(parts, "`"+string(k.Rune)+"`")
 		case k.Name == "up" || k.Name == "down" || k.Name == "left" || k.Name == "right", k.Name == "backtab":
 			continue // "arrows too" is in the prose; backtab is shift+tab's other name
+		case strings.HasPrefix(k.Name, "ctrl+"):
+			parts = append(parts, "Ctrl-"+strings.ToUpper(strings.TrimPrefix(k.Name, "ctrl+"))) // the keycap, as the prose spells it
 		default:
 			parts = append(parts, k.Name)
 		}

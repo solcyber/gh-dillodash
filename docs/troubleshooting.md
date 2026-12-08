@@ -13,7 +13,7 @@ every repo.
 | `signed in as <x>, a bot login` at startup, or `login: FAILED: … is a bot login` in `config check` | The token belongs to a login in `[bots] logins` (or one ending in `[bot]`), usually a CI token leaked into the shell. `unset GH_TOKEN` (or `GITHUB_TOKEN`) to use your `gh` login, or `gh auth switch`. dillodash will not post as a bot. |
 | A release row with the chip `read in part`, and `<repo>: GitHub read #N in part (<error>)` on the warn line | GitHub answered for that pull request in part: one of its fields failed, so it came back without its checks, reviews and merge state. The row stands on its plain fields; check those on GitHub (`o`) before you approve, or refresh (`r`) to read it whole. `GitHub would not read #N` means not even its plain fields came back, and it is not listed. |
 | `the dashboard needs a terminal on stdin and stdout` | Output is piped or redirected. `gh dillodash config check` works without a terminal; the dashboard does not. |
-| `warning: config expects login "x" but gh is signed in as "y"` | `gh auth switch`, or change `[github] login`. dillodash continues as `y` after a 3-second pause; ctrl-C if that is wrong. |
+| `warning: config expects login "x" but gh is signed in as "y"` | `gh auth switch`, or change `[github] login`. dillodash continues as `y` after a 3-second pause; Ctrl-C if that is wrong. |
 | Status line: `rate limited by GitHub — refresh paused Ns` | The token hit its hourly budget (or a secondary limit, which pauses for at least a minute), usually a `refresh_secs` set too tight for a busy day. dillodash pauses and resumes by itself; `r` waits too. Raise the interval if it recurs. |
 | Warn line: `rate limited — workflow data paused until …` | A workflow's reads hit the wall after the list landed. The list is current; the workflow sections refresh when the window resets. |
 | Status line: `still reading #N — press it again in a moment` | The detail opened on the keypress from the list's copy (or from a read kept more than 15 s) and its full read (description, comments, reviews, a workflow's card) has not landed yet. Keys that act wait for it, so an approval or a merge never runs on half the picture; looking, scrolling and Esc work meanwhile. It lands in about a second; if a read fails the status line says why and `r` reads it again. |
@@ -39,7 +39,7 @@ every repo.
 | A merged PR says `no runner · …` | A job of a run on its merge commit has waited longer than `no_runner_after_secs` (10 minutes by default) with no runner picking it up. Its row on the card names the labels (and runner group) it asks for: check that a runner with those labels is online and that the repository may use its group. Set `no_runner_after_secs = 0` to turn the check off. |
 | The `releases` section is missing a repo enrolled today | Discovery is cached for a day. Delete `$XDG_CACHE_HOME/dillodash/release-repos-<org>.json` (default `~/.cache/dillodash/`) and press `r`. |
 | A run waiting on an environment is not in `deploys waiting` | Its repo is not in `[workflows.waiting_runs] repos` (`config check` names a repo with a gated environment that a list leaves out; `repos = "auto"` reads every such repo), the warn line says the token cannot read its Actions, or it runs on the merge commit of a merged PR the dashboard lists (a review PR, or a release): then it is that PR's, and `D` on the PR approves it. A run on an open PR's head is listed. |
-| Release rows show no CI | The token cannot read the check rollup and lacks `Actions: read` on the release repos; grant it. Release rows use the same Actions fallback as the review list. |
+| Release rows show no CI | The token cannot read the check rollup and lacks `Actions: read` on the release repos; grant it. Release rows use the same Actions fallback as the pull requests section. |
 | Too much motion, or a slow SSH link | `--motion off` (or `motion = "off"`). Ambient effects rest by themselves after five minutes without a key. For a screen that holds completely still (no spinners, grayscale, the clock to the minute), press `z` or start with `--subdued`. |
 | Detail header says `last 100 of N comments` | GraphQL returns at most 100 comments, the newest. Older ones (and digests in them) are not seen; read the thread on GitHub. |
 | A workflow's command "bounced" | dillodash posts the comment; the bot still validates it and replies on the PR or issue. The reply is shown on the next refresh. |
@@ -50,6 +50,6 @@ The layout folds as the terminal narrows: the diffstat goes first, then
 the age, the author and the CI glyphs; the titles and the key bar's `?`
 stay to the last.
 
-![The list at eighty columns: the diffstat and author go first, the titles stay](shots/list-narrow.png)
+![The list at eighty columns: the diffstat and the age go first, the author and the titles stay](shots/list-narrow.png)
 
 ![Fifty columns by twelve rows: number, chip and title, and a key bar down to ? help](shots/narrow-50x12.png)

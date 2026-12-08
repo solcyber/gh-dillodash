@@ -7,8 +7,9 @@ dillodash reads one TOML file. It looks, in order, at `--config PATH`,
 annotated example to the first of those that is set (`--config`,
 `$DILLODASH_CONFIG`, else the default); `gh dillodash config check`
 validates a config and probes GitHub with it. Every write (`init`,
-`pull`) is atomic, and an overwrite keeps the previous file as
-`config.toml.bak`.
+`pull`) is atomic; `init` never overwrites, and a `pull` that replaces a
+hand-written or hand-edited file, or switches repos, keeps the previous
+one as `config.toml.bak` (a timestamped `.bak` when that one exists).
 
 [`config.example.toml`](../config.example.toml) shows every key with its
 default and a comment. This page explains the sections.
@@ -21,7 +22,7 @@ default and a comment. This page explains the sections.
 | `login` | unset | The login you expect to act as. When `gh` is signed in as someone else dillodash warns, pauses three seconds, and continues as that account (`gh auth switch` changes it). |
 | `approvers_team` | unset | `"org/team"`. Before posting a command a bot accepts only from an approver (the review that queues a release, `/release-now`, `/attend`, `/release`, `/window-cancel`, `/approve`), dillodash checks the login is an active member, and refuses otherwise. Reading the team needs the organization's Members read on a fine-grained token; without it dillodash warns and posts. |
 | `approvers_team_strict` | `false` | `true` refuses that command when the team cannot be read (a fine-grained token without the organization's Members read, or a failed check) instead of warning and posting unchecked. Use it on a dashboard whose approvals must come from the team: grant the token Members read. |
-| `budget_governor` | `true` | Paces the dashboard by GitHub's own budget. Every answer carries the token's hourly REST and GraphQL budgets; while the tighter one runs more than 10% ahead of its hour, the refresh and the polls slow down in proportion (at most eight times). Below 15% the polls pause, and below 5% the refresh waits at least ten minutes. The status line says so. Actions are never held. `false` turns it off. |
+| `budget_governor` | `true` | Paces the dashboard by GitHub's own budget. Every answer carries the token's hourly REST and GraphQL budgets; while the tighter one runs more than 10% ahead of its hour, the refresh and the polls slow down in proportion (at most eight times). Below 15% the polls pause, and below 5% the refresh waits at least ten minutes. The warn line says so. Actions are never held. `false` turns it off. |
 | `allowed_repos` | unset | `["owner/name", ...]`: the only repos dillodash writes to. Every comment, review, merge, command, label, assignment, close or reopen, deployment approval or rejection, re-run, cancel and dispatch to any other repo is refused before a prompt, and again in the GitHub client underneath, so no key can go around it, including an item opened with `:`. Reading is unaffected. A workflow or `[[workflows.dispatch]]` set to write to a repo outside the list is a warning. Unset, every repo may be written to. |
 
 There is no token in the config. dillodash asks the `gh` CLI for the token
@@ -161,6 +162,7 @@ accepts only the `{repo}` and `{number}` placeholders, and
 a `[[workflows.deployments.follow]]` entry has an `owner/name` `repo` and at least one environment, and `deployments.stale_after_hours` is at least 1;
 a `[[workflows.failed_runs.follow]]` entry has an `owner/name` `repo`, a `workflow` file name (`ci.yml`, not a path), a valid `branch_glob`, and `lookback_hours` of at least 1;
 `release_pr.apply_workflow` is a file name (`apply.yml`), not a path;
+`release_pr.release_now_dispatch` is true, false or `"comment"`;
 `release_pr.approval_queues_for_window`
 needs `maintenance_window` enabled; `release_pr.org` is required when the
 review repos span several owners; times are `HH:MM`, zones are IANA
@@ -178,8 +180,7 @@ floor of 10 (0 turns it off), and so does `waiting_runs.poll_secs`;
 is followed once, and `deployments` enabled with no `follow` entry stays off;
 `failed_runs.every_secs` has a floor of 60, an entry listed twice is
 followed once, and `failed_runs` enabled with no `follow` entry stays off; an `apply_run_match` without `{number}`
-would match every release of a repo; `release_now_dispatch` (true,
-false or `"comment"`; anything else is an error),
+would match every release of a repo; `release_now_dispatch`,
 `apply_workflow` and `progress_poll_secs` do nothing without
 `maintenance_window`, whose `manifest_repo` runs the release.
 

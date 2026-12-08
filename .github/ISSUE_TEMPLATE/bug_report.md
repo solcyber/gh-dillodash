@@ -17,4 +17,4 @@ Keys pressed, what was on screen. `--demo` reproductions are the best kind.
 - terminal and font:
 - `TERM`, `COLORTERM`:
 - `icons` / `theme` / `motion` / `mascot` settings:
-- `gh dillodash config check` output (redact repo names if you must):
+- `gh dillodash config check` output (replace real repo, org and login names with `acme/infra`, `acme/web-portal`, `alice`, `bob` and the like):

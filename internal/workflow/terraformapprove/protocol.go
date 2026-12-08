@@ -154,7 +154,7 @@ var (
 	// / "**Apply refused (maintenance window):**" / "**Apply refused:
 	// ...**" (the policy rails' are outcomes of their own), its ceremony
 	// re-validation "**Ceremony refused: ...**", window mode's "**Window
-	// item refused before apply (P0):**" and the cutoff freeze's
+	// item refused before apply ...**" and the cutoff freeze's
 	// "**Dropped from the maintenance-window queue (night of ...):**".
 	// They name no id, so they attribute to the newest /approve before them.
 	ApplyRefusedRE = regexp.MustCompile(`(?m)^\*\*(Apply refused[ (—:-]|Ceremony refused[ :]|Window item refused before apply|Dropped from the maintenance-window queue)`)
