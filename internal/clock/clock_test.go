@@ -78,9 +78,9 @@ func TestWallToUTCAcrossDST(t *testing.T) {
 		{day(2026, 3, 7), HM{23, 0}, utc(2026, 3, 8, 4, 0)},
 		// the night after: EDT (-4)
 		{day(2026, 3, 8), HM{23, 0}, utc(2026, 3, 9, 3, 0)},
-		// inside the gap: 02:30 does not exist; Go applies the offset in force
-		// after the transition (EDT), so it is 06:30Z (01:30 EST / 02:30 EDT)
-		{day(2026, 3, 8), HM{2, 30}, utc(2026, 3, 8, 6, 30)},
+		// inside the gap: 02:30 does not exist; it moves forward by the
+		// gap to 03:30 EDT, 07:30Z (never back to 01:30 EST)
+		{day(2026, 3, 8), HM{2, 30}, utc(2026, 3, 8, 7, 30)},
 		// fall-back night: before (EDT) and after (EST)
 		{day(2026, 10, 31), HM{23, 0}, utc(2026, 11, 1, 3, 0)},
 		{day(2026, 11, 1), HM{23, 0}, utc(2026, 11, 2, 4, 0)},

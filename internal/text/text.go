@@ -8,9 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rivo/uniseg"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 )
 
 // Attr is an extra attribute overlaid on a segment's style (search hits).
@@ -118,27 +119,66 @@ func isCtrl(r rune) bool {
 // Clean makes text display-safe: tabs expanded to 8, newlines flattened
 // to spaces, every other control character shown as a middle dot (or "?"
 // in ASCII-only mode, where typographic characters are transliterated and
-// anything else non-ASCII becomes "?").
+// anything else non-ASCII becomes "?"), invalid UTF-8 as U+FFFD. Width,
+// Clip and the rest measure text as Clean leaves it, which is how the
+// canvas draws it.
 func Clean(s string) string {
-	if strings.ContainsRune(s, '\t') {
-		s = expandTabs(s, 8)
-	}
-	if strings.ContainsRune(s, '\n') {
-		s = strings.ReplaceAll(s, "\r\n", " ")
-		s = strings.ReplaceAll(s, "\n", " ")
-	}
-	needs := false
-	for _, r := range s {
-		if isCtrl(r) || (ASCIIOnly && r > 0x7e) {
-			needs = true
-			break
-		}
-	}
-	if !needs {
+	if !needsClean(s) {
 		return s
 	}
+	return clean(s)
+}
+
+// clean is Clean for text needsClean flagged.
+func clean(s string) string {
 	var b strings.Builder
-	for _, r := range s {
+	col := 0
+	for rest := s; rest != ""; {
+		var c string
+		c, rest = NextCluster(rest)
+		t := cleanCluster(c, col)
+		b.WriteString(t)
+		col += cleanWidth(t)
+	}
+	return b.String()
+}
+
+// needsClean reports whether Clean would change s.
+func needsClean(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < 0x20 || b == 0x7f {
+			return true
+		}
+		if b < 0x80 {
+			continue
+		}
+		if ASCIIOnly {
+			return true
+		}
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && n == 1) || isCtrl(r) {
+			return true
+		}
+		i += n - 1
+	}
+	return false
+}
+
+// cleanCluster is one grapheme cluster as Clean writes it, col cells into
+// the text (a tab runs to the next multiple of 8).
+func cleanCluster(c string, col int) string {
+	switch c {
+	case "\t":
+		return strings.Repeat(" ", 8-col%8)
+	case "\n", "\r\n":
+		return " "
+	}
+	if !needsClean(c) {
+		return c
+	}
+	var b strings.Builder
+	for _, r := range c {
 		switch {
 		case isCtrl(r):
 			if ASCIIOnly {
@@ -153,27 +193,7 @@ func Clean(s string) string {
 				b.WriteByte('?')
 			}
 		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func expandTabs(s string, n int) string {
-	var b strings.Builder
-	col := 0
-	for _, r := range s {
-		if r == '\t' {
-			pad := n - col%n
-			b.WriteString(strings.Repeat(" ", pad))
-			col += pad
-			continue
-		}
-		b.WriteRune(r)
-		if r == '\n' {
-			col = 0
-		} else {
-			col += RuneWidth(r)
+			b.WriteRune(r) // an invalid byte ranges as, and writes, U+FFFD
 		}
 	}
 	return b.String()
@@ -210,16 +230,30 @@ func isASCII(s string) bool {
 	return true
 }
 
-// Width is the number of terminal cells s occupies.
+// Width is the number of terminal cells s occupies as the canvas draws
+// it: after Clean, so a tab counts to its tab stop and a control character
+// as its one-cell dot.
 func Width(s string) int {
+	if isASCII(s) {
+		return len(s)
+	}
+	if needsClean(s) {
+		s = clean(s)
+	}
+	return cleanWidth(s)
+}
+
+// cleanWidth is Width for text Clean leaves alone.
+func cleanWidth(s string) int {
 	if isASCII(s) {
 		return len(s)
 	}
 	return ansi.StringWidth(s)
 }
 
-// Clip is the longest prefix of s that fits in cols cells, cutting on
-// grapheme boundaries so a wide character never straddles the edge.
+// Clip is the longest prefix of s that fits in cols cells as drawn (see
+// Width), cutting on grapheme boundaries so a wide character never
+// straddles the edge.
 func Clip(s string, cols int) string {
 	if cols <= 0 {
 		return ""
@@ -230,11 +264,17 @@ func Clip(s string, cols int) string {
 		}
 		return s[:cols]
 	}
+	dirty := needsClean(s)
 	used, end := 0, 0
 	for rest := s; rest != ""; {
 		var c string
 		c, rest = NextCluster(rest)
-		w := clusterWidth(c)
+		var w int
+		if dirty {
+			w = cleanWidth(cleanCluster(c, used))
+		} else {
+			w = clusterWidth(c)
+		}
 		if used+w > cols {
 			return s[:end]
 		}
@@ -246,15 +286,27 @@ func Clip(s string, cols int) string {
 
 // NextCluster splits s's first grapheme cluster off: one byte for plain
 // ASCII not followed by a combining mark (most text on screen), else the
-// cluster uniseg finds. Only the grapheme boundary is computed: the word,
-// sentence and line states a full uniseg step adds were most of a
-// frame's cost.
+// cluster uax29 finds, the segmenter ansi.StringWidth measures with, so a
+// cut and a width always agree on where a cluster ends. An invalid byte
+// is a cluster of its own (uax29 would run a cluster on through a
+// truncated sequence to the end).
 func NextCluster(s string) (cluster, rest string) {
 	if s[0] < 0x80 && (len(s) == 1 || s[1] < 0x80) && s[0] != '\r' {
 		return s[:1], s[1:]
 	}
-	c, rest, _, _ := uniseg.FirstGraphemeClusterInString(s, -1)
-	return c, rest
+	c := graphemes.FromString(s).First()
+	if !utf8.ValidString(c) {
+		n := 0
+		for n < len(c) {
+			r, size := utf8.DecodeRuneInString(c[n:])
+			if r == utf8.RuneError && size == 1 {
+				break
+			}
+			n += size
+		}
+		c = c[:max(n, 1)]
+	}
+	return c, s[len(c):]
 }
 
 // clusterWidth is one grapheme cluster's cells.
@@ -283,7 +335,9 @@ func Ellip(s string, cols int) string {
 
 // EllipLeft clips s to cols cells from the left, so the END survives
 // (a file's base name, a ref's last segment), with the ellipsis first.
+// The result is cleaned: a tab's stop moves with where the text starts.
 func EllipLeft(s string, cols int) string {
+	s = Clean(s)
 	if Width(s) <= cols {
 		return s
 	}
@@ -300,8 +354,11 @@ func EllipLeft(s string, cols int) string {
 
 // FirstGrapheme is s's first grapheme cluster ("" for "").
 func FirstGrapheme(s string) string {
-	g, _, _, _ := uniseg.FirstGraphemeClusterInString(s, -1)
-	return g
+	if s == "" {
+		return ""
+	}
+	c, _ := NextCluster(s)
+	return c
 }
 
 // clipLeft keeps the last cols cells of s, whole graphemes only.
@@ -441,10 +498,17 @@ func FitFields(fields [][]Seg, cols int) []Seg {
 // Pad clips s to cols cells and pads it with spaces to exactly cols.
 func Pad(s string, cols int) string {
 	s = Clip(s, cols)
-	if w := Width(s); w < cols {
-		return s + strings.Repeat(" ", cols-w)
+	w := Width(s)
+	if w >= cols {
+		return s
 	}
-	return s
+	out := s + strings.Repeat(" ", cols-w)
+	if !isASCII(s) {
+		// a prepended mark (U+0605) ending s joins the first space into
+		// its cluster: one cell short
+		out += strings.Repeat(" ", cols-Width(out))
+	}
+	return out
 }
 
 // Count is n of a noun: "1 run", "3 runs" (a plain s plural).

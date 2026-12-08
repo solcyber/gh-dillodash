@@ -6,7 +6,6 @@ package markdown
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/solcyber/gh-dillodash/internal/text"
 )
@@ -146,8 +145,7 @@ func hardPieces(toks []text.Seg, room, width int) []piece {
 			p := text.Clip(t, avail)
 			if p == "" {
 				if used == 0 {
-					_, n := utf8.DecodeRuneInString(t)
-					p = t[:n] // not even one cell fits: take it anyway
+					p = text.FirstGrapheme(t) // not even one cell fits: take it anyway
 				} else {
 					out = append(out, piece{line, true})
 					line, used, room = nil, 0, width
@@ -177,9 +175,8 @@ func cleaned(segs []text.Seg) []text.Seg {
 	return out
 }
 
-func firstRuneWidth(s string) int {
-	r, _ := utf8.DecodeRuneInString(s)
-	return text.RuneWidth(r)
+func firstClusterWidth(s string) int {
+	return text.Width(text.FirstGrapheme(s))
 }
 
 // Wrap wraps styled segments to width cells (never narrower than 8).
@@ -239,7 +236,7 @@ func Wrap(segs []text.Seg, width int, prefix, rest []text.Seg, hard bool) []text
 			used += ww
 			continue
 		}
-		if used > restW && width-used < firstRuneWidth(w.toks[0].Text) {
+		if used > restW && width-used < firstClusterWidth(w.toks[0].Text) {
 			newline() // not even its first cell fits here
 		}
 		for _, p := range hardPieces(w.toks, width-used, width-restW) {

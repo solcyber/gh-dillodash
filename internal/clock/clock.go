@@ -91,10 +91,22 @@ func (l *Local) LabelAt(t time.Time) string {
 // UTC. The date is read from day as given (its own location), so pass a
 // date built in Loc, e.g. Today's result. DST is handled by the zone: 23:00
 // on the Saturday before a spring-forward is five hours behind UTC in New
-// York, 23:00 on the Sunday after is four.
+// York, 23:00 on the Sunday after is four. A wall clock the
+// spring-forward skips (02:30 that night) moves forward by the gap, to
+// the next valid instant (03:30 EDT), never back into the hour before.
 func (l *Local) WallToUTC(day time.Time, hm HM) time.Time {
 	y, m, d := day.Date()
-	return time.Date(y, m, d, hm.H, hm.M, 0, 0, l.Loc).UTC()
+	t := time.Date(y, m, d, hm.H, hm.M, 0, 0, l.Loc)
+	if lt := t.In(l.Loc); lt.Hour() != hm.H || lt.Minute() != hm.M {
+		// in a gap Go may pick either side; the wall clock read with the
+		// offset in force before the gap lands after it
+		_, before := t.Add(-24 * time.Hour).Zone()
+		fwd := time.Date(y, m, d, hm.H, hm.M, 0, 0, time.UTC).Add(-time.Duration(before) * time.Second)
+		if fwd.After(t) {
+			t = fwd
+		}
+	}
+	return t.UTC()
 }
 
 // Today is now's calendar date in the local zone, as local midnight.
@@ -108,9 +120,11 @@ func (l *Local) Today(now time.Time) time.Time {
 func (l *Local) T(hm HM) string { return hm.String() + " " + l.LabelAt(Now()) }
 
 // TOn writes hm on day's date with the label in force then: 23:00 on
-// the Sunday after a fall-back reads EST even while today reads EDT.
+// the Sunday after a fall-back reads EST even while today reads EDT. A
+// wall clock the spring-forward skips is written as the instant
+// WallToUTC moves it to (02:30 reads "03:30 EDT").
 func (l *Local) TOn(day time.Time, hm HM) string {
-	return hm.String() + " " + l.LabelAt(l.WallToUTC(day, hm))
+	return l.TAt(l.WallToUTC(day, hm))
 }
 
 // TAt writes an instant's local wall clock with its label: "23:04 ET".
