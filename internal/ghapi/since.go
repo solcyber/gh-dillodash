@@ -18,9 +18,6 @@ type MergedPR struct {
 	Number   int       `json:"number"`
 	Title    string    `json:"title"`
 	MergedAt time.Time `json:"mergedAt"`
-	Author   struct {
-		Login string `json:"login"`
-	} `json:"author"`
 }
 
 // Since is what merged into the two tiers below production after a
@@ -56,9 +53,9 @@ query($owner: String!, $name: String!, $firstRef: String!, $stageRef: String!,
     stage: ref(qualifiedName: $stageRef) { target { ... on Commit { tree { oid } } } }
   }
   mFirst: search(query: $qFirst, type: ISSUE, first: %[2]d) {
-    issueCount nodes { ... on PullRequest { number title mergedAt author { login } } } }
+    issueCount nodes { ... on PullRequest { number title mergedAt } } }
   mStage: search(query: $qStage, type: ISSUE, first: %[2]d) {
-    issueCount nodes { ... on PullRequest { number title mergedAt author { login } } } }
+    issueCount nodes { ... on PullRequest { number title mergedAt } } }
 }`, rateLimitField, sinceFirst)
 
 type sinceTree struct {

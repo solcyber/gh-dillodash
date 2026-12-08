@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -113,7 +114,7 @@ func TestNoPrivateTerms(t *testing.T) {
 				}
 			}
 			if !binary {
-				for _, id := range AccountID.FindAllString(line, -1) {
+				for _, id := range accountID.FindAllString(line, -1) {
 					if id != "123456789012" {
 						t.Errorf("%s:%d: 12-digit number %s (an account id?)", where, n+1, id)
 					}
@@ -216,3 +217,7 @@ func TestGitignoreCoversConfig(t *testing.T) {
 		}
 	}
 }
+
+// accountID is a 12-digit number (an account id?); 123456789012 is the
+// documentation placeholder.
+var accountID = regexp.MustCompile(`\b[0-9]{12}\b`)

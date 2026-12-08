@@ -59,7 +59,6 @@ type App struct {
 	Approved  map[model.Ident]string
 	DetailItm any
 	Listed    *model.PR
-	Kind      string
 	ViewName  string
 	RowList   []workflow.Row
 	Sel       int
@@ -89,7 +88,7 @@ func New(cfg *config.Config, user string, repos ...model.Repo) *App {
 		repos = cfg.Reviews.Repos
 	}
 	return &App{Cfg: cfg, Effects: fx.New(), Fake: fake.New(user), User: user, RepoL: repos, States: map[string]any{},
-		Approved: map[model.Ident]string{}, ViewName: "detail", Kind: "pr", WidthN: 120, Sel: -1}
+		Approved: map[model.Ident]string{}, ViewName: "detail", WidthN: 120, Sel: -1}
 }
 
 var _ workflow.App = (*App)(nil)
@@ -199,7 +198,6 @@ func (a *App) UnmarkApproved(pr *model.PR) {
 }
 func (a *App) Detail() any             { return a.DetailItm }
 func (a *App) DetailListed() *model.PR { return a.Listed }
-func (a *App) DetailKind() string      { return a.Kind }
 func (a *App) CurrentView() string     { return a.ViewName }
 func (a *App) Rows() []workflow.Row    { return a.RowList }
 func (a *App) Selected() (workflow.Row, bool) {

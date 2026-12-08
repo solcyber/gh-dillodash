@@ -563,10 +563,10 @@ func TestManifestRowsAndSections(t *testing.T) {
 	app.Sel = 2
 	n, pr := w.Target(app)
 	check(t, "w on the manifest row acts on its night, with no PR", n == mn && pr == nil)
-	app.ViewName, app.DetailItm, app.Kind = "detail", m3891, "issue"
+	app.ViewName, app.DetailItm = "detail", m3891
 	n, pr = w.Target(app)
 	check(t, "w in the manifest's detail view acts on its night", n == mn && pr == nil)
-	app.DetailItm, app.Kind = &model.PR{Repo: infra, Number: 3922}, "pr"
+	app.DetailItm = &model.PR{Repo: infra, Number: 3922}
 	n, pr = w.Target(app)
 	check(t, "w in a queued PR's detail view finds the listed PR", n == mn && pr == q3922)
 	check(t, "filtering for a queued PR keeps its night's manifest row", eq(rowShape(w.Sections(app, []string{"3922"}, "alice")), rowShape(rows)))
@@ -876,7 +876,7 @@ func TestCancelARelease(t *testing.T) {
 	w.DoWindow(app)
 	check(t, "w offers and posts /window-cancel rel:<repo>#<n> on the manifest", len(app.Fake.CommentsPosted) == 1 &&
 		app.Fake.CommentsPosted[0].Number == 3891 && app.Fake.CommentsPosted[0].Body == "/window-cancel rel:web-portal#42")
-	app.ViewName, app.DetailItm, app.Kind = "detail", &model.PR{Repo: portal, Number: 42}, "pr"
+	app.ViewName, app.DetailItm = "detail", &model.PR{Repo: portal, Number: 42}
 	n, pr = w.Target(app)
 	check(t, "w in the release's detail view targets it too", n == mn && pr == rel42)
 

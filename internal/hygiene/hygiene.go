@@ -196,10 +196,6 @@ var Structural = []*regexp.Regexp{
 	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36}\b`),
 }
 
-// AccountID is a 12-digit number (an account id?); 123456789012 is the
-// documentation placeholder.
-var AccountID = regexp.MustCompile(`\b[0-9]{12}\b`)
-
 // ---- commit identity trailers ----
 
 // identityTrailer is a trailer that names a GitHub account by its noreply

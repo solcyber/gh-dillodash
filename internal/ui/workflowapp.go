@@ -69,7 +69,6 @@ func (m *Model) UnmarkApproved(pr *model.PR) {
 }
 func (m *Model) Detail() any             { return m.detail }
 func (m *Model) DetailListed() *model.PR { return m.detailListed }
-func (m *Model) DetailKind() string      { return m.detailKind }
 func (m *Model) StaleFor(action string) string {
 	return m.upd.Gate(action)
 }
@@ -172,7 +171,6 @@ func (a *lockedApp) UnmarkApproved(pr *model.PR) { defer a.lock()(); a.m.UnmarkA
 func (a *lockedApp) IApproved(pr *model.PR) bool { defer a.lock()(); return a.m.iApproved(pr) }
 func (a *lockedApp) Detail() any                 { defer a.lock()(); return a.m.detail }
 func (a *lockedApp) DetailListed() *model.PR     { defer a.lock()(); return a.m.detailListed }
-func (a *lockedApp) DetailKind() string          { defer a.lock()(); return a.m.detailKind }
 func (a *lockedApp) StaleFor(action string) string {
 	defer a.lock()()
 	return a.m.upd.Gate(action)

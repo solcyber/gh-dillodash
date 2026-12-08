@@ -15,14 +15,12 @@ import (
 // Release is a published GitHub release, as far as the build check
 // reads it.
 type Release struct {
-	Tag         string         `json:"tag_name"`
-	Name        string         `json:"name"`
-	Body        string         `json:"body"`
-	Draft       bool           `json:"draft"`
-	Prerelease  bool           `json:"prerelease"`
-	HTMLURL     string         `json:"html_url"`
-	PublishedAt time.Time      `json:"published_at"`
-	Assets      []ReleaseAsset `json:"assets"`
+	Tag        string         `json:"tag_name"`
+	Body       string         `json:"body"`
+	Draft      bool           `json:"draft"`
+	Prerelease bool           `json:"prerelease"`
+	HTMLURL    string         `json:"html_url"`
+	Assets     []ReleaseAsset `json:"assets"`
 }
 
 // ReleaseAsset is one file attached to a release. Digest is GitHub's
@@ -30,7 +28,6 @@ type Release struct {
 type ReleaseAsset struct {
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
-	Size   int64  `json:"size"`
 	Digest string `json:"digest"`
 }
 

@@ -39,10 +39,7 @@ type TeamMembership struct {
 // caller would otherwise remember a passing limit as the token's reach.
 func (c *GitHub) TeamMember(ctx context.Context, org, team, login string) (TeamMembership, error) {
 	base := "orgs/" + url.PathEscape(org) + "/teams/" + url.PathEscape(team)
-	var t struct {
-		Slug string `json:"slug"`
-	}
-	if err := c.restJSON(ctx, http.MethodGet, base, nil, &t); err != nil {
+	if err := c.restJSON(ctx, http.MethodGet, base, nil, nil); err != nil {
 		if e, ok := AsError(err); ok && !e.IsRateLimit() && (e.Status == http.StatusForbidden || e.Status == http.StatusNotFound) {
 			return TeamMembership{}, nil
 		}
