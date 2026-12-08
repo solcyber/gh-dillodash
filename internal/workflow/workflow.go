@@ -504,7 +504,6 @@ type Workflow interface {
 	CodeLineSegs(line, lang string) []text.Seg
 
 	// Fortress.
-	FortressItems(app App, add func(item any))
 	FortressLaneLabel(repo model.Repo) string
 }
 
@@ -544,7 +543,6 @@ func (Base) LegendRows() [][]text.Seg                                         { 
 func (Base) InlinePatterns() []InlinePattern                                  { return nil }
 func (Base) LineRenderer(string, int) []text.Line                             { return nil }
 func (Base) CodeLineSegs(string, string) []text.Seg                           { return nil }
-func (Base) FortressItems(App, func(any))                                     {}
 func (Base) FortressLaneLabel(model.Repo) string                              { return "" }
 
 // Context lets workflows find each other at construction (explicit

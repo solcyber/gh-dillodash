@@ -157,13 +157,6 @@ func tonight(mw *config.MaintenanceWindowConfig) (string, time.Time) {
 	return day.Format("2006-01-02"), start
 }
 
-// Stage is where the night is.
-func (n *Night) Stage() int {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.stage
-}
-
 // posted moves the night on: the set's first release NOW (the portal's,
 // first in the lane; the migration's command a moment later changes
 // nothing more), the cancel of the migration's slot, and the deployment

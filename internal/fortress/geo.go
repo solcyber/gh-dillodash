@@ -11,7 +11,6 @@
 //	lane  = repo: the land at each row is cut into one lane per repo
 //	shape = what it is; color + motion = its state (Legend)
 //
-// Window-queued items sleep in the barracks, releases trade at the depot.
 // The map reads only what the last refresh fetched: it makes no calls.
 //
 // This one view uses Dwarf Fortress's own 16 colors (Colors), so it is
@@ -170,19 +169,14 @@ type City struct {
 	Zero   string // the street that is today
 	Older  string // which way older is
 	Beyond string // where the too-old go
-	// Barracks (queued), Depot (releases) and Far (merged releases).
-	Barracks, Depot, Far string
 	// AgeNote replaces the legend's "street = days open" line when the
 	// rows are not streets; LimitName names the last row ("" = "<n>th St").
 	AgeNote, LimitName string
 	// BaseName is what the base terrain is called ("" = the harbor for
 	// water, the suburbs for land).
 	BaseName string
-	// DepotOnPier: the depot stands on '=' (a pier, a runway), not on
-	// the city proper.
-	DepotOnPier bool
 	// XReach, when set, is how far either side of the city's middle the
-	// map must reach (grid units): its depot lies well off the city.
+	// map must reach (grid units): its land runs well off the city.
 	XReach  float64
 	Shapes  []Shape
 	Lines   []Shape
@@ -282,7 +276,6 @@ var Cities = map[string]*City{
 		Key: "manhattan", Name: "Manhattan", Proj: ManhattanXY, Dir: 1, Limit: 220,
 		Base: 'w', Y0: -48, Y1: 238, Zero: "Houston St",
 		Older: "north", Beyond: "the Bronx",
-		Barracks: "Battery Park", Depot: "the Seaport", Far: "Brooklyn",
 		Shapes: []Shape{
 			{'o', "New Jersey", []LL{{40.640, -74.400}, {40.640, -74.075},
 				{40.700, -74.050}, {40.716, -74.0335},
@@ -390,16 +383,12 @@ var Cities = map[string]*City{
 			{LL{40.680, -73.950}, "BROOKLYN"},
 			{LL{40.755, -73.900}, "QUEENS"},
 			{LL{40.870, -73.880}, "THE BRONX"}},
-		Zones: map[string]Zone{"barracks": {-99, 99, -40, -24},
-			"depot":  {-99, 99, -24, -4},
-			"far":    {2, 99, -40, -16},
-			"beyond": {-99, 99, 223, 236}},
+		Zones: map[string]Zone{ZoneBeyond: {-99, 99, 223, 236}},
 	},
 	"chicago": {
 		Key: "chicago", Name: "Chicago", Proj: ChicagoXY, Dir: -1, Limit: 138,
 		Base: 'o', Y0: -150, Y1: 28, Zero: "Madison St",
 		Older: "south", Beyond: "Indiana",
-		Barracks: "River North", Depot: "Navy Pier", Far: "the pier",
 		Shapes: []Shape{
 			{'w', "Lake Michigan", []LL{{41.990, -87.6555}, {41.9840, -87.6500},
 				{41.9800, -87.6460}, {41.9690, -87.6380}, {41.9640, -87.6305},
@@ -491,10 +480,7 @@ var Cities = map[string]*City{
 		Labels: []Label{{LL{41.840, -87.450}, "LAKE MICHIGAN"},
 			{LL{41.640, -87.470}, "INDIANA"},
 			{LL{41.700, -87.850}, "SUBURBS"}},
-		Zones: map[string]Zone{"barracks": {-12, 4, 1, 14},
-			"depot":  {2, 14, 4, 12},
-			"far":    {8, 14, 5, 7},
-			"beyond": {-99, 99, -150, -141}},
+		Zones: map[string]Zone{ZoneBeyond: {-99, 99, -150, -141}},
 	},
 	// The Kowloon Walled City as it stood until its clearance in 1993:
 	// the enclave's outline (about 210 m by 120 m) where Kowloon Walled
@@ -507,9 +493,8 @@ var Cities = map[string]*City{
 		Key: "kowloon", Name: "Kowloon Walled City", Proj: KowloonXY, Dir: 1, Limit: 105,
 		Base: 'o', Y0: -60, Y1: 150, Zero: "the south wall",
 		Older: "north", Beyond: "Lion Rock",
-		Barracks: "Kowloon City", Depot: "Kai Tak", Far: "the runway",
 		AgeNote:   "1 m north of the south wall = 1 day open",
-		LimitName: "the north wall", BaseName: "Kowloon", DepotOnPier: true, XReach: 205,
+		LimitName: "the north wall", BaseName: "Kowloon", XReach: 205,
 		Shapes: []Shape{
 			{'L', "Kowloon Walled City", []LL{{22.33200, 114.18935}, {22.33196, 114.19020},
 				{22.33194, 114.19128}, {22.33250, 114.19130},
@@ -540,10 +525,7 @@ var Cities = map[string]*City{
 			{LL{22.34200, 114.19000}, "LION ROCK"},
 			{LL{22.32850, 114.20100}, "KAI TAK"},
 			{LL{22.33000, 114.17800}, "KOWLOON"}},
-		Zones: map[string]Zone{"barracks": {-130, -10, -16, -10},
-			"depot":  {138, 165, -40, -20},
-			"far":    {160, 200, -60, -38},
-			"beyond": {-200, 220, 124, 148}},
+		Zones: map[string]Zone{ZoneBeyond: {-200, 220, 124, 148}},
 	},
 }
 

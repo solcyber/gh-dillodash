@@ -130,7 +130,8 @@ type ReviewsConfig struct {
 	MergeApplies []model.Repo
 }
 
-// MergeApplies reports whether a merge in repo deploys or applies.
+// Applies reports whether a merge in repo deploys or applies
+// (MergeApplies).
 func (r ReviewsConfig) Applies(repo model.Repo) bool {
 	for _, x := range r.MergeApplies {
 		if strings.EqualFold(x.String(), repo.String()) {
@@ -197,9 +198,6 @@ type UpdateConfig struct {
 	// Auto installs a newer release in the background (verified) and
 	// offers a restart; false only warns, for a pinned host.
 	Auto bool
-	// Channel is which releases count: "stable" is the only one, the
-	// published releases (never a draft or a prerelease).
-	Channel string
 }
 
 // MinRefreshSecs is the floor for refresh_secs; lower values are clamped
@@ -624,7 +622,7 @@ func Default() *Config {
 		Reviews: ReviewsConfig{CIRecheckSecs: 900},
 		Display: DisplayConfig{RefreshSecs: 300, Icons: "nerd", Theme: "auto", Motion: "full", Mascot: "sprite", Clock: true, ClockTimezone: "America/New_York", Room: true, FortressEpigraph: true, IdleAfterSecs: 300, Title: true},
 		Bots:    BotsConfig{Logins: []string{"github-actions", "dependabot"}},
-		Update:  UpdateConfig{Auto: true, Channel: "stable"},
+		Update:  UpdateConfig{Auto: true},
 	}
 }
 
@@ -746,11 +744,11 @@ func (e *Error) Error() string {
 
 // Attended reports the night of day is one someone is expected to
 // attend: any night when AttendedDays is empty.
-func (c *MaintenanceWindowConfig) Attended(day time.Weekday) bool {
-	if len(c.AttendedDays) == 0 {
+func (m *MaintenanceWindowConfig) Attended(day time.Weekday) bool {
+	if len(m.AttendedDays) == 0 {
 		return true
 	}
-	for _, d := range c.AttendedDays {
+	for _, d := range m.AttendedDays {
 		if d == day {
 			return true
 		}
@@ -760,9 +758,9 @@ func (c *MaintenanceWindowConfig) Attended(day time.Weekday) bool {
 
 // NextAttended is the first attended weekday after day (day itself
 // when it is the only one).
-func (c *MaintenanceWindowConfig) NextAttended(day time.Weekday) time.Weekday {
+func (m *MaintenanceWindowConfig) NextAttended(day time.Weekday) time.Weekday {
 	for i := 1; i <= 7; i++ {
-		if d := time.Weekday((int(day) + i) % 7); c.Attended(d) {
+		if d := time.Weekday((int(day) + i) % 7); m.Attended(d) {
 			return d
 		}
 	}

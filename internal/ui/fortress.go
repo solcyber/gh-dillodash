@@ -61,23 +61,11 @@ func (m *Model) openFortressCity(city string) {
 }
 
 // fortressBuild is what the map draws: the core's PRs, issues, branches
-// and commits, plus whatever the workflows place (queued PRs in the
-// barracks, releases at the depot, stage wagons), as *fortress.Item.
+// and commits, as *fortress.Item.
 func (m *Model) fortressBuild() ([]*fortress.Item, []fortress.Lane) {
-	var extra []*fortress.Item
-	m.wf.FortressItems(m, func(item any) {
-		switch v := item.(type) {
-		case *fortress.Item:
-			if v != nil {
-				extra = append(extra, v)
-			}
-		case fortress.Item:
-			extra = append(extra, &v)
-		}
-	})
 	in := fortress.Input{
 		Repos: m.repos, Me: m.me, Host: m.host, Now: clock.Now(),
-		PRs: m.allPRs, Issues: m.issues, Data: m.fortress.data, Extra: extra,
+		PRs: m.allPRs, Issues: m.issues, Data: m.fortress.data,
 		PRState: func(pr *model.PR) fortress.PRState {
 			label, _, needsYou, _ := m.decision(pr, nil)
 			ci, _ := m.ciOf(pr)

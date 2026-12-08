@@ -2,6 +2,7 @@ package fortress
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -145,15 +146,13 @@ func (v *View) events(old, cur map[string]sigEntry, items []*Item) {
 			}
 		case s.color == "lred" && o.color != "lred":
 			v.Announce("A dwarf has caught fire: " + ref(s) + " CI failing")
-		case s.kind == KindRelease && s.color == "blue" && o.color != "blue":
-			v.Announce("A caravan from " + ref(s) + " has crossed")
 		}
 	}
 	var gone []string
 	for k, o := range old {
 		if _, still := cur[k]; !still {
 			switch o.kind {
-			case KindPR, KindDraft, KindQueued, KindRelease:
+			case KindPR, KindDraft:
 				gone = append(gone, ref(o))
 			}
 		}
@@ -300,10 +299,10 @@ func (v *View) SetZoom(zoom string) {
 }
 
 // Counts are the title row's tallies.
-func (v *View) Counts() (dwarves, goblins, ruins, statues, merchants int) {
+func (v *View) Counts() (dwarves, goblins, ruins, statues int) {
 	for _, it := range v.Items {
 		switch it.Kind {
-		case KindPR, KindDraft, KindQueued:
+		case KindPR, KindDraft:
 			dwarves++
 		case KindIssue, KindEpic:
 			goblins++
@@ -311,8 +310,6 @@ func (v *View) Counts() (dwarves, goblins, ruins, statues, merchants int) {
 			ruins++
 		case KindCommit:
 			statues++
-		case KindRelease:
-			merchants++
 		}
 	}
 	return
@@ -339,7 +336,7 @@ func (v *View) Draw(c *canvas.Canvas, h, w int, f Frame) {
 	v.Left = min(max(0, m.Cols-mw), max(0, min(v.Left, cc-4), cc-mw+5))
 	vt, vl := v.Top, v.Left
 	// title row: Dwarf Fortress's status line
-	dwarves, goblins, ruins, statues, merchants := v.Counts()
+	dwarves, goblins, ruins, statues := v.Counts()
 	sep := glyphs.G("sep")
 	// a narrow screen loses whole tallies from the right, never letters
 	title := [][]text.Seg{
@@ -350,7 +347,7 @@ func (v *View) Draw(c *canvas.Canvas, h, w int, f Frame) {
 	for _, n := range []struct {
 		n    int
 		what string
-	}{{goblins, "goblins"}, {ruins, "ruins"}, {statues, "statues"}, {merchants, "merchants"}} {
+	}{{goblins, "goblins"}, {ruins, "ruins"}, {statues, "statues"}} {
 		title = append(title, []text.Seg{text.S(fmt.Sprintf(" %s %d %s", sep, n.n, n.what), "faint")})
 	}
 	c.PutSegs(1, 0, text.FitFields(title, w-1), w, false, false)
@@ -500,9 +497,7 @@ func (v *View) legendNotes(bw int) []string {
 		scale,
 	}
 	notes = append(notes, widgets.Wrap("lanes W to E: "+strings.Join(laneNames, " "), max(10, bw-4))...)
-	notes = append(notes,
-		fmt.Sprintf("barracks %s, depot %s", city.Barracks, city.Depot),
-		"PRs the list did not carry: no CI read")
+	notes = append(notes, "PRs the list did not carry: no CI read")
 	if v.Hidden > 0 {
 		notes = append(notes, fmt.Sprintf("%d not drawn for room: zoom in (+)", v.Hidden))
 	}
@@ -553,9 +548,7 @@ func (v *View) drawPanels(c *canvas.Canvas, h, w int, f Frame) {
 		if it.Title != "" {
 			look = append(look, it.Title)
 		}
-		if it.Zone == "" {
-			look = append(look, fmt.Sprintf("%.0f days old", it.Age))
-		}
+		look = append(look, fmt.Sprintf("%.0f days old", it.Age))
 	} else {
 		what := m.What(r, cc)
 		if what == "" {
@@ -563,7 +556,7 @@ func (v *View) drawPanels(c *canvas.Canvas, h, w int, f Frame) {
 		}
 		look = []string{what}
 		if m.IsMain(r, cc) && m.RowY(r)*float64(city.Dir) >= 0 {
-			age := int(abs(m.RowY(r)))
+			age := int(math.Abs(m.RowY(r)))
 			look = append(look, fmt.Sprintf("%d St · %d days old here", age, age))
 		}
 	}
@@ -599,11 +592,4 @@ func (v *View) drawPanels(c *canvas.Canvas, h, w int, f Frame) {
 			c.PutSegs(itTop+i, itLeft, []text.Seg{text.S(text.Ellip(text.Clean(s), iw), st)}, itLeft+iw, false, false)
 		}
 	}
-}
-
-func abs(x float64) float64 {
-	if x < 0 {
-		return -x
-	}
-	return x
 }

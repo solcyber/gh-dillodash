@@ -9,6 +9,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/solcyber/gh-dillodash/internal/fx"
 )
 
 // Grayscale (subdued mode): every color the theme or a scene draws is
@@ -40,17 +41,9 @@ func Gray() bool {
 	return gray
 }
 
-// lumOf is the WCAG relative luminance of an sRGB triple.
-func lumOf(r, g, b uint8) float64 {
-	lin := func(c uint8) float64 {
-		f := float64(c) / 255.0
-		if f <= 0.03928 {
-			return f / 12.92
-		}
-		return math.Pow((f+0.055)/1.055, 2.4)
-	}
-	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
-}
+// lumOf is the WCAG relative luminance of an sRGB triple (fx.Luminance:
+// one formula for the palette, the grays and the effects).
+func lumOf(r, g, b uint8) float64 { return fx.Luminance(fx.RGB{R: r, G: g, B: b}) }
 
 // grayLevel is the sRGB level v whose gray (v, v, v) has luminance l.
 func grayLevel(l float64) uint8 {

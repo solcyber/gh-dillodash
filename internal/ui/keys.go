@@ -526,7 +526,6 @@ func KeysDoc() string {
 	b.WriteString("| prompts | enter / esc | submit / cancel (Ctrl-C and Ctrl-G cancel too). Ctrl-U, Ctrl-W, Ctrl-K, Ctrl-A/E, arrows, Home/End edit the line; a paste inserts as one edit. A prompt with a minimum length (a reason) counts down and refuses enter until it is met |\n")
 	b.WriteString("| menus | `j`/`k` + enter, `1`–`9` | choose; esc, `q`, Ctrl-C cancel |\n")
 	b.WriteString("| confirms | `y` | anything else is no |\n")
-	b.WriteString("| moved in 2.0 | `a` `c` `t` `p` `R`; `s` in an issue; `P` in the list without `promote` | do nothing but say where they went: `A` `C` `T` `P` `U`; `S`; `U` (and `w`/`W` swapped: `W` is the window's commands, `w` the room) |\n")
 	b.WriteString("\nEsc never quits the list: Alt+key and some terminals' Ctrl+arrow sequences\nbegin with an escape, so a stray one must never quit.\n")
 	b.WriteString("\n## The screens\n\nRendered from the offline demo fixture by `go run ./cmd/screenshot`.\n")
 	for _, sc := range docScreens {

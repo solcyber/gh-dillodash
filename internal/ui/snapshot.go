@@ -32,15 +32,11 @@ type FxStart struct {
 	Elapsed float64
 }
 
-// Snapshots drives the dashboard offline: it loads the data, then for each
-// script of keys ("j", "enter", "esc", "G"...) presses them and paints the
-// frame onto a canvas of w x h. The screenshot tool uses it with the demo
-// fixture; nothing here touches the terminal.
-func Snapshots(ctx context.Context, o Options, w, h int, scripts [][]string) ([]*canvas.Canvas, error) {
-	return SnapshotsWith(ctx, o, SnapshotOptions{}, w, h, scripts)
-}
-
-// SnapshotsWith is Snapshots with the clock and effects set.
+// SnapshotsWith drives the dashboard offline: it loads the data, then for
+// each script of keys ("j", "enter", "esc", "G"...) presses them and
+// paints the frame onto a canvas of w x h, at so's clock and effects. The
+// screenshot tool uses it with the demo fixture; nothing here touches the
+// terminal.
 func SnapshotsWith(ctx context.Context, o Options, so SnapshotOptions, w, h int, scripts [][]string) ([]*canvas.Canvas, error) {
 	// the spinner turns with the snapshot's clock, not the wall's
 	wasSpin := glyphs.SpinnerClock

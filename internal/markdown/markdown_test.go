@@ -381,17 +381,6 @@ func TestMarkdown(t *testing.T) {
 			return reflect.DeepEqual(segs, []text.Seg{text.S("see ", "text"), text.S("#12", "issue.ref"),
 				text.S(" and ", "text"), text.S("#13", "md.inline")})
 		}},
-		{"hooks: merged hooks chain lines, code lines and inline patterns", func() bool {
-			a := &Hooks{Line: func(line string, _ int) []text.Line {
-				if line == "A" {
-					return []text.Line{{Segs: []text.Seg{text.S("a!", "x")}}}
-				}
-				return nil
-			}}
-			m := MergeHooks(a, nil, tf)
-			r := Render("A\n/approve "+ID, 100, false, m)
-			return len(m.Inline) == 2 && r[0].Text() == "a!" && hasStyle(r, "approve.cmd")
-		}},
 	})
 }
 

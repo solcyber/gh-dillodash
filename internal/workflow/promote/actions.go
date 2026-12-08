@@ -27,13 +27,6 @@ func selected(app workflow.App) (*Change, bool) {
 	return c, ok && c != nil
 }
 
-func short(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
-}
-
 // doPromote is p: move the selected change one tier on.
 func (w *Workflow) doPromote(app workflow.App) {
 	c, ok := selected(app)
@@ -191,7 +184,7 @@ func (w *Workflow) openPromotion(app workflow.App, c *Change) {
 	app.Flash(fmt.Sprintf("reading #%d's change...", n))
 	ch, err := gh.CommitChange(ctx, c.Repo, sha)
 	if err != nil {
-		app.Fail(fmt.Sprintf("couldn't read #%d's merge commit %s: %s", n, short(sha), err))
+		app.Fail(fmt.Sprintf("couldn't read #%d's merge commit %s: %s", n, model.ShortSHA(sha), err))
 		return
 	}
 	if ch.Truncated {
@@ -199,7 +192,7 @@ func (w *Workflow) openPromotion(app workflow.App, c *Change) {
 		return
 	}
 	if len(ch.Parents) == 0 {
-		app.Fail(fmt.Sprintf("#%d's merge commit %s has no parent", n, short(sha)))
+		app.Fail(fmt.Sprintf("#%d's merge commit %s has no parent", n, model.ShortSHA(sha)))
 		return
 	}
 	head, err := gh.BranchHead(ctx, c.Repo, w.cfg.Stage())
@@ -230,7 +223,7 @@ func (w *Workflow) openPromotion(app workflow.App, c *Change) {
 	title := fmt.Sprintf("Promote #%d to %s: %s", n, w.cfg.Stage(), f.Title)
 	files := len(p.adds) + len(p.dels)
 	if !app.Confirm(fmt.Sprintf("open a PR promoting #%d to %s as %s?\n%d file(s) of %s applied to %s at %s, on branch %s",
-		n, w.cfg.Stage(), app.Me(), files, short(sha), w.cfg.Stage(), short(head), branch)) {
+		n, w.cfg.Stage(), app.Me(), files, model.ShortSHA(sha), w.cfg.Stage(), model.ShortSHA(head), branch)) {
 		app.Notice("promotion canceled")
 		return
 	}
@@ -438,7 +431,7 @@ func (w *Workflow) tagUnit(app workflow.App, c *Change) {
 	if c.Tag != "" {
 		flip = fmt.Sprintf(" (then deletes %s%d)", o.other, n)
 	}
-	if !app.Confirm(fmt.Sprintf("tag %s on %s as %s?%s", name, short(sha), app.Me(), flip)) {
+	if !app.Confirm(fmt.Sprintf("tag %s on %s as %s?%s", name, model.ShortSHA(sha), app.Me(), flip)) {
 		app.Notice("canceled")
 		return
 	}

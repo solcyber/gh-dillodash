@@ -509,7 +509,7 @@ func (m *Model) summarySegs() []text.Seg {
 		if n == 1 {
 			verb = " matches"
 		}
-		return append(segs, sep, text.S(plural(n, "row")+verb, "sum.info"))
+		return append(segs, sep, text.S(text.Count(n, "row")+verb, "sum.info"))
 	}
 	// a count of nothing is left out: the row says what there is
 	var items [][]text.Seg
@@ -529,7 +529,7 @@ func (m *Model) summarySegs() []text.Seg {
 		items = append(items, []text.Seg{text.S(fmt.Sprintf("%s%d failing CI", glyphs.Ico("fail"), failing), "sum.fail")})
 	}
 	if issues > 0 {
-		items = append(items, []text.Seg{text.S(fmt.Sprintf("%s%s", glyphs.Ico("issue"), plural(issues, "issue")), "sum.muted")})
+		items = append(items, []text.Seg{text.S(fmt.Sprintf("%s%s", glyphs.Ico("issue"), text.Count(issues, "issue")), "sum.muted")})
 	}
 	if m.showAll {
 		items = append(items, []text.Seg{text.S("showing approved ("+keymap.S(keymap.ShowApproved)+")", "sum.info")})

@@ -18,6 +18,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
+	"github.com/solcyber/gh-dillodash/internal/text"
 	"github.com/solcyber/gh-dillodash/internal/workflow/failedruns"
 	"github.com/solcyber/gh-dillodash/internal/workflow/releasepr"
 	"github.com/solcyber/gh-dillodash/internal/workflow/waitingruns"
@@ -333,7 +334,7 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 			repos = append(repos, f.Repo)
 		}
 		on("deployments", true, fmt.Sprintf("  %s in %s; read every %ds; stale after %dh",
-			plural(n, "environment"), joinRepos(repos), dp.EverySecs, dp.StaleAfterHours))
+			text.Count(n, "environment"), joinRepos(repos), dp.EverySecs, dp.StaleAfterHours))
 		deploymentsReach(ctx, w, dp, gh)
 	} else {
 		on("deployments", false, "")
@@ -346,7 +347,7 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 			}
 		}
 		on("failed_runs", true, fmt.Sprintf("  %s in %s; read every %ds",
-			plural(len(fr.Follow), "workflow"), joinRepos(repos), fr.EverySecs))
+			text.Count(len(fr.Follow), "workflow"), joinRepos(repos), fr.EverySecs))
 		failedRunsReach(ctx, w, fr, gh)
 	} else {
 		on("failed_runs", false, "")
@@ -359,15 +360,8 @@ func Report(ctx context.Context, w io.Writer, cfg *config.Config, gh Client, src
 	if botErr != nil || failed {
 		return ErrFailed
 	}
-	fmt.Fprintf(w, "config check: OK (%s as %s, %s on)\n", plural(len(cfg.Reviews.Repos), "repo"), me, plural(workflowsOn, "workflow"))
+	fmt.Fprintf(w, "config check: OK (%s as %s, %s on)\n", text.Count(len(cfg.Reviews.Repos), "repo"), me, text.Count(workflowsOn, "workflow"))
 	return nil
-}
-
-func plural(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // approveGates is what terraform_approve checks before A posts, beside

@@ -5,6 +5,7 @@
 package text
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 
@@ -446,6 +447,14 @@ func Pad(s string, cols int) string {
 	return s
 }
 
+// Count is n of a noun: "1 run", "3 runs" (a plain s plural).
+func Count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
+}
+
 // OrQ is s, or "?" when it is empty: a login or a name GitHub left out.
 func OrQ(s string) string {
 	if s == "" {
@@ -526,8 +535,8 @@ func OverlayHits(segs []Seg, spans []Span) []Seg {
 		s0, s1 := pos, pos+len(runes)
 		cuts := map[int]bool{s0: true, s1: true}
 		for _, sp := range spans {
-			cuts[clamp(sp.Start, s0, s1)] = true
-			cuts[clamp(sp.End, s0, s1)] = true
+			cuts[min(max(sp.Start, s0), s1)] = true
+			cuts[min(max(sp.End, s0), s1)] = true
 		}
 		points := make([]int, 0, len(cuts))
 		for c := range cuts {
@@ -551,16 +560,6 @@ func OverlayHits(segs []Seg, spans []Span) []Seg {
 		pos = s1
 	}
 	return out
-}
-
-func clamp(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
 }
 
 func sortInts(a []int) {

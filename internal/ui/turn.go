@@ -222,7 +222,7 @@ func (m *Model) countTurns() turnCounts {
 func (c turnCounts) youText() string {
 	var parts []string
 	for _, n := range c.nounOrder {
-		parts = append(parts, plural(c.nouns[n], n))
+		parts = append(parts, text.Count(c.nouns[n], n))
 	}
 	return strings.Join(parts, " "+glyphs.G("sep")+" ")
 }

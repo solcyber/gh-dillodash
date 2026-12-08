@@ -73,8 +73,7 @@ var nerd = merge(common, map[string]string{
 	"df.dwarf": "", "df.draft": "", "df.goblin": "g",
 	"df.troll": "T", "df.ruin": "░▒▓", "df.statue": "Ω",
 	"df.glint": "", "df.fire": "", "df.alert": "!",
-	"df.sleep": "z", "df.merchant": "$", "df.wagon": "■",
-	"df.wagon.hold": "□", "df.water": "≈~", "df.wild": "\"',.",
+	"df.water": "≈~", "df.wild": "\"',.",
 	"df.tree": "τ", "df.ground": "·", "df.street": "─",
 	"df.road": "║", "df.bridge": "═", "df.rail": "╬", "df.cursor": "X",
 	"df.up": "▲", "df.down": "▼",
@@ -95,8 +94,7 @@ var unicodeSet = merge(common, map[string]string{
 	"release": "◆", "hotfix": "!", "stage": "»",
 	"df.dwarf": "@", "df.draft": "ø", "df.goblin": "g", "df.troll": "T",
 	"df.ruin": "░▒▓", "df.statue": "Ω", "df.glint": "¤", "df.fire": "‼",
-	"df.alert": "!", "df.sleep": "z", "df.merchant": "$",
-	"df.wagon": "■", "df.wagon.hold": "□", "df.water": "≈~",
+	"df.alert": "!", "df.water": "≈~",
 	"df.wild": "\"',.", "df.tree": "τψ", "df.ground": "·",
 	"df.street": "─", "df.road": "║", "df.bridge": "═", "df.rail": "╬",
 	"df.cursor": "X", "df.up": "▲", "df.down": "▼",
@@ -129,8 +127,7 @@ var ascii = map[string]string{
 	"px":       "#",
 	"df.dwarf": "@", "df.draft": "o", "df.goblin": "g", "df.troll": "T",
 	"df.ruin": ".:#", "df.statue": "^", "df.glint": "+", "df.fire": "*",
-	"df.alert": "!", "df.sleep": "z", "df.merchant": "$",
-	"df.wagon": "W", "df.wagon.hold": "w", "df.water": "~~",
+	"df.alert": "!", "df.water": "~~",
 	"df.wild": "\"',.", "df.tree": "%", "df.ground": ".",
 	"df.street": "-", "df.road": "|", "df.bridge": "=", "df.rail": "+",
 	"df.cursor": "X", "df.up": "^", "df.down": "v",
@@ -253,17 +250,6 @@ func SpinnerFrame() string {
 	}
 	n := int(SpinnerClock().Milliseconds()/100) % len(frames)
 	return string(frames[n])
-}
-
-// Names lists every glyph name, sorted. All three sets define the same
-// names.
-func Names() []string {
-	out := make([]string, 0, len(nerd))
-	for n := range nerd {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // All is a copy of one set (nil for an unknown set).

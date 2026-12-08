@@ -77,7 +77,6 @@ repos = ["acme/infra"]        # required: one or more "owner/name" (--repo repla
 # ============================================================================
 [update]
 # auto = true                 # false: only say a newer release is out (a pinned host)
-# channel = "stable"          # published releases only; drafts and prereleases never
 
 # ============================================================================
 # Merge — how M merges, per repo (a repo whose branch rules want linear

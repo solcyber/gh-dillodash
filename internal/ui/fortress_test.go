@@ -229,7 +229,7 @@ func TestFortressLanesPerRepo(t *testing.T) {
 	if !lanes[0] || !lanes[1] {
 		t.Errorf("lanes used: %v", lanes)
 	}
-	if d, _, r, st, _ := v.Counts(); d != 4 || r != 2 || st != 4 {
+	if d, _, r, st := v.Counts(); d != 4 || r != 2 || st != 4 {
 		t.Errorf("counts: dwarves %d ruins %d statues %d", d, r, st)
 	}
 }

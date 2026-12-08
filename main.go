@@ -110,11 +110,12 @@ usage:
                                   (the old file is kept as config.toml.bak)
   gh dillodash config init [--config PATH]
                                   write a starter config
-  gh dillodash font install|check [--force]
+  gh dillodash font install [--force]
                                   install the bundled Nerd Font (icons = "nerd")
+  gh dillodash font check         say whether it is installed and current
   gh dillodash font license       print the font's licenses (also written beside the installed files)
-  gh dillodash glyph-test [--icons SET]
-                                  print every glyph and the palette (checks the terminal font)
+  gh dillodash glyph-test         print every glyph in all three sets and the palette
+                                  (checks the terminal font)
   gh dillodash update [--rollback]
                                   install the latest release now, verified, over every install
                                   it may replace (the old binary is kept as .prev); --rollback
@@ -160,8 +161,8 @@ environment:
 `
 
 // cmdUsage is a subcommand's own help: its lines of the usage list (a
-// word may name one of a line's alternatives: "font check" is "font
-// install|check"), with the dashboard flags for config check, which
+// word may name one of a line's alternatives, written a|b), with the
+// dashboard flags for config check, which
 // takes them. A name no line matches gets the whole usage.
 func cmdUsage(name string) string {
 	want := strings.Fields(name)
@@ -360,16 +361,10 @@ func dispatch(args []string) error {
 			}
 			return nil
 		case "glyph-test":
-			icons := "nerd"
-			if err := subFlags("glyph-test", args[1:], func(fs *flag.FlagSet) {
-				fs.StringVar(&icons, "icons", icons, "glyph set")
-			}); err != nil {
+			// every set side by side: the flag-free check of the font
+			if err := subFlags("glyph-test", args[1:], nil); err != nil {
 				return err
 			}
-			if err := config.CheckChoice("--icons", icons, config.IconChoices); err != nil {
-				return exitError{2, err}
-			}
-			glyphs.Use(glyphs.Set(icons))
 			theme.Setup(colorprofile.Detect(os.Stdout, os.Environ()), false)
 			glyphs.Report(os.Stdout, theme.Palette)
 			return nil
@@ -805,8 +800,17 @@ func refuseBot(cfg *config.Config, me, source string) error {
 }
 
 // runDemo opens the dashboard on the offline fixture. The display flags
-// apply; --config and --repo have nothing to override.
+// apply; --config, --repo and --trace-requests are refused, not ignored:
+// the fixture has its own config and repos, and makes no requests.
 func runDemo(ctx context.Context, f flags) error {
+	for _, c := range []struct {
+		flag string
+		set  bool
+	}{{"--config", f.config != ""}, {"--repo", len(f.repos) > 0}, {"--trace-requests", f.trace != ""}} {
+		if c.set {
+			return exitError{2, fmt.Errorf("%s does not apply to a demo: it runs on its own fixture, offline (see gh dillodash help)", c.flag)}
+		}
+	}
 	// the flags are checked as the dashboard checks them: a bad value is
 	// refused, never shown back as if it took
 	for _, c := range []struct {
@@ -974,9 +978,11 @@ func fontCmd(args []string) error {
 		return exitError{2, fmt.Errorf("font: unknown subcommand %q (see gh dillodash help)", args[0])}
 	}
 	var force bool
-	if err := subFlags("font "+args[0], args[1:], func(fs *flag.FlagSet) {
-		fs.BoolVar(&force, "force", false, "reinstall even when current")
-	}); err != nil {
+	var flags func(*flag.FlagSet)
+	if args[0] == "install" { // check only reads: --force means nothing there
+		flags = func(fs *flag.FlagSet) { fs.BoolVar(&force, "force", false, "reinstall even when current") }
+	}
+	if err := subFlags("font "+args[0], args[1:], flags); err != nil {
 		return err
 	}
 	o := fonts.Options{Out: os.Stdout, Force: force}
@@ -1081,7 +1087,7 @@ Every key that changes something (on GitHub, your install or your config) is now
 
 Moved:  a → A approve (release NOW, /approve)   c → C comment (Enter on an empty line: $EDITOR)   t → T tag   s → S assign   p → P promote   w → W window (/attend, /release)   W → w the room   A → s show PRs others approved   R and P → U update (restart, newer config)   x reads a run's log, X re-runs, cancels or rejects (and runs a listed workflow).
 
-An old key does nothing now but say where it went. ? lists every key. Any key closes this.`
+? lists every key. Any key closes this.`
 
 const whatsNew27 = `dillodash 2.7: whose move is it.
 

@@ -31,47 +31,6 @@ type Hooks struct {
 	CodeLine func(line, lang string) []text.Seg
 }
 
-// MergeHooks combines hooks: inline patterns concatenate in order, and the
-// first Line or CodeLine hook that handles a line wins.
-func MergeHooks(hs ...*Hooks) *Hooks {
-	out := &Hooks{}
-	var lines []func(string, int) []text.Line
-	var codes []func(string, string) []text.Seg
-	for _, h := range hs {
-		if h == nil {
-			continue
-		}
-		out.Inline = append(out.Inline, h.Inline...)
-		if h.Line != nil {
-			lines = append(lines, h.Line)
-		}
-		if h.CodeLine != nil {
-			codes = append(codes, h.CodeLine)
-		}
-	}
-	if len(lines) > 0 {
-		out.Line = func(line string, width int) []text.Line {
-			for _, f := range lines {
-				if r := f(line, width); r != nil {
-					return r
-				}
-			}
-			return nil
-		}
-	}
-	if len(codes) > 0 {
-		out.CodeLine = func(line, lang string) []text.Seg {
-			for _, f := range codes {
-				if r := f(line, lang); r != nil {
-					return r
-				}
-			}
-			return nil
-		}
-	}
-	return out
-}
-
 var (
 	inlineCodeRE = regexp.MustCompile("`[^`]+`")
 	inlineBoldRE = regexp.MustCompile(`\*\*[^*]+\*\*`)

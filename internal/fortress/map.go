@@ -253,14 +253,8 @@ func (m *Map) ZoneCells(zone string) []Cell {
 			t := m.T[r][c]
 			var ok bool
 			switch {
-			case zone == "far":
-				ok = t == 'o' || t == '='
-			case zone == "beyond":
+			case zone == ZoneBeyond:
 				ok = t == 'o' && !m.Main[r][c]
-			case zone == "depot" && m.City.DepotOnPier:
-				ok = t == '='
-			case zone == "depot" && m.Key == "chicago":
-				ok = t == '=' || (m.Main[r][c] && in(t, "Lp-B"))
 			default:
 				ok = m.Main[r][c] && in(t, "Lp-B#")
 			}

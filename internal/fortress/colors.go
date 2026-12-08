@@ -101,15 +101,13 @@ func SGR(name string, bold, reverse bool, tier theme.Tier) string {
 }
 
 // StatusGlyph is the glyph that stands for an item's state when nothing
-// moves (motion off, mono): the alert, the fire, the sleeper; else its own.
+// moves (motion off, mono): the alert, the fire; else its own.
 func StatusGlyph(it *Item) string {
 	switch it.Anim {
 	case AnimAlert:
 		return "df.alert"
 	case AnimFire:
 		return "df.fire"
-	case AnimSleep:
-		return "df.sleep"
 	}
 	return it.GlyphName()
 }
@@ -122,7 +120,7 @@ func Glyph(it *Item, t float64, still bool) string {
 	h := fhash(it.ID)
 	phase := (int(t*2) + int(h%7)) % 2
 	switch it.Anim {
-	case AnimAlert, AnimFire, AnimSleep:
+	case AnimAlert, AnimFire:
 		if phase == 1 {
 			return StatusGlyph(it)
 		}

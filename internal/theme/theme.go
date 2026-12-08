@@ -32,7 +32,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"sort"
 	"strings"
 	"sync"
 
@@ -128,15 +127,7 @@ func Luminance(i int) float64 {
 	if v, ok := lumCache.Load(i); ok {
 		return v.(float64)
 	}
-	lin := func(c uint8) float64 {
-		f := float64(c) / 255.0
-		if f <= 0.03928 {
-			return f / 12.92
-		}
-		return math.Pow((f+0.055)/1.055, 2.4)
-	}
-	r, g, b := XtermRGB(i)
-	l := 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+	l := lumOf(XtermRGB(i))
 	lumCache.Store(i, l)
 	return l
 }
@@ -364,39 +355,11 @@ func Floor(name string) float64 {
 	return 4.5
 }
 
-// Names lists every style name, sorted.
-func Names() []string {
-	out := make([]string, 0, len(Styles))
-	for n := range Styles {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // Variant is one (style, selected, band) combination the screen can ask
 // for.
 type Variant struct {
 	Name      string
 	Sel, Band bool
-}
-
-// Variants is every combination, base styles first: effects draw only on
-// the plain background.
-func Variants() []Variant {
-	var out, fx []Variant
-	for _, n := range Names() {
-		if strings.HasPrefix(n, "fx.") {
-			fx = append(fx, Variant{n, false, false})
-			continue
-		}
-		for _, s := range []bool{false, true} {
-			for _, b := range []bool{false, true} {
-				out = append(out, Variant{n, s, b})
-			}
-		}
-	}
-	return append(out, fx...)
 }
 
 // spec is the declared style, or "text" for an unknown name.

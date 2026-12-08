@@ -13,36 +13,25 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
 
-// Kind is what an item is on the map. The core places PRs (dwarves),
-// drafts, issues (goblins), epics (trolls), branches with no PR (ruins)
-// and default-branch commits (statues). Workflows add the rest through
-// Workflow.FortressItems: a "queued" PR sleeps in the barracks, a
-// "release" trades at the depot (Zone "depot", or "far" once merged), and
-// stage units are "wagon" (tagged go) or "hold" (on hold / untagged) at
-// the depot; "stage" is accepted as an alias for "wagon".
+// Kind is what an item is on the map: PRs (dwarves), drafts, issues
+// (goblins), epics (trolls), branches with no PR (ruins) and
+// default-branch commits (statues).
 type Kind string
 
 // The kinds.
 const (
-	KindPR      Kind = "pr"
-	KindDraft   Kind = "draft"
-	KindIssue   Kind = "issue"
-	KindEpic    Kind = "epic"
-	KindBranch  Kind = "branch"
-	KindCommit  Kind = "commit"
-	KindRelease Kind = "release"
-	KindWagon   Kind = "wagon"
-	KindHold    Kind = "hold"
-	KindQueued  Kind = "queued"
-	KindStage   Kind = "stage" // alias: a wagon
+	KindPR     Kind = "pr"
+	KindDraft  Kind = "draft"
+	KindIssue  Kind = "issue"
+	KindEpic   Kind = "epic"
+	KindBranch Kind = "branch"
+	KindCommit Kind = "commit"
 )
 
 // Kinds maps a kind to its glyph name.
 var Kinds = map[Kind]string{
 	KindPR: "df.dwarf", KindDraft: "df.draft", KindIssue: "df.goblin",
 	KindEpic: "df.troll", KindBranch: "df.ruin", KindCommit: "df.statue",
-	KindRelease: "df.merchant", KindWagon: "df.wagon", KindHold: "df.wagon.hold",
-	KindQueued: "df.dwarf", KindStage: "df.wagon",
 }
 
 // LegendRow is one line of the legend box.
@@ -64,35 +53,23 @@ var Legend = []LegendRow{
 	{"df.troll", "lgray", "epic issue"},
 	{"df.ruin", "brown", "branch with no PR (denser: more)"},
 	{"df.statue", "lgray", "commits on the default branch"},
-	{"df.merchant", "yellow", "release PR needs approval (depot)"},
-	{"df.wagon", "yellow", "stage unit tagged go"},
-	{"df.wagon.hold", "dgray", "stage unit on hold / untagged"},
-	{"df.sleep", "lblue", "queued for the window (barracks)"},
 }
 
 // BugLabels are the label prefixes that paint an issue red.
 var BugLabels = []string{"bug", "incident", "security", "sev"}
 
-// The animations: alert blinks !, fire blinks the fire, sleep blinks z,
-// pace steps sideways (CI running), glint sparkles (a fresh commit),
-// walk is a merchant on the move.
+// The animations: alert blinks !, fire blinks the fire, pace steps
+// sideways (CI running), glint sparkles (a fresh commit).
 const (
 	AnimAlert = "alert"
 	AnimFire  = "fire"
-	AnimSleep = "sleep"
 	AnimPace  = "pace"
 	AnimGlint = "glint"
-	AnimWalk  = "walk"
 )
 
-// The zones: items with a zone fill it instead of standing on their age
-// row; anything older than the city's limit goes "beyond".
-const (
-	ZoneBarracks = "barracks"
-	ZoneDepot    = "depot"
-	ZoneFar      = "far"
-	ZoneBeyond   = "beyond"
-)
+// ZoneBeyond is where an item older than the city's limit stands,
+// instead of on an age row: the city's "beyond" box (City.Zones).
+const ZoneBeyond = "beyond"
 
 // Open is what Enter opens for an item: a PR or issue detail.
 type Open struct {
@@ -106,12 +83,10 @@ type Item struct {
 	Kind Kind
 	Repo model.Repo
 	// ID is stable across refreshes (PRID, IssueID, "branch:<repo>:<name>",
-	// "commit:<repo>:<oid>"); a workflow item whose ID matches a core
-	// item's replaces it (a queued PR is a sleeper, not a dwarf).
+	// "commit:<repo>:<oid>").
 	ID string
-	// Age in days decides the row; Zone (when set) decides the place.
+	// Age in days decides the row (past the city's limit: ZoneBeyond).
 	Age   float64
-	Zone  string
 	Color string // a DF color name (Colors)
 	Anim  string // "" or one of the Anim* constants
 	// Text is the look panel's first line ("infra#101 · awaiting review ·
@@ -200,8 +175,6 @@ type Input struct {
 	PRState func(pr *model.PR) PRState
 	// SkipIssue drops issues a workflow owns (nil: none).
 	SkipIssue func(i *model.Issue) bool
-	// Extra are the workflows' items; their IDs shadow the core's.
-	Extra []*Item
 }
 
 // Items is everything the map draws, from the last refresh.
@@ -214,16 +187,9 @@ func Items(in Input) []*Item {
 	if now.IsZero() {
 		now = clock.Now()
 	}
-	shadow := map[string]bool{}
-	for _, it := range in.Extra {
-		shadow[it.ID] = true
-	}
 	var items []*Item
 	add := func(it *Item) {
 		it.Lane = laneOf[it.Repo]
-		if it.Kind == KindStage {
-			it.Kind = KindWagon
-		}
 		items = append(items, it)
 	}
 	seen := map[model.Ident]bool{}
@@ -240,14 +206,11 @@ func Items(in Input) []*Item {
 		}
 		return login
 	}
-	// the review repos' PRs: dwarves (a workflow may have shadowed one)
+	// the review repos' PRs: dwarves
 	for _, p := range in.PRs {
 		seen[p.Ident()] = true
 		head(p.Repo, p.HeadRefName)
 		id := PRID(p.Repo, p.Number)
-		if shadow[id] {
-			continue
-		}
 		created := p.CreatedAt
 		if created.IsZero() {
 			created = p.UpdatedAt
@@ -348,9 +311,6 @@ func Items(in Input) []*Item {
 				continue
 			}
 			id := PRID(repo, p.Number)
-			if shadow[id] {
-				continue
-			}
 			d := p.ReviewDecision
 			color := "white"
 			switch {
@@ -421,15 +381,6 @@ func Items(in Input) []*Item {
 				Title: cm.MessageHeadline, URL: ghapi.CommitURL(in.Host, repo, cm.Oid), Urgency: 11})
 		}
 	}
-	for _, it := range in.Extra {
-		if it == nil {
-			continue
-		}
-		if it.Urgency == 0 {
-			it.Urgency = 9
-		}
-		add(it)
-	}
 	return items
 }
 
@@ -440,13 +391,10 @@ func fhash(s string) uint32 {
 	return binary.BigEndian.Uint32(sum[:4])
 }
 
-// Hash is fhash, for tests.
-func Hash(s string) uint32 { return fhash(s) }
-
 func stacks(k Kind) bool { return k == KindBranch || k == KindCommit }
 
-// Place gives each item a cell: zone items fill their zone, everything
-// else its age row in its repo's lane (nearest free cell, at most two
+// Place gives each item a cell: items past the city's limit fill its
+// "beyond" box, everything else its age row in its repo's lane (nearest free cell, at most two
 // rows off). Returns the items by cell and the number left off the map
 // for want of room. Branches and commits stack: a cell holds any number
 // of one of those kinds (ruins pile up as a heatmap).
@@ -471,8 +419,8 @@ func Place(items []*Item, m *Map, lanes int) (map[Cell][]*Item, int) {
 	})
 	for _, it := range order {
 		it.Placed = false
-		z := it.Zone
-		if it.Age > float64(m.City.Limit) && z == "" {
+		z := ""
+		if it.Age > float64(m.City.Limit) {
 			z = ZoneBeyond
 		}
 		if z != "" {
