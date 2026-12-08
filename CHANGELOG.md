@@ -1,5 +1,66 @@
 # Changelog
 
+## [2.18.0] — 2026-12-08
+
+A rate limit or a refresh cut short keeps what was on screen; reads stop
+splitting for the wrong reasons; and what nothing used is gone.
+
+### Fixed
+
+- **A rate limit never blanks the releases section.** A rate limit on
+  the lease read showed an empty section; on one repo's stage read it cut
+  the section short at that repo; on a deploy read it left the later
+  merged releases with no deploy state. Each now keeps the last good rows
+  (a repo its last stage row, a merged release its last deploy read), and
+  one warning says what is shown from before.
+- **The maintenance window keeps its manifests when a refresh stops
+  short.** A rate limit in any workflow cancels the others' reads; the
+  window, finishing late, then showed no manifests, nights or window
+  rows, and `W` said there was no manifest for the night. It keeps the
+  last state as it was, commands just posted still marked, so `W` can't
+  post them twice.
+- **Waiting for a request slot is not a slow answer.** A list or search
+  that queued behind the other reads for one of the eight request slots
+  counted as slow, and its repo was read in parts on every refresh after.
+  Only the time GitHub takes counts now, and a repo or search found heavy
+  is tried whole again after half an hour.
+- **Only a read GitHub ran out of time on is split.** Any GraphQL error
+  with no data (a field an older server lacks, a response that does not
+  decode) was retried as a light list and rows on every refresh, failing
+  the same way each time. A timeout, a dropped connection, a 5xx or
+  GraphQL running out of time or resources splits; anything else returns
+  at once.
+- **CI read through the Actions API says when it is stale.** A run in
+  flight that could not be read again kept showing as running with no
+  warning; the warning now says it is the last read.
+- **A short repo's ref shows whole on a narrow screen.** At 80 columns
+  "your turn" clipped `infra run 412` to `inf… run 412`.
+
+### Removed
+
+- **The fortress map's merchants, wagons and sleepers.** No workflow ever
+  placed one, yet the legend listed them and the title row counted
+  `0 merchants`.
+- **`[update] channel`.** Nothing read it; stable releases are the only
+  ones installed. A config that still sets it gets the unknown-key
+  warning: delete the line.
+- **The 2.0 key-move notices** (`a`, `c`, `t`, `p`, `R`). An unbound key
+  does nothing, like any other.
+- **Flags that did nothing are refused:** `glyph-test --icons` (it prints
+  all three sets), `font check --force` (check only reads), and
+  `--config`, `--repo` or `--trace-requests` with a demo (it runs on its
+  own fixture, offline).
+
+### Changed
+
+- Docs: install steps in the order a new user needs them (sign in, the
+  font, the demos), build from source, Windows defaults in `--help`, one
+  name for the pull requests section, generic release-gate examples.
+- Built with Go 1.27.4 (a standard-library fix; the dashboard runs no
+  server and was not exposed). staticcheck runs every check except the
+  doc-comment and naming style rules, and the code is about 230 lines
+  smaller: duplicate helpers merged, functions nothing called removed.
+
 ## [2.17.3] — 2026-12-07
 
 The review-request searches answer for a viewer with many open PRs to
