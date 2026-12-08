@@ -274,7 +274,7 @@ func repeat(s string, n int) string {
 func ScannerSegs(width int, t float64) []text.Seg {
 	head := Tri(t) * float64(width-1)
 	gleam, rule := glyphs.G("gleam"), glyphs.G("rule")
-	var segs []text.Seg
+	var segs text.Runs
 	for i := 0; i < width; i++ {
 		d := math.Abs(float64(i) - head)
 		var st string
@@ -296,13 +296,9 @@ func ScannerSegs(width int, t float64) []text.Seg {
 		if st == "rule" {
 			ch = rule
 		}
-		if n := len(segs); n > 0 && segs[n-1].Style == st {
-			segs[n-1].Text += ch
-		} else {
-			segs = append(segs, text.S(ch, st))
-		}
+		segs.Add(ch, st)
 	}
-	return segs
+	return segs.Segs()
 }
 
 // Ramp is the style prefix0..prefix(n-1) at position t (0..1).

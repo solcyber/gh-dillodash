@@ -68,7 +68,7 @@ func splash(c *canvas.Canvas, f *fx.Fx, h, w int, info SplashInfo, tier theme.Ti
 		if n > len(rs) {
 			n = len(rs)
 		}
-		var segs []text.Seg
+		var segs text.Runs
 		for i, ch := range rs[:n] {
 			var st string
 			switch {
@@ -83,9 +83,9 @@ func splash(c *canvas.Canvas, f *fx.Fx, h, w int, info SplashInfo, tier theme.Ti
 			default:
 				st = "fx.logo.shade"
 			}
-			segs = run(segs, string(ch), st)
+			segs.AddRune(ch, st)
 		}
-		c.PutSegs(top+r, left, segs, 0, false, false)
+		c.PutSegs(top+r, left, segs.Segs(), 0, false, false)
 	}
 	tag := "approvals for " + info.ReposText
 	y := top + len(art) + 1

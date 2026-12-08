@@ -144,15 +144,11 @@ func (w *Workflow) stripSegs(info *Night, night string, now time.Time, width int
 }
 
 func joinStrip(cells []text.Seg) []text.Seg {
-	var out []text.Seg
+	var out text.Runs
 	for _, c := range cells {
-		if k := len(out); k > 0 && out[k-1].Style == c.Style {
-			out[k-1].Text += c.Text
-			continue
-		}
-		out = append(out, c)
+		out.AddSeg(c)
 	}
-	return out
+	return out.Segs()
 }
 
 // stripLegend is the help legend's strip line.

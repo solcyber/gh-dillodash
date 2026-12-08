@@ -317,15 +317,11 @@ func cellsOf(segs []text.Seg) []text.Seg {
 
 // joinCells merges neighboring cells of one style.
 func joinCells(cells []text.Seg) []text.Seg {
-	var out []text.Seg
+	var out text.Runs
 	for _, c := range cells {
-		if n := len(out); n > 0 && out[n-1].Style == c.Style {
-			out[n-1].Text += c.Text
-			continue
-		}
-		out = append(out, c)
+		out.AddSeg(c)
 	}
-	return out
+	return out.Segs()
 }
 
 // ---- the row chip ----

@@ -7,6 +7,7 @@
 package canvas
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/solcyber/gh-dillodash/internal/text"
@@ -15,6 +16,12 @@ import (
 // Renderer styles one run of text. sel marks the selected row, band a
 // code block: both change the background.
 type Renderer func(s string, style string, extra text.Attr, sel, band bool) string
+
+// Wrapper is a Renderer's escape codes around any run of plain text in
+// one style: where ok, the Renderer gives pre+s+post for every s without
+// a tab. RenderWrapped writes them around the cells as they are, with no
+// string built per run; where not ok it calls the Renderer.
+type Wrapper func(style string, extra text.Attr, sel, band bool) (pre, post string, ok bool)
 
 // RawFilter, when set, rewrites each literal SGR prefix (a raw cell's
 // exact colors) as Render writes it: subdued mode's grayscale. Set it
@@ -72,6 +79,9 @@ type Canvas struct {
 	// Record, when set, receives every Put as (y, x, text, style) so a
 	// test can assert what was drawn where.
 	Record *[]Put
+	// size is the length of the last frame rendered: the next one is
+	// about as long, so its buffer is grown to that once.
+	size int
 }
 
 // Put is one recorded draw.
@@ -161,6 +171,7 @@ func (c *Canvas) putRun(y, x int, s, style string, extra text.Attr, sel, band bo
 			x = 1
 		}
 	}
+	raw, isRaw := strings.CutPrefix(style, text.RawPrefix)
 	for rest := s; rest != ""; {
 		var gs string
 		gs, rest = text.NextCluster(rest)
@@ -181,7 +192,7 @@ func (c *Canvas) putRun(y, x int, s, style string, extra text.Attr, sel, band bo
 			c.cells[y][x-1] = cell{g: " ", width: 1, style: c.cells[y][x-1].style, sel: c.cells[y][x-1].sel, band: c.cells[y][x-1].band}
 		}
 		c.cells[y][x] = cell{g: gs, width: w, style: style, extra: extra, sel: sel, band: band}
-		if raw, ok := strings.CutPrefix(style, text.RawPrefix); ok && w == 1 {
+		if isRaw && w == 1 {
 			c.cells[y][x] = cell{g: gs, width: 1, raw: raw}
 		}
 		if w == 2 {
@@ -236,22 +247,38 @@ func (c *Canvas) StyleAt(y, x int) string {
 // Render turns the frame into terminal text: rows joined by newlines,
 // each row a sequence of styled runs. Runs of cells sharing a style are
 // rendered together so the output stays small.
-func (c *Canvas) Render(r Renderer) string {
+func (c *Canvas) Render(r Renderer) string { return c.RenderWrapped(r, nil) }
+
+// RenderWrapped is Render, writing a run's cells between the escape
+// codes wrap gives for its style where it gives them (see Wrapper), and
+// through r where not (or when wrap is nil). The text is the same.
+func (c *Canvas) RenderWrapped(r Renderer, wrap Wrapper) string {
 	var b strings.Builder
-	b.Grow(c.W * c.H * 2)
+	b.Grow(max(c.W*c.H*2, c.size+c.size/8)) // a little past the last frame: one byte more is no doubling copy
+	run := make([]byte, 0, 256)
 	for y := 0; y < c.H; y++ {
 		if y > 0 {
 			b.WriteByte('\n')
 		}
 		row := c.cells[y]
-		var run strings.Builder
+		run = run[:0]
 		var cur cell
 		have := false
 		flush := func() {
-			if run.Len() > 0 {
-				b.WriteString(r(run.String(), cur.style, cur.extra, cur.sel, cur.band))
-				run.Reset()
+			if len(run) == 0 {
+				return
 			}
+			if wrap != nil {
+				if pre, post, ok := wrap(cur.style, cur.extra, cur.sel, cur.band); ok && bytes.IndexByte(run, '\t') < 0 {
+					b.WriteString(pre)
+					b.Write(run)
+					b.WriteString(post)
+					run = run[:0]
+					return
+				}
+			}
+			b.WriteString(r(string(run), cur.style, cur.extra, cur.sel, cur.band))
+			run = run[:0]
 		}
 		for x := 0; x < c.W; x++ {
 			ce := row[x]
@@ -281,10 +308,11 @@ func (c *Canvas) Render(r Renderer) string {
 				flush()
 				cur, have = ce, true
 			}
-			run.WriteString(ce.g)
+			run = append(run, ce.g...)
 		}
 		flush()
 	}
+	c.size = b.Len()
 	return b.String()
 }
 

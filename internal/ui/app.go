@@ -330,7 +330,7 @@ func (m *Model) View() tea.View {
 	}
 	c := m.canvas
 	m.draw(c)
-	v := tea.NewView(c.Render(render))
+	v := tea.NewView(c.RenderWrapped(render, theme.RunWrap))
 	v.AltScreen = true
 	v.ReportFocus = true // away (attention.go): slower while out of sight
 	if m.cfg != nil && m.cfg.Display.Title {
