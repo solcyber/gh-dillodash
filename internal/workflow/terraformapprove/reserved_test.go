@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 )
 
@@ -19,9 +20,7 @@ func TestReservedStackOffersOutsideWindow(t *testing.T) {
 	cfg.MaintenanceWindow.Reserved = &config.ReservedWindow{From: clock.HM{H: 21, M: 50}, To: clock.HM{H: 23, M: 15}, Stacks: []string{"prod/*"}}
 	ny, _ := time.LoadLocation("America/New_York")
 	setNow := func(h, m int) {
-		old := clock.Now
-		clock.Now = func() time.Time { return time.Date(2026, 10, 28, h, m, 0, 0, ny) }
-		t.Cleanup(func() { clock.Now = old })
+		clocktest.Freeze(t, time.Date(2026, 10, 28, h, m, 0, 0, ny))
 	}
 	harmless := windowed("non-disruptive", 0, false)
 

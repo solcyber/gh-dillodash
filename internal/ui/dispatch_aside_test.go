@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -17,6 +19,8 @@ func TestDispatchFollowerSpeaksAside(t *testing.T) {
 	find, poll := dispatchFindFor, dispatchPollEvery
 	dispatchFindFor, dispatchPollEvery = 2*time.Second, 10*time.Millisecond
 	t.Cleanup(func() { dispatchFindFor, dispatchPollEvery = find, poll })
+	steps := stepFollower(t)
+	clocktest.Freeze(t, time.Now().UTC()) // the follower's deadline moves only when the test says
 	h := newHarness(t)
 	h.load()
 	h.m.cfg.Dispatches = []config.DispatchConfig{{Name: "dry-run freeze", Repo: infra, Workflow: "window.yml", Ref: "main"}}
@@ -31,10 +35,10 @@ func TestDispatchFollowerSpeaksAside(t *testing.T) {
 	h.m.mu.Unlock()
 	h.gh.Mutate(func() {
 		h.gh.FileRuns = map[string][]model.WorkflowRun{"acme/infra:window.yml": {{
-			ID: 9, Event: "workflow_dispatch", Status: "completed", Conclusion: "failure", CreatedAt: time.Now(), Actor: model.Actor{Login: "alice"},
+			ID: 9, Event: "workflow_dispatch", Status: "completed", Conclusion: "failure", CreatedAt: clock.Now(), Actor: model.Actor{Login: "alice"},
 		}}}
 	})
-	time.Sleep(200 * time.Millisecond) // the follower finds the run
+	steps.step() // the follower finds the run, and tries the line
 	drain(h.m, h.msgs)
 	h.m.mu.Lock()
 	status, kind, errText := h.m.status, h.m.statusKind, h.m.errText
@@ -49,7 +53,7 @@ func TestDispatchFollowerSpeaksAside(t *testing.T) {
 	h.m.action = false
 	h.m.ok("approved #101")
 	h.m.mu.Unlock()
-	time.Sleep(100 * time.Millisecond)
+	steps.step() // it tries the line again while the result is read
 	drain(h.m, h.msgs)
 	h.m.mu.Lock()
 	status = h.m.status
@@ -58,21 +62,15 @@ func TestDispatchFollowerSpeaksAside(t *testing.T) {
 	if status != "approved #101" {
 		t.Fatalf("the follower replaced the action's result while it was read: %q", status)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		drain(h.m, h.msgs)
-		h.m.mu.Lock()
-		errText, row := h.m.errText, h.m.statusRow
-		h.m.mu.Unlock()
-		if strings.Contains(errText, "run 9 failure") {
-			if row != "" {
-				t.Errorf("the follower's message is tagged with row %q", row)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the follower never said the run's end: err %q", errText)
-		}
-		time.Sleep(10 * time.Millisecond)
+	steps.finish(h) // the line is free: it says the run's end and stops
+	drain(h.m, h.msgs)
+	h.m.mu.Lock()
+	errText, row := h.m.errText, h.m.statusRow
+	h.m.mu.Unlock()
+	if !strings.Contains(errText, "run 9 failure") {
+		t.Fatalf("the follower never said the run's end: err %q", errText)
+	}
+	if row != "" {
+		t.Errorf("the follower's message is tagged with row %q", row)
 	}
 }

@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/fortress"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
@@ -17,11 +17,9 @@ import (
 // fake, the clock a week past the fixture, and the coin pinned.
 func fortressHarness(t *testing.T, city string, repos ...model.Repo) *harness {
 	t.Helper()
-	h := newHarness(t, repos...)
-	was := clock.Now
 	now := t0.Add(7 * 24 * time.Hour)
-	clock.Now = func() time.Time { return now }
-	t.Cleanup(func() { clock.Now = was })
+	clocktest.Freeze(t, now) // before the harness: its goroutines stop before the clock goes back
+	h := newHarness(t, repos...)
 	h.gh.FortressData = map[model.Repo]ghapi.FortressData{}
 	for _, r := range h.m.repos {
 		h.gh.FortressData[r] = ghapi.FortressData{

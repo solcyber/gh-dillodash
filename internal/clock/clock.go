@@ -16,7 +16,8 @@ import (
 	_ "time/tzdata" // embed the IANA database for tzdata-less hosts
 )
 
-// Now returns the current instant in UTC. Tests replace it.
+// Now returns the current instant in UTC. Tests move it with
+// clocktest.Freeze.
 var Now = func() time.Time { return time.Now().UTC() }
 
 // ParseUTC parses a GitHub-style RFC 3339 timestamp ("2026-10-21T15:00:00Z",

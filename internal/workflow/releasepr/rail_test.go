@@ -9,6 +9,7 @@ import (
 
 	"github.com/solcyber/gh-dillodash/internal/amos"
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/deploys"
 	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
@@ -164,7 +165,7 @@ func TestProgressCardTimeline(t *testing.T) {
 	merged.State = "MERGED"
 	merged.MergeCommit = &model.MergeCommit{Oid: mergedSHA}
 	merged.Set(ExtDeploy, deploys.State{Phase: "done", Runs: []deploys.Row{{Style: deploys.Chip["done"]}, {Style: deploys.Chip["done"]}}})
-	clock.Now = func() time.Time { return utcS(3, 2, 30) }
+	clocktest.Freeze(t, utcS(3, 2, 30))
 	tr.cur = w.derive(merged, tr, clock.Now())
 	w.mu.Unlock()
 	widths := func(lines []text.Line, width int) {
@@ -205,7 +206,7 @@ func TestProgressCardTimeline(t *testing.T) {
 	// terminal: the outcome and the merge, Amos glowing at the end
 	w.mu.Lock()
 	tr.comments = append(tr.comments, comment(utc(3, 5), releasedBody))
-	clock.Now = func() time.Time { return utc(3, 6) }
+	clocktest.Freeze(t, utc(3, 6))
 	tr.cur = w.derive(merged, tr, clock.Now())
 	w.mu.Unlock()
 	done := w.DetailCards(app, merged, merged, 90)
@@ -261,7 +262,7 @@ func TestNarrowListKeepsThePhase(t *testing.T) {
 	if _, ok := w.releaseLayout(app, rows, 80, 4, 13)["kind"]; !ok {
 		t.Error("80 columns dropped the phase chip")
 	}
-	clock.Now = func() time.Time { return utc(4, 0) } // the clock grows from 1m to 1h01m
+	clocktest.Freeze(t, utc(4, 0)) // the clock grows from 1m to 1h01m
 	if got := text.SegsWidth(w.kindChip(app, listed, -1, false)); got != full {
 		t.Errorf("the measured width moved with the clock: %d -> %d", full, got)
 	}

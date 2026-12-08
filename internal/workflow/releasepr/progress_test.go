@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/deploys"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/glyphs"
@@ -499,7 +499,7 @@ func TestPollBudget(t *testing.T) {
 		*runAt(utcS(2, 59, 40), "in_progress", ""),
 	}}
 	app.Fake.Jobs = map[int64][]model.WorkflowJob{91: {*jobAt(6, utcS(2, 59, 50), 1)}}
-	clock.Now = func() time.Time { return utc(3, 1) }
+	clocktest.Freeze(t, utc(3, 1))
 	poll(t, w, app)
 	p, _ := w.progressOf(pr)
 	if p.Phase != PhaseMerging || p.RunID != 91 {
@@ -540,7 +540,7 @@ func TestPollInfraOffKeepsTheAppSide(t *testing.T) {
 	}
 	n := len(app.Log)
 	app.Fake.Comments[pr.Ident()] = append(app.Fake.Comments[pr.Ident()], comment(utc(3, 5), releasedBody))
-	clock.Now = func() time.Time { return utc(3, 6) }
+	clocktest.Freeze(t, utc(3, 6))
 	poll(t, w, app)
 	if p, _ := w.progressOf(pr); p.Phase != PhaseReleased || p.Source != "comment" {
 		t.Errorf("the outcome comment still lands: %+v", p)
@@ -568,7 +568,7 @@ func TestRedispatchPicksTheNewerRun(t *testing.T) {
 	fj.Status, fj.Conclusion, fj.CompletedAt = "completed", "failure", utc(3, 2)
 	fj.Steps[9].Status, fj.Steps[9].Conclusion = "completed", "failure"
 	app.Fake.Jobs = map[int64][]model.WorkflowJob{91: {*fj}}
-	clock.Now = func() time.Time { return utc(3, 3) }
+	clocktest.Freeze(t, utc(3, 3))
 	poll(t, w, app)
 	if p, _ := w.progressOf(pr); p.Phase != PhaseFailed || !logHas(app, "fail", "release FAILED at verifying") {
 		t.Fatalf("first run failed: %+v %v", p, app.Log)
@@ -585,7 +585,7 @@ func TestRedispatchPicksTheNewerRun(t *testing.T) {
 	newer.ID = 92
 	app.Fake.FileRuns["acme/infra:apply.yml"] = []model.WorkflowRun{old, newer}
 	app.Fake.Jobs[92] = []model.WorkflowJob{*jobAt(2, utcS(3, 4, 30), 1)}
-	clock.Now = func() time.Time { return utc(3, 5) }
+	clocktest.Freeze(t, utc(3, 5))
 	s, _, _ := w.Refresh(context.Background(), app.Fake, nil, nil, nil)
 	w.Apply(app, s)
 	w.AfterApply(app)
@@ -596,7 +596,7 @@ func TestRedispatchPicksTheNewerRun(t *testing.T) {
 	// and it ends well: announced again, since the phase differs
 	app.Fake.Jobs[92] = []model.WorkflowJob{*jobAt(13, utcS(3, 4, 30), 1)}
 	app.Fake.FileRuns["acme/infra:apply.yml"][1].Status = "completed"
-	clock.Now = func() time.Time { return utc(3, 20) }
+	clocktest.Freeze(t, utc(3, 20))
 	poll(t, w, app)
 	if p, _ := w.progressOf(pr); p.Phase != PhaseReleased || !logHas(app, "ok", "web-portal#42 released") {
 		t.Errorf("released after a failure: %+v %v", p, app.Log)
@@ -666,7 +666,7 @@ func TestProgressDrivesTheRow(t *testing.T) {
 func TestAnnounceOnce(t *testing.T) {
 	w, app, pr := pollFixture(t)
 	app.Fake.Comments[pr.Ident()] = append(app.Fake.Comments[pr.Ident()], comment(utc(3, 5), "## Release FAILED: the deploy did not succeed (release-now)\n\nOutcome: `deploy_failed` — migrate.yml failed\nMerge: "+mergedSHA+"\nRun: https://github.com/acme/infra/actions/runs/91\n"))
-	clock.Now = func() time.Time { return utc(3, 6) }
+	clocktest.Freeze(t, utc(3, 6))
 	poll(t, w, app)
 	poll(t, w, app)
 	fails := 0
@@ -690,14 +690,14 @@ func TestRedispatchAfterAnOutcomeComment(t *testing.T) {
 	w, app, pr := pollFixture(t)
 	failed := "## Release FAILED: the deploy did not succeed (release-now)\n\nOutcome: `deploy_failed` — migrate.yml failed\nRun: https://github.com/acme/infra/actions/runs/91\n"
 	app.Fake.Comments[pr.Ident()] = append(app.Fake.Comments[pr.Ident()], comment(utc(3, 5), failed))
-	clock.Now = func() time.Time { return utc(3, 6) }
+	clocktest.Freeze(t, utc(3, 6))
 	poll(t, w, app)
 	if p, _ := w.progressOf(pr); p.Phase != PhaseFailed || w.Live(app) {
 		t.Fatalf("first flight failed: %+v", p)
 	}
 	app.Fake.Comments[pr.Ident()] = append(app.Fake.Comments[pr.Ident()], comment(utc(3, 7), `/release-now "`+reason+` again"`))
 	pr.UpdatedAt = utc(3, 7)
-	clock.Now = func() time.Time { return utc(3, 8) }
+	clocktest.Freeze(t, utc(3, 8))
 	s, _, _ := w.Refresh(context.Background(), app.Fake, nil, nil, nil)
 	w.Apply(app, s)
 	w.AfterApply(app)
@@ -717,7 +717,7 @@ func TestRedispatchAfterAnOutcomeComment(t *testing.T) {
 	fj.Status, fj.Conclusion, fj.CompletedAt = "completed", "failure", utc(3, 12)
 	fj.Steps[9].Status, fj.Steps[9].Conclusion = "completed", "failure"
 	app.Fake.Jobs[92] = []model.WorkflowJob{*fj}
-	clock.Now = func() time.Time { return utc(3, 13) }
+	clocktest.Freeze(t, utc(3, 13))
 	poll(t, w, app)
 	fails := 0
 	for _, l := range app.Log {
@@ -877,7 +877,7 @@ func TestQueuedByApproval(t *testing.T) {
 func TestAnnouncePending(t *testing.T) {
 	w, app, pr := pollFixture(t)
 	app.Fake.Comments[pr.Ident()] = append(app.Fake.Comments[pr.Ident()], comment(utc(3, 5), "## Release merged; the deploy is WAITING on an environment approval (release-now)\n\nOutcome: `deploy_pending` — migrate.yml waits on prod-migrations\nMerge: "+mergedSHA+"\nRun: https://github.com/acme/infra/actions/runs/91\n"))
-	clock.Now = func() time.Time { return utc(3, 6) }
+	clocktest.Freeze(t, utc(3, 6))
 	poll(t, w, app)
 	poll(t, w, app)
 	notes := 0

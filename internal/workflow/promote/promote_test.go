@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/ghapi/fake"
@@ -58,9 +58,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 func patchNow(t *testing.T) {
 	t.Helper()
-	old := clock.Now
-	clock.Now = func() time.Time { return now }
-	t.Cleanup(func() { clock.Now = old })
+	clocktest.Freeze(t, now)
 }
 
 func newWF(t *testing.T) (*Workflow, *wftest.App) {

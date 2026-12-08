@@ -10,13 +10,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/ghapi/fake"
@@ -80,12 +80,7 @@ func passing(id int64, sha, branch string, at time.Time) []model.WorkflowRun {
 // the test moves (advance); extra is TOML appended to the config.
 func budgetHarness(t *testing.T, extra ...string) (*harness, func(d time.Duration)) {
 	t.Helper()
-	var now atomic.Int64
-	now.Store(t0.UnixNano())
-	was := clock.Now
-	clock.Now = func() time.Time { return time.Unix(0, now.Load()).UTC() }
-	t.Cleanup(func() { clock.Now = was })
-	advance := func(d time.Duration) { now.Add(int64(d)) }
+	advance := clocktest.Freeze(t, t0).Advance
 
 	dir := t.TempDir()
 	releaseCache := filepath.Join(dir, "release.json")

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
 	"github.com/solcyber/gh-dillodash/internal/config"
+	"github.com/solcyber/gh-dillodash/internal/fx"
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
@@ -137,6 +139,10 @@ func TestRunsKeyLogs(t *testing.T) {
 // (the default first), shows the exact request, and sends it; a
 // repository_dispatch keeps booleans typed. Unlisted is impossible.
 func TestDispatchKey(t *testing.T) {
+	find, poll := dispatchFindFor, dispatchPollEvery
+	t.Cleanup(func() { dispatchFindFor, dispatchPollEvery = find, poll })
+	steps := stepFollower(t)
+	now := clocktest.Freeze(t, time.Now().UTC())
 	h := newHarness(t)
 	h.load()
 	if strings.Contains(h.screen(), " X ") {
@@ -178,8 +184,19 @@ func TestDispatchKey(t *testing.T) {
 		t.Fatalf("dispatched: %+v (status %q)", d, h.m.status)
 	}
 
-	time.Sleep(150 * time.Millisecond) // the follower gives up on a run that never shows
+	// the follower gives up on a run that never shows, and says so once
+	// the dispatch's own message has been read
+	steps.ready()
+	now.Advance(dispatchFindFor + time.Second)
+	steps.step()
+	h.m.mu.Lock()
+	h.m.statusAt -= fx.ToastSecs
+	h.m.mu.Unlock()
+	steps.finish(h)
 	h.pump()
+	if !strings.Contains(h.m.status, "no run showed within") {
+		t.Errorf("the follower's give-up: %q", h.m.status)
+	}
 
 	// the event: a typed payload
 	picks = []int{1, 1} // the second entry; force = the second choice (true)
@@ -197,7 +214,6 @@ func TestDispatchKey(t *testing.T) {
 	if len(h.gh.Dispatches) != 2 || !strings.Contains(h.m.errText, "required") {
 		t.Errorf("required: %+v %q", h.gh.Dispatches, h.m.errText)
 	}
-	time.Sleep(100 * time.Millisecond) // let the follower give up
 }
 
 // TestConfigStaleAndPull: a pulled config whose source has a newer file

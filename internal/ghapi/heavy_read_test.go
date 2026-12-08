@@ -20,13 +20,16 @@ func TestASlotWaitIsNotASlowAnswer(t *testing.T) {
 	ss.whole = func(w http.ResponseWriter) { io.WriteString(w, wholeJSON(12)) }
 	c := ss.client(t)
 	c.slowAfter = 20 * time.Millisecond
+	var svc serviceClock
+	svc.on(c) // GitHub answers at once: only the slot wait takes time
 	for range cap(c.slots) {
 		if err := c.acquire(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	go func() {
-		time.Sleep(80 * time.Millisecond) // well past slowAfter
+		time.Sleep(20 * time.Millisecond) // the read queues for a slot
+		svc.take(80 * time.Millisecond)   // a wait well past slowAfter
 		for range cap(c.slots) {
 			c.release()
 		}
