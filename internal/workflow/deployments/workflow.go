@@ -512,7 +512,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		tstyle = "title.attn"
 	}
 	room := width - 3 - text.SegsWidth(segs)
-	return append(segs, text.Mark(text.S(text.Ellip(title, room), tstyle), text.ColTitle))
+	return append(segs, text.TitleSeg(title, room, tstyle))
 }
 
 // SummarySegs is "N stale deployments" in the header when any is stale;

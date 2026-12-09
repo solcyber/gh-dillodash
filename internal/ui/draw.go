@@ -1075,8 +1075,11 @@ func (m *Model) layRows(first, visible, w int, L, Lpin, LpinChip map[string]work
 // run, a release and a PR in one section read down the same columns. A
 // row joins the grid only while it loses nothing to it: once padded it
 // must still fit its limit (limits are the rows' widths), or be no
-// wider than it was. A row that would lose part of its title keeps its
-// own layout, and the grid is drawn again without it.
+// wider than it was. A row whose title its own layout cut and that ends
+// the row joins too, its title cut a little more, while gridMinTitle
+// cells of it are left: it had lost its end anyway. A row that would lose part
+// of a whole title, or anything after it, keeps its own layout, and the
+// grid is drawn again without it.
 func alignGrid(rows [][]text.Seg, limits []int) {
 	on := make([]bool, len(rows))
 	for k := range on {
@@ -1103,6 +1106,10 @@ func alignGrid(rows [][]text.Seg, limits []int) {
 		dropped := false
 		for k := range out {
 			if w := trimmedWidth(out[k]); on[k] && w > limits[k] && w > trimmedWidth(rows[k]) {
+				if recut, ok := recutTitle(out[k], limits[k]); ok {
+					out[k] = recut
+					continue
+				}
 				on[k], dropped = false, true
 			}
 		}
@@ -1115,6 +1122,38 @@ func alignGrid(rows [][]text.Seg, limits []int) {
 			return
 		}
 	}
+}
+
+// gridMinTitle is the least of a cut title alignGrid leaves when it
+// moves the title onto the grid.
+const gridMinTitle = 16
+
+// recutTitle fits a row padded onto the grid back in limit by cutting
+// its title further, when its row cut it already (text.ColCut), nothing
+// but blanks follows it, and gridMinTitle cells of it, its ellipsis
+// counted, stay. ok is false, and segs untouched, otherwise.
+func recutTitle(segs []text.Seg, limit int) ([]text.Seg, bool) {
+	x, i := text.ColAt(segs, text.ColTitle)
+	if i < 0 || x+gridMinTitle > limit {
+		return segs, false
+	}
+	for _, s := range segs[i+1:] {
+		if strings.TrimSpace(s.Text) != "" {
+			return segs, false
+		}
+	}
+	if segs[i].Extra&text.ColCut == 0 {
+		return segs, false // a title shown whole stays whole
+	}
+	// the title was cut, so it ends on the ellipsis however much is left
+	more := text.Ellipsis
+	if text.ASCIIOnly {
+		more = "..."
+	}
+	core := strings.TrimSuffix(segs[i].Text, more)
+	out := append([]text.Seg(nil), segs[:i+1]...)
+	out[i].Text = strings.TrimRight(text.Clip(core, limit-x-text.Width(more)), " ") + more
+	return out, true
 }
 
 // trimRight drops the blank cells a row ends with (a padded column with

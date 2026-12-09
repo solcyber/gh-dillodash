@@ -817,7 +817,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		tstyle = "title.attn"
 	}
 	room := width - 3 - text.SegsWidth(segs)
-	return append(segs, text.Mark(text.S(text.Ellip(it.Title(), room), tstyle), text.ColTitle))
+	return append(segs, text.TitleSeg(it.Title(), room, tstyle))
 }
 
 // SummarySegs is "N runs waiting" in the header, gold with ", M on you

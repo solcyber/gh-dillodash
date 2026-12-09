@@ -589,7 +589,7 @@ func (w *Workflow) segs(app workflow.App, row workflow.Row, L workflow.Layout, w
 		segs = append(segs, text.S(text.Pad(age, aw)+" ", st))
 	}
 	room := width - 3 - text.SegsWidth(segs)
-	return append(segs, text.Mark(text.S(text.Ellip(it.Title(), room), "title.attn"), text.ColTitle))
+	return append(segs, text.TitleSeg(it.Title(), room, "title.attn"))
 }
 
 // SummarySegs is "N failed runs" in the header while any row is shown.
