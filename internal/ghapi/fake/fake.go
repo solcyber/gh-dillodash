@@ -136,7 +136,8 @@ type Client struct {
 	FortressData map[model.Repo]ghapi.FortressData
 	// Releases is ReleasePRs' answer.
 	Releases map[model.Repo]ghapi.ReleaseRepo
-	// FileData is FileContents' answer, keyed "owner/name:path".
+	// FileData is FileContents' answer, keyed "owner/name:path", or
+	// "owner/name@ref:path" for one ref alone.
 	FileData map[string][]byte
 
 	// Promote are PromoteSearch's answers per repo; Ancestors IsAncestor's,
@@ -177,6 +178,9 @@ type Client struct {
 	SinceAsked []time.Time
 	// Rules is what BranchRules answers, by "owner/name@branch".
 	Rules map[string]model.BranchRules
+	// Paths is what ChangedPaths answers, by "owner/name#N"; a PR not
+	// there is not answered for.
+	Paths map[string]ghapi.ChangedPaths
 	// Teams is each "org/team"'s members for TeamMember; a team that is
 	// not in the map is unreadable.
 	Teams map[string][]string
@@ -366,6 +370,26 @@ func (f *Client) TokenSource() string {
 		return "keyring"
 	}
 	return f.Source
+}
+
+// ChangedPaths serves Paths; a PR not there is absent from the answer.
+func (f *Client) ChangedPaths(ctx context.Context, repo model.Repo, nums []int) (map[int]ghapi.ChangedPaths, error) {
+	if err := f.fail("changed_paths"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Reads != nil {
+		f.Reads["changed_paths"]++
+	}
+	out := map[int]ghapi.ChangedPaths{}
+	for _, n := range nums {
+		if v, ok := f.Paths[fmt.Sprintf("%s#%d", repo, n)]; ok {
+			v.Paths = append([]string(nil), v.Paths...)
+			out[n] = v
+		}
+	}
+	return out, nil
 }
 
 // BranchRules serves Rules["owner/name@branch"]; a branch not there has
@@ -1206,7 +1230,12 @@ func (f *Client) FileContents(ctx context.Context, repo model.Repo, path, ref st
 	if f.Reads != nil {
 		f.Reads["contents"]++
 	}
-	data, ok := f.FileData[repo.String()+":"+path]
+	// "owner/name@ref:path" answers for that ref alone, before the
+	// ref-less key (a test can tell a read of the wrong branch)
+	data, ok := f.FileData[repo.String()+"@"+ref+":"+path]
+	if !ok {
+		data, ok = f.FileData[repo.String()+":"+path]
+	}
 	if !ok {
 		return nil, "", &ghapi.Error{Method: "GET", URL: repo.String() + "/contents/" + path, Status: 404, Message: "Not Found"}
 	}

@@ -139,6 +139,16 @@ func (m *Model) doApprove(app *lockedApp) {
 	if !workflow.StaleGate(app, "approve") {
 		return
 	}
+	if label, _, _, _ := m.decision(pr, app.DetailListed()); label == model.LabelNoReview {
+		// nothing asks a review of it: an approval changes nothing, and
+		// the habit of giving one is what this question breaks (a PR a
+		// workflow labels or takes over never gets here: decision asks
+		// the workflows first)
+		if !app.Confirm(fmt.Sprintf("%s needs no review — nothing on its branch asks for one, and GitHub merges it on its checks. Approve anyway?", where)) {
+			app.Notice(fmt.Sprintf("approve canceled — %s needs no review", where))
+			return
+		}
+	}
 	// A workflow goes first even on a PR you approved: its command (a
 	// release-now, an /approve --outside-window) is not a second review.
 	if m.wf.Approve(app, pr, app.DetailListed()) {

@@ -186,6 +186,10 @@ const (
 	// LabelStuck: approved, but it will not merge by itself (a stale
 	// approval by someone else, a conflict, a failed or missing check).
 	LabelStuck = "approved · stuck"
+	// LabelNoReview: nothing on the base branch asks a review of this
+	// PR (the UI works it out from the rules and CODEOWNERS); GitHub
+	// merges it on its checks alone.
+	LabelNoReview = "no review needed"
 )
 
 // ChipForLabel maps a decision label to the style of its chip.
@@ -198,6 +202,7 @@ var ChipForLabel = map[string]string{
 	LabelDraft:      "chip.draft",
 	LabelReReview:   "chip.await",
 	LabelStuck:      "chip.fail",
+	LabelNoReview:   "chip.state",
 }
 
 // DecisionLabel is the PR's chip: DRAFT, approved by me (a review of

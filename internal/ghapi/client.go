@@ -283,6 +283,9 @@ type Client interface {
 	Environments(ctx context.Context, repo model.Repo) ([]model.Environment, error)
 	// BranchRules is what the active rules ask of a PR into branch.
 	BranchRules(ctx context.Context, repo model.Repo, branch string) (model.BranchRules, error)
+	// ChangedPaths is the changed paths of PRs nums (PathsMax at most
+	// each), in batches: a PR not answered for is absent.
+	ChangedPaths(ctx context.Context, repo model.Repo, nums []int) (map[int]ChangedPaths, error)
 	// FileContents reads one file from a repo (its default branch, or ref):
 	// the bytes and the blob sha.
 	FileContents(ctx context.Context, repo model.Repo, path, ref string) ([]byte, string, error)

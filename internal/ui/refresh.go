@@ -120,7 +120,7 @@ func (m *Model) refresh(again bool) {
 	if len(openFirst) > 0 {
 		firstTier = m.cfg.Promote.First()
 	}
-	ci, ahead, me := m.ci, m.ahead, m.me
+	ci, ahead, noRev, me := m.ci, m.ahead, m.noReview, m.me
 	orgs := m.cfg.Reviews.RequestedOrgs
 	orgShortLast := m.orgShort
 	firstLoad := !m.loaded
@@ -357,6 +357,7 @@ func (m *Model) refresh(again bool) {
 		// after): the counts and reasons are set once everything is in
 		run(func() { aheadKey = ahead.read(ghapi.WithSource(ctx, "ahead"), gh, out.allPRs, me) }, nil)
 		run(func() { rules = readBlocked(ghapi.WithSource(ctx, "blocked"), gh, out.allPRs) }, nil)
+		run(func() { noRev.read(ghapi.WithSource(ctx, "noreview"), gh, out.allPRs, repos) }, nil)
 		// the list's CI, and each workflow's own PRs' (the releases) as
 		// soon as that workflow is done
 		run(func() { parts[0].read(ciCtx, ci, now, fetch) }, &parts[0].err)
@@ -396,6 +397,7 @@ func (m *Model) refresh(again bool) {
 		}
 		ahead.apply(out.allPRs, aheadKey)
 		applyBlocked(out.allPRs, rules)
+		noRev.veto(out.allPRs) // GitHub's blocks have the last word
 		// one CI cache for the review PRs and the PRs the workflows
 		// contribute (releases), pruned to the shas read this refresh
 		ciWarn, err := ciLand(ci, parts, out)

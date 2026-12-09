@@ -94,8 +94,10 @@ More in [docs/keys.md](docs/keys.md) and each workflow's page.
 
 - **The list.** Open pull requests across your repos, with a status chip
   (`awaiting review`, `approved by me`, `changes requested`, `DRAFT`), one
-  glyph per CI check, the diffstat, the author and the age. Open issues sit
-  below in their own section. `/` filters live as you type, `s` shows PRs
+  glyph per CI check, the diffstat, the author and the age. A PR that
+  nothing asks a review of (no code owner for any file it changes) sits
+  apart under `no review needed`, with whether auto-merge is armed. Open
+  issues sit below in their own section. `/` filters live as you type, `s` shows PRs
   approved by others, `:` opens any `#N` or `repo#N`.
 - **A pull request.** The description and the comment thread rendered as
   markdown (tables, code, terraform plans colored), the review timeline, the

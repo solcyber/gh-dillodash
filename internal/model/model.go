@@ -221,32 +221,40 @@ type MergeCommit struct {
 	Oid string `json:"oid"`
 }
 
+// AutoMerge is a PR's armed auto-merge: GitHub merges it once its
+// requirements are met.
+type AutoMerge struct {
+	EnabledAt time.Time `json:"enabledAt"`
+}
+
 // PR is a pull request as the list, detail and release queries return it.
 // Fields the list query does not fetch stay zero until the detail loads.
 type PR struct {
 	Repo Repo `json:"-"`
 
-	Number           int                `json:"number"`
-	Title            string             `json:"title"`
-	Body             string             `json:"body"`
-	IsDraft          bool               `json:"isDraft"`
-	ReviewDecision   string             `json:"reviewDecision"`
-	State            string             `json:"state"`
-	UpdatedAt        time.Time          `json:"updatedAt"`
-	CreatedAt        time.Time          `json:"createdAt"`
-	MergedAt         *time.Time         `json:"mergedAt"`
-	HeadRefName      string             `json:"headRefName"`
-	HeadRefOid       string             `json:"headRefOid"`
-	BaseRefName      string             `json:"baseRefName"`
-	Additions        int                `json:"additions"`
-	Deletions        int                `json:"deletions"`
-	ChangedFiles     int                `json:"changedFiles"`
-	MergeStateStatus string             `json:"mergeStateStatus"`
-	Mergeable        string             `json:"mergeable"`
-	MergeCommit      *MergeCommit       `json:"mergeCommit"`
-	Author           Actor              `json:"author"`
-	Labels           Labels             `json:"labels"`
-	Opinions         OpinionatedReviews `json:"latestOpinionatedReviews"`
+	Number           int          `json:"number"`
+	Title            string       `json:"title"`
+	Body             string       `json:"body"`
+	IsDraft          bool         `json:"isDraft"`
+	ReviewDecision   string       `json:"reviewDecision"`
+	State            string       `json:"state"`
+	UpdatedAt        time.Time    `json:"updatedAt"`
+	CreatedAt        time.Time    `json:"createdAt"`
+	MergedAt         *time.Time   `json:"mergedAt"`
+	HeadRefName      string       `json:"headRefName"`
+	HeadRefOid       string       `json:"headRefOid"`
+	BaseRefName      string       `json:"baseRefName"`
+	Additions        int          `json:"additions"`
+	Deletions        int          `json:"deletions"`
+	ChangedFiles     int          `json:"changedFiles"`
+	MergeStateStatus string       `json:"mergeStateStatus"`
+	Mergeable        string       `json:"mergeable"`
+	MergeCommit      *MergeCommit `json:"mergeCommit"`
+	// AutoMerge is set while auto-merge is armed on the PR.
+	AutoMerge *AutoMerge         `json:"autoMergeRequest"`
+	Author    Actor              `json:"author"`
+	Labels    Labels             `json:"labels"`
+	Opinions  OpinionatedReviews `json:"latestOpinionatedReviews"`
 	// LatestReviews is latestReviews: each reviewer's newest review,
 	// DISMISSED ones included (latestOpinionatedReviews leaves those out).
 	LatestReviews OpinionatedReviews `json:"latestReviews"`

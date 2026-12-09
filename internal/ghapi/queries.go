@@ -48,6 +48,7 @@ const listPRFragment = `
 fragment ListPR on PullRequest {
   number title isDraft reviewDecision updatedAt createdAt headRefName
   headRefOid baseRefName additions deletions mergeable mergeStateStatus
+  autoMergeRequest { enabledAt }
   author { login __typename }
   labels(first: 10) { nodes { name } }
   latestOpinionatedReviews(first: 20) {
@@ -231,6 +232,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       number title body isDraft reviewDecision baseRefName headRefName
       headRefOid state additions deletions changedFiles updatedAt createdAt
       mergedAt mergeCommit { oid } mergeable mergeStateStatus
+      autoMergeRequest { enabledAt }
       author { login }
       labels(first: 10) { nodes { name } }
       commits(last: 1) { nodes { commit { committedDate } } }

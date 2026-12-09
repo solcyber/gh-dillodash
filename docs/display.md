@@ -70,6 +70,7 @@ author) so the title keeps at least 24 cells.
 | Chip | Meaning |
 |---|---|
 | gold `awaiting review` | needs an approver |
+| gray `no review needed` | nothing on its branch asks for a review (below); listed under its own header |
 | blue `approved by me` | the row dims and stays in the default list until the PR merges, so approving never makes a PR silently vanish |
 | gold-on-gray `changes requested` | |
 | gray `DRAFT` | |
@@ -106,6 +107,36 @@ narrow screen clips the attendance before the countdown.
 **A stage branch ahead of production** reads `3 units ahead of main` with
 a small chip per tag that has any: `go` blue, `hold` gold, `untagged`
 gray.
+
+**PRs that need no review.** A branch whose rules ask for a code owner's
+review and no approvals merges a PR on its checks alone when no line of
+its `CODEOWNERS` names an owner for any file the PR changes. GitHub's
+review decision is empty either way, so dillodash works it out: it reads
+the base branch's rules and `CODEOWNERS` every refresh (conditionally, so
+an unchanged answer costs no rate limit) and each PR's changed paths once
+per head and base. Such a PR leaves `pull requests` for
+its own section, `no review needed`, further down. It is not your turn
+and the summary doesn't count it. Its second chip says whether GitHub
+will merge it by itself: `auto-merge armed`, or `auto-merge NOT armed`,
+red with its age once it has waited ten minutes (the author's to arm).
+`A` on one asks whether to approve anyway, defaulting to no.
+
+Every doubt counts as a review owed, and the PR stays under `pull
+requests`:
+- rules or `CODEOWNERS` not read, or rules that name reviewers by file
+  pattern;
+- a `CODEOWNERS` that is empty, starts with a byte-order mark, or uses
+  syntax GitHub doesn't support (`!`, `[...]`, `.` segments), or none at
+  all;
+- more than 100 changed files, a file GitHub answered for in part, or a
+  rename (its old path isn't read);
+- changes requested;
+- a merge GitHub blocks for anything but required checks still running.
+
+Where gitignore and GitHub's own examples read a pattern differently
+(`docs/*` and `docs/x/y.md`), a path owned under either reading is owned.
+Only the repos under `[reviews] repos` are read; a PR that a review
+request brought in was asked of someone.
 
 PRs approved only by others are hidden by default; `s` shows them.
 Approvals made with `A` mark the row instantly, for the head they
