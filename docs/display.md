@@ -138,6 +138,8 @@ Where gitignore and GitHub's own examples read a pattern differently
 Only the repos under `[reviews] repos` are read; a PR that a review
 request brought in was asked of someone.
 
+![A PR that needs no review: nothing it changes has a code owner, so it sits under no review needed, nobody's turn, with whether auto-merge is armed](shots/no-review.png)
+
 PRs approved only by others are hidden by default; `s` shows them.
 Approvals made with `A` mark the row instantly, for the head they
 approved: a later push clears the mark.

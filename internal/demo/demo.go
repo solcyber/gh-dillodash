@@ -101,6 +101,8 @@ var bodies = map[int]string{
 	44: "Work in progress: splitting the network stack into the VPC and the edge, so a change to one stops planning the other.\n\n- [x] VPC\n- [ ] edge\n- [ ] state moves\n",
 	90: "Yesterday's cut for production.\n\n- fix: the signup form loses the referral code (#92)\n- the dashboard's empty state after a password reset (#19)\n",
 	91: "Today's cut for production.\n\n- the billing page's new invoice table\n- faster search on the accounts list\n- dependency updates\n",
+	46: "Adds the status page's records to the dev zone: an alias to the CDN and its certificate's validation record.\n",
+	45: "Writes down when the nightly warehouse load runs, so a deploy planned for that window waits for it.\n\nNotes need no review: nothing under notes/ has a code owner.\n",
 	92: "## Summary\n\nThe referral code from the landing page was dropped when the form re-rendered after a validation error. " +
 		"It now lives in the form state, not the query string.\n\n```ts\nconst [referral] = useState(() => params.get(\"ref\") ?? \"\");\n```\n\n- [x] unit test for the re-render\n- [ ] e2e: the referral flow\n",
 }
@@ -303,6 +305,28 @@ func digest(stack string, id int, destroys int, verdict string) string {
 	return fmt.Sprintf("### plan `%s`\n\nPlan-id: `%s`\nPlan: 3 to add, 1 to change, %d to destroy.\nWindow (policy; live): **%s**\nhttps://github.com/acme/infra/actions/runs/4062542\n", stack, hexID(id), destroys, verdict)
 }
 
+// noReview sets up the review-free lane: infra's main asks a code
+// owner's review and no approvals, its CODEOWNERS owns everything but
+// notes/, and the note PR changes one file there. Every other infra PR
+// changes owned paths, so it keeps its review.
+func noReview(gh *fake.Client, note *model.PR) {
+	infra := Repos[0]
+	gh.Rules = map[string]model.BranchRules{infra.String() + "@main": {Known: true, CodeOwner: true}}
+	gh.FileData = map[string][]byte{infra.String() + ":.github/CODEOWNERS": []byte("* @acme/infra-approvers\n/notes/\n")}
+	gh.Paths = map[string]ghapi.ChangedPaths{}
+	for _, p := range gh.Open[infra].PRs {
+		var paths []string
+		for _, f := range gh.Files[p.Ident()] {
+			paths = append(paths, f.Filename)
+		}
+		gh.Paths[p.Ident().String()] = ghapi.ChangedPaths{Head: p.HeadRefOid, Base: p.BaseRefName, Total: len(paths), Paths: paths}
+	}
+	const notePatch = "@@ -0,0 +1,3 @@\n+# The warehouse load window\n+\n+The nightly load runs 01:00-02:30 UTC; a deploy in that window waits.\n"
+	gh.Files[note.Ident()] = []model.PRFile{{Filename: "notes/warehouse-load-window.md", Status: "added", Additions: 22, Patch: notePatch}}
+	gh.Diffs[note.Ident()] = "diff --git a/notes/warehouse-load-window.md b/notes/warehouse-load-window.md\n" + notePatch
+	gh.Paths[note.Ident().String()] = ghapi.ChangedPaths{Head: note.HeadRefOid, Base: note.BaseRefName, Total: 1, Paths: []string{"notes/warehouse-load-window.md"}}
+}
+
 func bot(body string, age time.Duration) model.Comment {
 	return model.Comment{Author: actor("github-actions"), CreatedAt: at(age), Body: body}
 }
@@ -326,6 +350,17 @@ func Client() *fake.Client {
 		pr(infra, 43, "bump the canary stack's instance size", "infra-bot", "infra-bot/canary-size", 70*time.Hour, 6, 6, "plan:success", "lint:failure", "policy:success"),
 		pr(infra, 44, "wip: split the network stack", "bob", "net-split", 9*24*time.Hour, 410, 220, "plan:queued", "lint:success"),
 	}
+	// a note in the review-free lane: CODEOWNERS owns everything but
+	// notes/, the branch asks a code owner and no approvals, so nobody
+	// owes it a review and it merges on its checks (noReview below)
+	note := pr(infra, 45, "notes: the warehouse load window, written down", "carol", "notes-warehouse-window", 40*time.Minute, 22, 0, "plan:success", "lint:success")
+	note.ChangedFiles = 1
+	// one plan, nothing destroyed: what a set approve takes with the
+	// plain /approve before its review
+	dns := pr(infra, 46, "add the status page's DNS records", "bob", "status-dns", 3*time.Hour, 14, 0, "plan:success", "lint:success", "policy:success")
+	infraPRs = append(infraPRs, dns)
+	note.AutoMerge = &model.AutoMerge{EnabledAt: at(38 * time.Minute)}
+	infraPRs = append(infraPRs, note)
 	infraPRs[3].IsDraft = true
 	infraPRs[1].ReviewDecision = "APPROVED"
 	infraPRs[1].Opinions.Nodes = []model.Review{{Author: actor("alice"), State: "APPROVED"}}
@@ -371,12 +406,16 @@ func Client() *fake.Client {
 		}
 		gh.Diffs[p.Ident()] = "diff --git a/terraform/live/prod/07-warehouse/iam.tf b/terraform/live/prod/07-warehouse/iam.tf\n" + gh.Files[p.Ident()][0].Patch
 	}
+	noReview(gh, note)
 	// workflows: plan digests, a queued PR with its night's manifest, a release repo
 	mw := Config().MaintenanceWindow
 	nightDate, start := night(mw)
 	ta := gh.PRs[infraPRs[0].Ident()]
 	ta.Comments.Nodes = append([]model.Comment{bot(digest("prod/07-warehouse", 1, 0, "non-disruptive"), 12*time.Hour), bot(digest("staging/07-warehouse", 2, 0, "non-disruptive"), 12*time.Hour)}, ta.Comments.Nodes...)
 	ta.Comments.TotalCount = len(ta.Comments.Nodes)
+	tdns := gh.PRs[dns.Ident()]
+	tdns.Comments.Nodes = append([]model.Comment{bot(digest("dev/05-dns", 5, 0, "non-disruptive"), time.Hour)}, tdns.Comments.Nodes...)
+	tdns.Comments.TotalCount = len(tdns.Comments.Nodes)
 	tb := gh.PRs[infraPRs[1].Ident()]
 	tb.Comments.Nodes = append([]model.Comment{bot(digest("prod/03-mail", 3, 1, "disruptive · NOT revertible"), 2*time.Hour)}, tb.Comments.Nodes...)
 	tb.Comments.TotalCount = len(tb.Comments.Nodes)
@@ -437,7 +476,7 @@ func Client() *fake.Client {
 	}
 	// the plan bot's run on each terraform PR's head: its digests link
 	// it, so they read live (a head with no plan run is a stale plan)
-	for _, p := range []*model.PR{ta, tb, qd} {
+	for _, p := range []*model.PR{ta, tb, qd, tdns} {
 		gh.Runs[p.HeadRefOid] = append(gh.Runs[p.HeadRefOid], model.WorkflowRun{ID: 4062542, Name: "plan", Path: ".github/workflows/plan.yml",
 			Status: "completed", Conclusion: "success", Event: "pull_request", HeadSHA: p.HeadRefOid, CreatedAt: at(12 * time.Hour)})
 	}
