@@ -179,6 +179,12 @@ func (w *Workflow) refire(app workflow.App, pr *model.PR, wh string, id int64) {
 	if !workflow.PostGuard(app, w.cfg.ReleaseNowDispatchEvent) {
 		return
 	}
+	// the command isn't pinned to a commit: the lane releases whatever the
+	// head is when it reads the comment, so a head that moved since the
+	// row was read, or can't be read, fires nothing
+	if !workflow.HeadStillForCommand(app, pr, w.cfg.ReleaseNowDispatchEvent) {
+		return
+	}
 	app.Flash(fmt.Sprintf("firing %s on %s...", w.cfg.ReleaseNowDispatchEvent, target))
 	if err := app.GH().Dispatch(app.Context(), target, w.cfg.ReleaseNowDispatchEvent, payload); err != nil {
 		if ghapi.Ambiguous(err) {
