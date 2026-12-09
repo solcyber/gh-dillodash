@@ -37,7 +37,8 @@ var (
 func pr(repo model.Repo, n int, title, author string, draft bool) *model.PR {
 	p := &model.PR{Repo: repo, Number: n, Title: title, IsDraft: draft, State: "OPEN",
 		HeadRefName: "feature-" + author, BaseRefName: "main", HeadRefOid: strings.Repeat("a", 40),
-		CreatedAt: t0, UpdatedAt: t0, Additions: 10, Deletions: 2, ChangedFiles: 1}
+		CreatedAt: t0, UpdatedAt: t0, Additions: 10, Deletions: 2, ChangedFiles: 1,
+		ReviewRequests: &model.ReviewRequests{}} // read, none pending
 	p.Author.Login = author
 	p.Body = "## Summary\n\nA change by " + author + ".\n\n```hcl\nresource \"x\" \"y\" {}\n```\n"
 	return p

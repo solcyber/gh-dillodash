@@ -216,6 +216,12 @@ type OpinionatedReviews struct {
 	Nodes []Review `json:"nodes"`
 }
 
+// ReviewRequests is reviewRequests { totalCount }: the review requests
+// still pending (a person or team asked, no review from them since).
+type ReviewRequests struct {
+	TotalCount int `json:"totalCount"`
+}
+
 // MergeCommit is mergeCommit { oid }.
 type MergeCommit struct {
 	Oid string `json:"oid"`
@@ -258,9 +264,12 @@ type PR struct {
 	// LatestReviews is latestReviews: each reviewer's newest review,
 	// DISMISSED ones included (latestOpinionatedReviews leaves those out).
 	LatestReviews OpinionatedReviews `json:"latestReviews"`
-	Commits       Commits            `json:"commits"`
-	Comments      Comments           `json:"comments"`
-	Reviews       Reviews            `json:"reviews"`
+	// ReviewRequests counts the pending review requests (list and
+	// detail queries; zero from the release query, which doesn't read it).
+	ReviewRequests *ReviewRequests `json:"reviewRequests"`
+	Commits        Commits         `json:"commits"`
+	Comments       Comments        `json:"comments"`
+	Reviews        Reviews         `json:"reviews"`
 
 	// ApprovalAhead is how many commits the head is ahead of a stale
 	// approval's commit (a compare call fills it; 0 = not known).

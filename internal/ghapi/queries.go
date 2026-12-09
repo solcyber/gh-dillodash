@@ -41,9 +41,10 @@ fragment ListRepo on Repository {
 ` + listPRFragment
 
 // listPRFragment is a list row's PR: the review state (each approval's
-// commit, so a stale one shows; latestReviews for a dismissed one), the
-// merge state, and the head commit's check rollup. The repo-list query
-// and the review-request search both read it.
+// commit, so a stale one shows; latestReviews for a dismissed one; the
+// count of review requests pending), the merge state, and the head
+// commit's check rollup. The repo-list query and the review-request
+// search both read it.
 const listPRFragment = `
 fragment ListPR on PullRequest {
   number title isDraft reviewDecision updatedAt createdAt headRefName
@@ -57,6 +58,7 @@ fragment ListPR on PullRequest {
   latestReviews(first: 20) {
     nodes { author { login } state submittedAt }
   }
+  reviewRequests { totalCount }
   commits(last: 1) {
     nodes {
       commit {
@@ -242,6 +244,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       latestReviews(first: 20) {
         nodes { author { login } state submittedAt }
       }
+      reviewRequests { totalCount }
       comments(last: 100) {
         totalCount
         nodes { databaseId author { login } createdAt body }

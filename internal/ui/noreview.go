@@ -45,6 +45,9 @@ type noReviewCache struct {
 	mu      sync.Mutex
 	paths   map[string]ghapi.ChangedPaths // "owner/name#N" -> its last read
 	verdict map[string]bool               // noReviewKey -> no review owed
+	// blocked: the verdicts whose PR GitHub blocked, for checks still
+	// running only, when the veto let them stand
+	blocked map[string]bool
 }
 
 func noReviewPRKey(pr *model.PR) string {
@@ -57,12 +60,15 @@ func noReviewKey(pr *model.PR) string {
 	return noReviewPRKey(pr) + "@" + pr.BaseRefName + "@" + pr.HeadRefOid
 }
 
-// noReviewCandidate: an open, ready PR GitHub gives no verdict on and
-// nobody asked to change. Only these are worked out.
+// noReviewCandidate: an open, ready PR GitHub gives no verdict on,
+// nobody asked to change and nobody has a review request pending on
+// (whoever asked wants that review, whatever CODEOWNERS says). Only
+// these are worked out.
 func noReviewCandidate(pr *model.PR) bool {
 	return pr != nil && (pr.State == "" || pr.State == "OPEN") && !pr.IsDraft &&
 		pr.ReviewDecision == "" && pr.BaseRefName != "" && pr.HeadRefOid != "" &&
-		pr.ReadInPart == "" && changesRequestedBy(pr) == ""
+		pr.ReadInPart == "" && changesRequestedBy(pr) == "" &&
+		pr.ReviewRequests != nil && pr.ReviewRequests.TotalCount == 0 // unread is a doubt
 }
 
 type noReviewBranch struct {
@@ -72,12 +78,14 @@ type noReviewBranch struct {
 
 // read works out, for every candidate in prs in one of repos (the
 // repos whose every PR is listed: a PR found by a review request was
-// asked of someone, so it is no candidate), whether it needs a review;
-// is then answers from what it found, and veto takes back what GitHub's
-// merge state contradicts. It only reads the PRs, so it runs beside the
-// workflows. Advisory: anything it can't read leaves the PR as needing
-// a review.
-func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.PR, repos []model.Repo) {
+// asked of someone, so it is no candidate), whether it needs a review,
+// and returns the verdicts unpublished: veto takes back what GitHub's
+// merge state contradicts and only then publishes them for is. The
+// screen reads the cache while a refresh runs, so a verdict published
+// here would undo the last veto until this refresh's ran. It only reads
+// the PRs, so it runs beside the workflows. Advisory: anything it can't
+// read leaves the PR as needing a review.
+func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.PR, repos []model.Repo) map[string]bool {
 	watched := map[model.Repo]bool{}
 	for _, r := range repos {
 		watched[r] = true
@@ -102,7 +110,6 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 	}
 	defer func() {
 		c.mu.Lock()
-		c.verdict = verdict
 		// the paths kept are the PRs in view, no more
 		for k := range c.paths {
 			if !inView[k] {
@@ -112,7 +119,7 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 		c.mu.Unlock()
 	}()
 	if len(cands) == 0 {
-		return
+		return verdict
 	}
 	// the rules, then the CODEOWNERS of the branches whose rules ask
 	// for a code owner, no approvals and no reviewers by file pattern
@@ -137,7 +144,7 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 	}
 	wg.Wait()
 	if len(usable) == 0 {
-		return
+		return verdict
 	}
 	// the changed paths of the candidates on those branches not yet read
 	// for their head and base
@@ -194,6 +201,7 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 			verdict[noReviewKey(pr)] = true
 		}
 	}
+	return verdict
 }
 
 // readOwners reads and parses the CODEOWNERS in force on branch b: the
@@ -220,25 +228,32 @@ func readOwners(ctx context.Context, gh ghapi.Client, b noReviewBranch) *codeown
 	return nil
 }
 
-// veto takes back the verdict of a PR GitHub blocks for anything but
-// required checks still running: a code owner's review it asks for, or
-// a block nothing here can name (the rules say a check failed, or name
-// nothing). That over-vetoes (a red check, an unsigned commit), and an
-// over-veto only puts the PR back among the reviews. It runs once the
-// refresh's blocked reasons are set, so every copy of the PR (the
-// list's, the detail's) gets the same answer from is.
-func (c *noReviewCache) veto(prs []*model.PR) {
+// veto takes back from verdict (read's) the PRs GitHub blocks for
+// anything but required checks still running: a code owner's review it
+// asks for, or a block nothing here can name (the rules say a check
+// failed, or name nothing). That over-vetoes (a red check, an unsigned
+// commit), and an over-veto only puts the PR back among the reviews.
+// Then it publishes what is left for is. It runs once the refresh's
+// blocked reasons are set, so every copy of the PR (the list's, the
+// detail's) gets the same answer from is.
+func (c *noReviewCache) veto(prs []*model.PR, verdict map[string]bool) {
 	if c == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	blocked := map[string]bool{}
 	for _, pr := range prs {
-		if !strings.EqualFold(pr.MergeStateStatus, "BLOCKED") || !pr.BlockedRunningSince.IsZero() {
+		if !strings.EqualFold(pr.MergeStateStatus, "BLOCKED") {
 			continue
 		}
-		delete(c.verdict, noReviewKey(pr))
+		if !pr.BlockedRunningSince.IsZero() {
+			blocked[noReviewKey(pr)] = true
+			continue
+		}
+		delete(verdict, noReviewKey(pr))
 	}
+	c.mu.Lock()
+	c.verdict, c.blocked = verdict, blocked
+	c.mu.Unlock()
 }
 
 // is reports whether pr needs no review: the last refresh worked it out
@@ -249,7 +264,14 @@ func (c *noReviewCache) is(pr *model.PR) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.verdict[noReviewKey(pr)]
+	key := noReviewKey(pr)
+	// a copy read since (a detail, a set approve's read) that GitHub now
+	// blocks, when the refresh's copy was not blocked: the veto never saw
+	// that block, so it counts as a review owed
+	if strings.EqualFold(pr.MergeStateStatus, "BLOCKED") && !c.blocked[key] {
+		return false
+	}
+	return c.verdict[key]
 }
 
 // noAutoMergeSince is when a PR's wait for auto-merge began: when it
