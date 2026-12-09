@@ -286,12 +286,10 @@ func (w *Workflow) mergePromotion(app workflow.App, c *Change) {
 		app.Refresh(true)
 		return
 	}
-	// the merge is pinned to the head the row showed: a push between the
-	// confirm and the merge makes GitHub refuse it
-	head := c.Promo.HeadRefOid
-	if head == "" {
-		head = pr.HeadRefOid
-	}
+	// the merge is pinned to the head the row showed (the one just read,
+	// whole): a push between the confirm and the merge makes GitHub
+	// refuse it
+	head := pr.HeadRefOid
 	if pr.BaseRefName != w.cfg.Stage() {
 		// retargeted since the list read it: a merge now lands elsewhere
 		app.Notice(fmt.Sprintf("#%d merges into %s now, not %s — nothing merged; r refreshes", n, text.OrQ(pr.BaseRefName), w.cfg.Stage()))
