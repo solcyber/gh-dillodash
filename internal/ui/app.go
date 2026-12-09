@@ -469,6 +469,21 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 	}
 	page := max(1, m.layoutH()-4)
 	app := &lockedApp{m: m}
+	if view == ViewList && k.Rune == keymap.Approve && len(m.marks) > 0 {
+		// A with marks approves the marked PRs, wherever the cursor is
+		// (before the list's own A, a release row's)
+		if m.listOnly {
+			m.notice(m.workflowsHeld())
+			return nil
+		}
+		if why := m.heldForRead(); why != "" {
+			m.notice(why)
+			return nil
+		}
+		marks := m.markSnapshot()
+		m.runAction(func() { m.doSetApprove(app, marks) })
+		return nil
+	}
 	if b := lookup(view, k); b != nil && b.Do != nil {
 		if b.Acts && m.listOnly && k.Rune != 'U' {
 			m.notice(m.workflowsHeld())
@@ -655,6 +670,11 @@ func doClearFilter(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	if m.filter != "" {
 		m.filter = ""
 		m.refilter()
+		return nil
+	}
+	if n := len(m.marks); n > 0 {
+		m.marks = nil
+		m.setStatus(fmt.Sprintf("cleared %d mark(s)", n))
 	}
 	return nil
 }

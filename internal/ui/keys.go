@@ -77,7 +77,9 @@ var bindings = []binding{
 		Help: "/  filter (live)", Doc: "filter, live as you type: words match the number, title, author, labels and a workflow's own text (a stack, a repo); the cursor keeps its row while it matches, else goes to the first match, and Esc in the prompt puts it back where it was", Do: doFilter},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(':')}, Bar: ":", Label: "go to #", Group: "any", Prio: 20, Do: doGoto}, // the chip; the "any" row below documents it
 	{Views: []string{ViewList}, Keys: []widgets.Key{K("esc")}, Group: "list",
-		Help: "esc  clear the filter", Doc: "clear the filter (Esc never quits: a stray escape from an Alt chord must not close the dashboard)", Do: doClearFilter},
+		Help: "esc  clear the filter, then the marks", Doc: "clear the filter; with no filter, clear the marks (Esc never quits: a stray escape from an Alt chord must not close the dashboard)", Do: doClearFilter},
+	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.Mark)}, Bar: keymap.S(keymap.Mark), Label: "mark", Group: "list", Prio: 88, offer: (*Model).offerMark,
+		Help: "m  mark a PR for a set approve", Doc: "mark the selected PR at the head on screen (`m` again unmarks it); with marks, `A` in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain `/approve` before it. A PR that needs a question (a destroy count, a reason, a choice of plans), moved since it was marked, or needs no review is left out with why and stays marked; a release can't be marked (its own `A` approves its set)", Do: doMark},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.ShowApproved)}, Bar: keymap.S(keymap.ShowApproved), Label: "approved", Group: "list", Prio: 65,
 		Help: "s  show PRs approved by others", Doc: "show / hide PRs others approved (issues are always all shown)", Do: doShowAll},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.Deploys)}, Bar: keymap.S(keymap.Deploys), Label: "approve deploys", Group: "list", Prio: 30, Acts: true, when: (*Model).providesDeploys, offer: (*Model).offerDeploysList,

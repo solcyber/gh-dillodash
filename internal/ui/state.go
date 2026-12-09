@@ -194,6 +194,9 @@ type Model struct {
 	ciClusters map[model.Ident]model.CICluster
 
 	approvedByMe map[model.Ident]string // ident -> head SHA at the time
+	// marks are the PRs m marked for a set approve: ident -> the head
+	// on screen when it was marked (setapprove.go)
+	marks map[model.Ident]string
 	// orgShort: the last refresh's org search fell short (cut short or
 	// failed), so this one reads the requested repos beside it
 	orgShort bool

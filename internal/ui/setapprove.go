@@ -1,0 +1,315 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/solcyber/gh-dillodash/internal/keymap"
+	"github.com/solcyber/gh-dillodash/internal/model"
+	"github.com/solcyber/gh-dillodash/internal/widgets"
+	"github.com/solcyber/gh-dillodash/internal/workflow"
+)
+
+// A set approve: m marks PR rows in the list, each at the head on
+// screen; A with marks approves exactly the marked PRs in one confirm.
+// Each member gets what A would post on it with nothing to ask: a review
+// pinned to the marked head, and on a terraform PR the plain /approve
+// before it. Anything that needs a question (a destroy count, a reason,
+// a choice) is left out with why, and so is a PR whose head moved since
+// it was marked: its mark stays, and m on the new head takes it again.
+
+// marked is one mark: the PR as listed and the head it was marked at.
+type marked struct {
+	id     model.Ident
+	sha    string
+	listed *model.PR
+}
+
+// markRefusal is why pr can't be marked, "" when it can.
+func (m *Model) markRefusal(pr *model.PR) string {
+	switch {
+	case pr.State != "" && pr.State != "OPEN":
+		return "it is " + strings.ToLower(pr.State)
+	case pr.IsDraft:
+		return "a draft — GitHub refuses reviews on drafts"
+	case m.me != "" && strings.EqualFold(pr.Author.Login, m.me):
+		return "you authored it"
+	case pr.HeadRefOid == "":
+		return "its head isn't read yet"
+	case m.wf.ReleaseShaped(pr):
+		return "a release — its own " + keymap.S(keymap.Approve) + " approves it with its set"
+	case m.noReview.is(pr):
+		return "it needs no review"
+	}
+	return ""
+}
+
+// doMark is m in the list: mark the selected PR at its head, or unmark it.
+func doMark(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
+	row, ok := m.Selected()
+	pr, isPR := row.Item.(*model.PR)
+	if !ok || row.Kind != "pr" || !isPR || pr == nil {
+		m.notice("m marks a PR row; " + keymap.S(keymap.Approve) + " then approves the marked PRs together")
+		return nil
+	}
+	where := m.where(m.repoOf(pr), pr.Number)
+	id := pr.Ident()
+	if _, on := m.marks[id]; on {
+		delete(m.marks, id)
+		m.setStatus(fmt.Sprintf("unmarked %s — %s", where, m.markCount()))
+		return nil
+	}
+	if why := m.markRefusal(pr); why != "" {
+		m.notice(fmt.Sprintf("%s can't be marked: %s", where, why))
+		return nil
+	}
+	if m.marks == nil {
+		m.marks = map[model.Ident]string{}
+	}
+	m.marks[id] = pr.HeadRefOid
+	m.setStatus(fmt.Sprintf("marked %s at %s — %s", where, model.ShortSHA(pr.HeadRefOid), m.markCount()))
+	return nil
+}
+
+func (m *Model) markCount() string {
+	switch n := len(m.marks); n {
+	case 0:
+		return "nothing marked"
+	case 1:
+		return "1 marked; " + keymap.S(keymap.Approve) + " approves it"
+	default:
+		return fmt.Sprintf("%d marked; %s approves them together", n, keymap.S(keymap.Approve))
+	}
+}
+
+// offerMark names m's chip: the count while anything is marked.
+func (m *Model) offerMark() (string, bool) {
+	if n := len(m.marks); n > 0 {
+		return fmt.Sprintf("mark · %d marked, %s approves", n, keymap.S(keymap.Approve)), true
+	}
+	row, ok := m.Selected()
+	if pr, isPR := row.Item.(*model.PR); ok && row.Kind == "pr" && isPR && pr != nil && m.markRefusal(pr) == "" {
+		return "mark", true
+	}
+	return "", false
+}
+
+// markOf is the head pr was marked at: "" when it isn't marked.
+func (m *Model) markOf(pr *model.PR) string {
+	if pr == nil {
+		return ""
+	}
+	return m.marks[pr.Ident()]
+}
+
+// pruneMarks drops the marks of PRs no longer listed (merged, closed, or
+// out of the list): it runs once a refresh landed whole.
+func (m *Model) pruneMarks() {
+	if len(m.marks) == 0 || !m.fullyLoaded {
+		return
+	}
+	open := make(map[model.Ident]bool, len(m.allPRs))
+	for _, p := range m.allPRs {
+		if p.State == "" || p.State == "OPEN" {
+			open[p.Ident()] = true
+		}
+	}
+	for id := range m.marks {
+		if !open[id] {
+			delete(m.marks, id)
+		}
+	}
+}
+
+// markSnapshot is the marks in list order, each with a copy of its row,
+// for the action goroutine.
+func (m *Model) markSnapshot() []marked {
+	byID := map[model.Ident]*model.PR{}
+	var order []model.Ident
+	for _, p := range m.allPRs {
+		if _, on := m.marks[p.Ident()]; on {
+			byID[p.Ident()] = p
+			order = append(order, p.Ident())
+		}
+	}
+	out := make([]marked, 0, len(order))
+	for _, id := range order {
+		c := clonePRList([]*model.PR{byID[id]})[0]
+		out = append(out, marked{id: id, sha: m.marks[id], listed: c})
+	}
+	return out
+}
+
+// unmark drops one mark (lock taken): the PR was approved.
+func (a *lockedApp) unmark(id model.Ident) {
+	defer a.lock()()
+	delete(a.m.marks, id)
+}
+
+// setMember is one PR of a set approve: what posts on it.
+type setMember struct {
+	id    model.Ident
+	where string
+	pr    *model.PR // read again just now, at the marked head
+	item  workflow.SetItem
+	owner workflow.SetApprover // nil: a review alone
+}
+
+// desc is the member's line in the confirm.
+func (s setMember) desc() string {
+	switch {
+	case s.item.Command != "" && s.item.Reviewed:
+		return fmt.Sprintf("%s (your review stands) · %s", s.item.Command, s.item.Note)
+	case s.item.Command != "":
+		return fmt.Sprintf("%s + review · %s", s.item.Command, s.item.Note)
+	case s.item.Note != "":
+		return "review · " + s.item.Note
+	}
+	return "review"
+}
+
+// doSetApprove approves the marked PRs (the action goroutine).
+func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
+	if !workflow.StaleGate(app, "approve") {
+		return
+	}
+	var members []setMember
+	var left []string
+	app.Flash(fmt.Sprintf("reading the %d marked PRs again...", len(marks)))
+	for _, mk := range marks {
+		repo := m.repoOf(mk.listed)
+		where := m.where(repo, mk.id.Number)
+		out := func(why string) { left = append(left, where+" ("+why+")") }
+		if cfg := app.Config(); cfg != nil && !cfg.GitHub.WriteAllowed(repo) {
+			out("not in [github] allowed_repos")
+			continue
+		}
+		pr, err := m.fetchPRDetail(m.ctx, repo, mk.id.Number, mk.listed)
+		if err != nil {
+			out("couldn't read it: " + err.Error())
+			continue
+		}
+		if model.ShaMoved(mk.sha, pr.HeadRefOid) {
+			out(fmt.Sprintf("moved from %s to %s since you marked it — read it, then m it again", model.ShortSHA(mk.sha), model.ShortSHA(pr.HeadRefOid)))
+			continue
+		}
+		if why := m.markRefusal(pr); why != "" {
+			out(why)
+			continue
+		}
+		item, owner, why := m.wf.SetItem(app, pr, mk.listed)
+		if why != "" {
+			out(why)
+			continue
+		}
+		if owner == nil && app.IApproved(pr) {
+			out("already approved by you for this head")
+			continue
+		}
+		members = append(members, setMember{id: mk.id, where: where, pr: pr, item: item, owner: owner})
+	}
+	if len(members) == 0 {
+		app.Notice("nothing approved — every marked PR is left out: " + strings.Join(left, "; "))
+		return
+	}
+	for _, s := range members {
+		if s.item.Command != "" {
+			// the bot accepts the command only from an approver
+			if !workflow.PostGuard(app, s.item.What) {
+				return
+			}
+			break
+		}
+	}
+	var q strings.Builder
+	fmt.Fprintf(&q, "approve these %d as %s?\n", len(members), m.me)
+	for i, s := range members {
+		fmt.Fprintf(&q, "  %d. %s at %s — %s\n", i+1, s.where, model.ShortSHA(s.pr.HeadRefOid), s.desc())
+	}
+	for _, l := range left {
+		fmt.Fprintf(&q, "  left out: %s\n", l)
+	}
+	q.WriteString("Each review is pinned to the head shown.")
+	for _, s := range members {
+		if s.item.Command == "" {
+			workflow.PrimeHead(app, s.pr) // pinned: its head is read while the question is
+		}
+	}
+	if !app.Confirm(q.String()) {
+		for _, s := range members {
+			workflow.ForgetHead(s.pr)
+		}
+		app.Notice("set approve canceled")
+		return
+	}
+	var done, notes []string
+	stop := func(i int, what string) {
+		var rest []string
+		for _, s := range members[i+1:] {
+			rest = append(rest, s.where)
+		}
+		msg := fmt.Sprintf("approved %d of %d", len(done), len(members))
+		if len(done) > 0 {
+			msg += " (" + strings.Join(done, ", ") + ")"
+		}
+		msg += "; " + what
+		if len(rest) > 0 {
+			msg += "; not posted: " + strings.Join(rest, ", ") + " — still marked, " + keymap.S(keymap.Approve) + " tries them again"
+		}
+		app.Fail(msg)
+		app.Refresh(true)
+	}
+	for i, s := range members {
+		what := "approval"
+		if s.item.Command != "" {
+			what = s.item.What
+		}
+		if !workflow.HeadStill(app, s.pr, what) {
+			stop(i, s.where+" moved since you marked it, nothing posted on it")
+			return
+		}
+		if s.item.Command != "" {
+			if _, unsure, err := workflow.Post(app, s.pr.Repo, s.pr.Number, s.item.Command); err != nil {
+				if unsure {
+					stop(i, fmt.Sprintf("%s on %s may have posted (%s) — check its thread before posting it again", what, s.where, err))
+				} else {
+					stop(i, fmt.Sprintf("%s on %s NOT posted: %s", what, s.where, err))
+				}
+				return
+			}
+			app.MarkApproved(s.pr)
+			app.unmark(s.id)
+			var rerr error
+			if !s.item.Reviewed {
+				rerr = m.gh.Approve(m.ctx, s.pr.Repo, s.pr.Number, "", s.pr.HeadRefOid)
+			}
+			s.owner.SetPosted(app, s.pr, s.item, rerr)
+			if rerr != nil {
+				notes = append(notes, fmt.Sprintf("%s: review approval failed (%s) — A on it offers it again", s.where, rerr))
+			}
+			done = append(done, s.where)
+			continue
+		}
+		if err := m.gh.Approve(m.ctx, s.pr.Repo, s.pr.Number, "", s.pr.HeadRefOid); err != nil {
+			stop(i, fmt.Sprintf("review approval of %s failed: %s", s.where, err))
+			return
+		}
+		app.MarkApproved(s.pr)
+		app.unmark(s.id)
+		done = append(done, s.where)
+	}
+	msg := fmt.Sprintf("approved %d as %s: %s", len(done), m.me, strings.Join(done, ", "))
+	if len(left) > 0 {
+		msg += fmt.Sprintf("; %d left out, still marked", len(left))
+	}
+	if len(notes) > 0 {
+		msg += "; " + strings.Join(notes, "; ")
+		app.Notice(msg)
+	} else {
+		app.OK(msg)
+	}
+	app.Celebrate(len(done) > 1)
+	app.Refresh(true)
+}

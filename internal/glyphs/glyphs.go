@@ -52,7 +52,7 @@ var common = map[string]string{
 }
 
 var nerd = merge(common, map[string]string{
-	"logo": "", "pr": "", "draft": "", "issue": "",
+	"logo": "", "pr": "", "draft": "", "issue": "", "marked": "",
 	"queued": "", "window": "", "pass": "",
 	"fail": "", "wait": "",
 	"skip": "", "unknown": "", "comment": "",
@@ -80,7 +80,7 @@ var nerd = merge(common, map[string]string{
 })
 
 var unicodeSet = merge(common, map[string]string{
-	"logo": "◈", "pr": "◆", "draft": "◇", "issue": "●",
+	"logo": "◈", "pr": "◆", "draft": "◇", "issue": "●", "marked": "▣",
 	"queued": "◷", "window": "◷", "pass": "√", "fail": "×", "wait": "◦",
 	"skip": "−", "unknown": "?", "comment": "≡", "person": "@",
 	"branch": "»", "clock": "◷", "rev": "↺", "attend": "◉",
@@ -102,7 +102,7 @@ var unicodeSet = merge(common, map[string]string{
 
 // ascii leaves decorative icons out ("") rather than invent letters.
 var ascii = map[string]string{
-	"logo": "#", "pr": "P", "draft": "d", "issue": "i", "queued": "q",
+	"logo": "#", "pr": "P", "draft": "d", "issue": "i", "marked": "*", "queued": "q",
 	"window": "",
 	"pass":   "+", "fail": "x", "wait": ".", "skip": "-", "unknown": "?",
 	"comment": "c", "person": "@", "branch": "", "clock": "", "rev": "r",
@@ -267,7 +267,7 @@ func All(set Set) map[string]string {
 
 // reportNames is the order the --glyph-test table lists the status icons.
 var reportNames = []string{
-	"logo", "pr", "draft", "issue", "queued", "pass", "fail", "wait",
+	"logo", "pr", "draft", "issue", "marked", "queued", "pass", "fail", "wait",
 	"skip", "unknown", "comment", "person", "branch", "clock", "rev",
 	"attend", "live", "nochange", "applied", "dead", "shield", "warn",
 	"search", "filter", "sync", "file.added", "file.removed",

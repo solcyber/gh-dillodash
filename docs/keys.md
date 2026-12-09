@@ -14,7 +14,8 @@
 | files | enter / `l` | that file's diff in-app (`l` and → too) |
 | list | `n` / `N` | the cursor to the next (`N`: previous) row that is your move, in its own section: a deploy that waits on you, a release or a review to approve, a promotion of yours to merge (the bar shows it while one is; the hint line names where it goes) |
 | list | `/` | filter, live as you type: words match the number, title, author, labels and a workflow's own text (a stack, a repo); the cursor keeps its row while it matches, else goes to the first match, and Esc in the prompt puts it back where it was |
-| list | esc | clear the filter (Esc never quits: a stray escape from an Alt chord must not close the dashboard) |
+| list | esc | clear the filter; with no filter, clear the marks (Esc never quits: a stray escape from an Alt chord must not close the dashboard) |
+| list | `m` | mark the selected PR at the head on screen (`m` again unmarks it); with marks, `A` in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain `/approve` before it. A PR that needs a question (a destroy count, a reason, a choice of plans), moved since it was marked, or needs no review is left out with why and stays marked; a release can't be marked (its own `A` approves its set) |
 | list | `s` | show / hide PRs others approved (issues are always all shown) |
 | list | `D` | approve the deployments waiting on the selected merged PR, or on the selected waiting run (the bar shows it while `release_pr`, `waiting_runs` or `promote` is on) |
 | list | `x` | the Actions runs of the selected row (a release's run, a waiting run, the runs on a PR's commit): read a job's log in `$PAGER` (`X` re-runs, cancels or rejects) |
