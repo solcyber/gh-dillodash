@@ -45,6 +45,10 @@ func (m *Model) decision(pr *model.PR, listed *model.PR) (label, style string, n
 		}
 		return model.LabelStuck, style, mine && s.AuthorAction(), false
 	}
+	if m.noReview.is(pr) && !pr.MyApprovalStands(m.me) {
+		// nobody owes it a review: not the viewer's move, not done
+		return model.LabelNoReview, model.ChipForLabel[model.LabelNoReview], false, false
+	}
 	label = model.DecisionLabel(pr, m.me, local)
 	style = model.ChipForLabel[label]
 	if style == "" {
@@ -178,10 +182,20 @@ func (m *Model) refilter() {
 			}
 		}
 	}
+	// a PR nobody owes a review sits in its own section further down:
+	// it is no one's to read, only to see merge
+	var review, noReview []*model.PR
+	for _, p := range m.prs {
+		if m.noReview.is(p) && !p.MyApprovalStands(m.me) && !m.localApproved(p) {
+			noReview = append(noReview, p)
+		} else {
+			review = append(review, p)
+		}
+	}
 	var rows []workflow.Row
-	if len(m.prs) > 0 {
-		rows = append(rows, workflow.Row{Kind: "header", Item: fmt.Sprintf("pull requests (%d)", len(m.prs))})
-		for _, p := range m.prs {
+	if len(review) > 0 {
+		rows = append(rows, workflow.Row{Kind: "header", Item: fmt.Sprintf("pull requests (%d)", len(review))})
+		for _, p := range review {
 			rows = append(rows, workflow.Row{Kind: "pr", Item: p})
 		}
 	}
@@ -196,6 +210,12 @@ func (m *Model) refilter() {
 		}
 	}
 	rows = append(rows, m.wf.Sections(m, terms, m.me)...)
+	if len(noReview) > 0 {
+		rows = append(rows, workflow.Row{Kind: "header", Item: fmt.Sprintf("%s (%d)", noReviewHeader, len(noReview))})
+		for _, p := range noReview {
+			rows = append(rows, workflow.Row{Kind: "pr", Item: p})
+		}
+	}
 	m.issuesListed = len(issues)
 	if len(issues) > 0 {
 		rows = append(rows, workflow.Row{Kind: "header", Item: fmt.Sprintf("issues (%d)", len(issues))})
@@ -675,7 +695,11 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		// a workflow's second chip goes after the title while it leaves
 		// the title 16 cells; the suffix shares what is left
 		var note []text.Seg
-		if nl, ns := m.wf.ChipNote(item, nil); nl != "" {
+		nl, ns := m.wf.ChipNote(item, nil)
+		if nl == "" && label == model.LabelNoReview {
+			nl, ns = noReviewNote(item)
+		}
+		if nl != "" {
 			if n := append([]text.Seg{text.S(" ", "text")}, scenes.Chip(nl, ns)...); text.SegsWidth(n) <= room-16 {
 				note = n
 				room -= text.SegsWidth(n)

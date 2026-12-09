@@ -67,6 +67,12 @@ func (m *Model) prTurn(pr *model.PR) workflow.Turn {
 	switch {
 	case pr.IsDraft:
 		return workflow.Others(author + " (draft)")
+	case label == model.LabelNoReview:
+		// nobody's review: GitHub merges it, or its author arms that
+		if pr.AutoMerge != nil {
+			return workflow.Others("auto-merge")
+		}
+		return workflow.Others(author + " to arm auto-merge")
 	case mine && needsYou && label == model.LabelStuck:
 		why := model.StuckOf(pr, nil, m.me).Reason
 		if why == "" {

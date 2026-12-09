@@ -178,7 +178,8 @@ type Model struct {
 	clockLoc        *clock.Local  // the header clock's second zone; nil: no clock
 	backoff         ghapi.Backoff // the refresh loop's failure cadence and GitHub's wall
 	ci              *ghapi.CIFallback
-	ahead           *aheadCache // commits a head is ahead of a stale approval
+	ahead           *aheadCache    // commits a head is ahead of a stale approval
+	noReview        *noReviewCache // the PRs GitHub merges with no review (noreview.go)
 	// listOnly: the first load's list is on screen but the rest of that
 	// refresh (workflows, CI) has not landed; the keys that act wait
 	// issuesListed is the issues section's count (the summary says the
@@ -369,6 +370,7 @@ func New(ctx context.Context, o Options) *Model {
 		ciClusters:      map[model.Ident]model.CICluster{},
 		approvedByMe:    map[model.Ident]string{},
 		ahead:           &aheadCache{},
+		noReview:        &noReviewCache{},
 		users:           map[model.Repo][]model.Actor{},
 		glide:           map[string]glideEntry{},
 		wfState:         map[string]any{},
