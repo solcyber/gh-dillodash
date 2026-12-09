@@ -206,6 +206,11 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 			for _, i := range labelled {
 				if i != nil && ManifestAuthor(i.Author.Login, w.cfg, w.bots) {
 					st.Issues = append(st.Issues, i)
+					if n, read := i.Comments.TotalCount, len(i.Comments.Nodes); n > read {
+						// attendance and who posted what come from these
+						// comments: an early one unread can refuse a command
+						warns = append(warns, fmt.Sprintf("maintenance window: %s#%d read %d of %d comments — an early /attend may not count", i.Repo.Name, i.Number, read, n))
+					}
 				}
 			}
 			st.Manifests = ParseManifests(st.Issues, w.cfg)

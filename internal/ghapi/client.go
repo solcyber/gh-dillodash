@@ -524,21 +524,27 @@ func (c *GitHub) doH(ctx context.Context, method, rawURL string, payload any, ac
 	if payload != nil {
 		b, err := json.Marshal(payload)
 		if err != nil {
-			return nil, nil, &Error{Method: method, URL: rawURL, Message: "bad request body: " + err.Error()}
+			return nil, nil, &Error{Method: method, URL: rawURL, Message: "bad request body: " + err.Error(), NotSent: true}
 		}
 		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
-		return nil, nil, &Error{Method: method, URL: rawURL, Message: "bad request: " + err.Error()}
+		return nil, nil, &Error{Method: method, URL: rawURL, Message: "bad request: " + err.Error(), NotSent: true}
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
+	// a context already ended goes no further: acquire picks a free slot
+	// or the ended context at random, and Do would then fail unsent
+	if err := ctx.Err(); err != nil {
+		return nil, nil, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err), NotSent: true}
+	}
 	if err := c.acquire(ctx); err != nil {
-		return nil, nil, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err)}
+		// still waiting for a slot: nothing went out
+		return nil, nil, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err), NotSent: true}
 	}
 	defer c.release()
 	if t := served(ctx); t != nil {
