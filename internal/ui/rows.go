@@ -186,7 +186,9 @@ func (m *Model) refilter() {
 	// it is no one's to read, only to see merge
 	var review, noReview []*model.PR
 	for _, p := range m.prs {
-		if m.noReview.is(p) && !p.MyApprovalStands(m.me) && !m.localApproved(p) {
+		// the row's own chip decides, so the section and the chip agree
+		// (a workflow's chip or a stuck approval outranks no review)
+		if label, _, _, _ := m.decision(p, nil); label == model.LabelNoReview {
 			noReview = append(noReview, p)
 		} else {
 			review = append(review, p)

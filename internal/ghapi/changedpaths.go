@@ -17,8 +17,10 @@ const changedPathsChunk = 10
 
 // ChangedPaths is one PR's changed paths as one read saw them.
 type ChangedPaths struct {
-	// Head is the commit the paths are for.
+	// Head and Base are the commit and the base branch the paths are
+	// for: a retargeted PR keeps its head and changes its diff.
 	Head string
+	Base string
 	// Total counts every changed file, read or not.
 	Total int
 	// Paths are the first PathsMax changed paths.
@@ -40,7 +42,7 @@ func changedPathsQuery(k int) string {
 	var vars, fields strings.Builder
 	for i := range k {
 		fmt.Fprintf(&vars, ", $x%d: Int!", i)
-		fmt.Fprintf(&fields, "    q%d: pullRequest(number: $x%d) { headRefOid files(first: %d) { totalCount nodes { path changeType } } }\n", i, i, PathsMax)
+		fmt.Fprintf(&fields, "    q%d: pullRequest(number: $x%d) { headRefOid baseRefName files(first: %d) { totalCount nodes { path changeType } } }\n", i, i, PathsMax)
 	}
 	return "query($owner: String!, $name: String!" + vars.String() + ") {\n  " + rateLimitField +
 		"\n  p0: repository(owner: $owner, name: $name) {\n" + fields.String() + "  }\n}\n"
@@ -58,7 +60,7 @@ func (c *GitHub) ChangedPaths(ctx context.Context, repo model.Repo, nums []int) 
 		for i, n := range chunk {
 			vars[fmt.Sprintf("x%d", i)] = n
 		}
-		data, _, err := c.graphql(ctx, changedPathsQuery(len(chunk)), vars)
+		data, errs, err := c.graphql(ctx, changedPathsQuery(len(chunk)), vars)
 		if err != nil {
 			if first == nil {
 				first = err
@@ -69,10 +71,11 @@ func (c *GitHub) ChangedPaths(ctx context.Context, repo model.Repo, nums []int) 
 			continue
 		}
 		var byAlias map[string]*struct {
-			HeadRefOid string `json:"headRefOid"`
-			Files      *struct {
+			HeadRefOid  string `json:"headRefOid"`
+			BaseRefName string `json:"baseRefName"`
+			Files       *struct {
 				TotalCount int `json:"totalCount"`
-				Nodes      []struct {
+				Nodes      []*struct {
 					Path       string `json:"path"`
 					ChangeType string `json:"changeType"`
 				} `json:"nodes"`
@@ -84,13 +87,25 @@ func (c *GitHub) ChangedPaths(ctx context.Context, repo model.Repo, nums []int) 
 			}
 			continue
 		}
+	pr:
 		for i, n := range chunk {
-			p := byAlias[fmt.Sprintf("q%d", i)]
-			if p == nil || p.Files == nil || p.HeadRefOid == "" {
+			alias := fmt.Sprintf("q%d", i)
+			p := byAlias[alias]
+			if p == nil || p.Files == nil || p.HeadRefOid == "" || p.BaseRefName == "" {
 				continue
 			}
-			f := ChangedPaths{Head: p.HeadRefOid, Total: p.Files.TotalCount}
+			// GitHub answered for this PR in part: a nulled file is a path
+			// not read, and a list missing one is no list
+			for _, e := range errs {
+				if e.pathIs("p0", alias) {
+					continue pr
+				}
+			}
+			f := ChangedPaths{Head: p.HeadRefOid, Base: p.BaseRefName, Total: p.Files.TotalCount}
 			for _, node := range p.Files.Nodes {
+				if node == nil || node.Path == "" {
+					continue pr
+				}
 				f.Paths = append(f.Paths, node.Path)
 				if node.ChangeType == "RENAMED" {
 					f.Renamed = true

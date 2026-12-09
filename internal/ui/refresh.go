@@ -397,6 +397,7 @@ func (m *Model) refresh(again bool) {
 		}
 		ahead.apply(out.allPRs, aheadKey)
 		applyBlocked(out.allPRs, rules)
+		noRev.veto(out.allPRs) // GitHub's blocks have the last word
 		// one CI cache for the review PRs and the PRs the workflows
 		// contribute (releases), pruned to the shas read this refresh
 		ciWarn, err := ciLand(ci, parts, out)

@@ -15,6 +15,10 @@ type BranchRules struct {
 	RequiredChecks []string
 	Approvals      int
 	CodeOwner      bool
+	// ReviewersByPath: a pull_request rule names required reviewers
+	// for file patterns (a team's approval on matching files), which
+	// neither Approvals nor CODEOWNERS shows.
+	ReviewersByPath bool
 }
 
 // BlockedWhy says what stands between a blocked PR and its merge, from

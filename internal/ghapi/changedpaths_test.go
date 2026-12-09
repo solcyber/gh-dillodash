@@ -26,9 +26,9 @@ func TestChangedPathsReadsInChunks(t *testing.T) {
 			case 3:
 				parts = append(parts, fmt.Sprintf(`"q%d":null`, i)) // not answered for
 			case 4:
-				parts = append(parts, fmt.Sprintf(`"q%d":{"headRefOid":"bbb","files":{"totalCount":2,"nodes":[{"path":"a.md","changeType":"MODIFIED"},{"path":"b.md","changeType":"RENAMED"}]}}`, i))
+				parts = append(parts, fmt.Sprintf(`"q%d":{"headRefOid":"bbb","baseRefName":"main","files":{"totalCount":2,"nodes":[{"path":"a.md","changeType":"MODIFIED"},{"path":"b.md","changeType":"RENAMED"}]}}`, i))
 			default:
-				parts = append(parts, fmt.Sprintf(`"q%d":{"headRefOid":"aaa","files":{"totalCount":1,"nodes":[{"path":"notes/x.md","changeType":"ADDED"}]}}`, i))
+				parts = append(parts, fmt.Sprintf(`"q%d":{"headRefOid":"aaa","baseRefName":"main","files":{"totalCount":1,"nodes":[{"path":"notes/x.md","changeType":"ADDED"}]}}`, i))
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -45,7 +45,7 @@ func TestChangedPathsReadsInChunks(t *testing.T) {
 	if len(queries) != 2 {
 		t.Fatalf("12 PRs are two requests of at most %d, got %d", changedPathsChunk, len(queries))
 	}
-	if !strings.Contains(queries[0].Query, "files(first: 100) { totalCount nodes { path changeType } }") || !strings.Contains(queries[0].Query, "$x9: Int!") || strings.Contains(queries[0].Query, "$x10") {
+	if !strings.Contains(queries[0].Query, "baseRefName files(first: 100) { totalCount nodes { path changeType } }") || !strings.Contains(queries[0].Query, "$x9: Int!") || strings.Contains(queries[0].Query, "$x10") {
 		t.Errorf("the first query reads ten PRs' files:\n%s", queries[0].Query)
 	}
 	if _, ok := got[3]; ok || len(got) != 11 {

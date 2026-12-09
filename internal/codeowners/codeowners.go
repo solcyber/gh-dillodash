@@ -42,6 +42,11 @@ type rule struct {
 // apply the way this package would (negation, ranges, an escaped #), so
 // a caller never concludes a path is unowned from a line it misread.
 func Parse(data []byte) (*File, error) {
+	if strings.HasPrefix(string(data), "\ufeff") {
+		// whether GitHub strips it or reads it into the first pattern
+		// is not documented: the first line could be the default owner
+		return nil, fmt.Errorf("the file starts with a byte-order mark")
+	}
 	f := &File{}
 	for n, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
@@ -74,8 +79,8 @@ func Parse(data []byte) (*File, error) {
 			r.anchored, r.dirOnly = true, false
 		}
 		for _, s := range strings.Split(trimmed, "/") {
-			if s == "" {
-				return nil, fmt.Errorf("line %d: empty path segment in %s", n+1, pat)
+			if s == "" || s == "." || s == ".." {
+				return nil, fmt.Errorf("line %d: path segment %q in %s is not supported", n+1, s, pat)
 			}
 			if _, err := path.Match(s, ""); err != nil {
 				return nil, fmt.Errorf("line %d: bad pattern %s: %v", n+1, pat, err)
@@ -83,6 +88,11 @@ func Parse(data []byte) (*File, error) {
 			r.segs = append(r.segs, s)
 		}
 		f.rules = append(f.rules, r)
+	}
+	if len(f.rules) == 0 {
+		// an empty file: whether GitHub then reads the next location is
+		// not documented, so nothing is concluded from it
+		return nil, fmt.Errorf("no rules")
 	}
 	return f, nil
 }
@@ -95,8 +105,20 @@ func (f *File) Owned(p string) bool {
 		return false
 	}
 	segs := strings.Split(strings.Trim(p, "/"), "/")
+	// GitHub documents "docs/*" as docs' own files, not docs/x/y;
+	// gitignore, which it says it follows, would cover docs/x/y too. Where
+	// the two readings differ, a path is owned when either says so: a
+	// review nobody owes is cheaper than one hidden.
+	return f.ownedBy(segs, true) || f.ownedBy(segs, false)
+}
+
+// ownedBy is the last matching rule's verdict under one reading: strict
+// (a wildcard last segment and a trailing ** cover only what they
+// match) or loose (gitignore: a matching directory covers its contents,
+// and "x/**" may match x).
+func (f *File) ownedBy(segs []string, strict bool) bool {
 	for i := len(f.rules) - 1; i >= 0; i-- {
-		if f.rules[i].matches(segs) {
+		if f.rules[i].matches(segs, strict) {
 			return f.rules[i].owned
 		}
 	}
@@ -108,7 +130,7 @@ func (f *File) Owned(p string) bool {
 // segment has a wildcard ("docs/*", "*.md") covers what it matches and
 // not what is under a directory it matches: GitHub's "docs/*" matches
 // docs/a.md and not docs/build/b.md.
-func (r rule) matches(segs []string) bool {
+func (r rule) matches(segs []string, strict bool) bool {
 	last := r.segs[len(r.segs)-1]
 	wildLast := last != "**" && strings.ContainsAny(last, "*?")
 	for k := len(segs); k >= 1; k-- {
@@ -116,19 +138,19 @@ func (r rule) matches(segs []string) bool {
 		if r.dirOnly && !isDir {
 			continue
 		}
-		if isDir && wildLast && !r.dirOnly {
+		if strict && isDir && wildLast && !r.dirOnly {
 			continue
 		}
 		prefix := segs[:k]
 		if r.anchored {
-			if glob(r.segs, prefix) {
+			if glob(r.segs, prefix, strict) {
 				return true
 			}
 			continue
 		}
 		// unanchored: the pattern may start at any depth
 		for start := 0; start < k; start++ {
-			if glob(r.segs, prefix[start:]) {
+			if glob(r.segs, prefix[start:], strict) {
 				return true
 			}
 		}
@@ -137,14 +159,19 @@ func (r rule) matches(segs []string) bool {
 }
 
 // glob matches pattern segments against path segments; ** matches zero
-// or more whole segments.
-func glob(ps, ss []string) bool {
+// or more whole segments, except that strictly a trailing ** matches at
+// least one ("x/**" is what is inside x).
+func glob(ps, ss []string, strict bool) bool {
 	if len(ps) == 0 {
 		return len(ss) == 0
 	}
 	if ps[0] == "**" {
-		for i := 0; i <= len(ss); i++ {
-			if glob(ps[1:], ss[i:]) {
+		from := 0
+		if strict && len(ps) == 1 {
+			from = 1
+		}
+		for i := from; i <= len(ss); i++ {
+			if glob(ps[1:], ss[i:], strict) {
 				return true
 			}
 		}
@@ -156,5 +183,5 @@ func glob(ps, ss []string) bool {
 	if ok, _ := path.Match(ps[0], ss[0]); !ok {
 		return false
 	}
-	return glob(ps[1:], ss[1:])
+	return glob(ps[1:], ss[1:], strict)
 }

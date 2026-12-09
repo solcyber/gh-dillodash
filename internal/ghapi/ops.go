@@ -696,6 +696,9 @@ func (c *GitHub) BranchRules(ctx context.Context, repo model.Repo, branch string
 			} `json:"required_status_checks"`
 			Approvals int  `json:"required_approving_review_count"`
 			CodeOwner bool `json:"require_code_owner_review"`
+			// required reviewers by file pattern: read only for whether
+			// there are any
+			RequiredReviewers []json.RawMessage `json:"required_reviewers"`
 		} `json:"parameters"`
 	}
 	if err := c.restJSON(ctx, http.MethodGet, repoPath(repo, "rules/branches/"+url.PathEscape(branch)+"?per_page=100"), nil, &raw); err != nil {
@@ -718,6 +721,7 @@ func (c *GitHub) BranchRules(ctx context.Context, repo model.Repo, branch string
 				out.Approvals = r.Parameters.Approvals
 			}
 			out.CodeOwner = out.CodeOwner || r.Parameters.CodeOwner
+			out.ReviewersByPath = out.ReviewersByPath || len(r.Parameters.RequiredReviewers) > 0
 		}
 	}
 	return out, nil

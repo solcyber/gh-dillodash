@@ -136,7 +136,8 @@ type Client struct {
 	FortressData map[model.Repo]ghapi.FortressData
 	// Releases is ReleasePRs' answer.
 	Releases map[model.Repo]ghapi.ReleaseRepo
-	// FileData is FileContents' answer, keyed "owner/name:path".
+	// FileData is FileContents' answer, keyed "owner/name:path", or
+	// "owner/name@ref:path" for one ref alone.
 	FileData map[string][]byte
 
 	// Promote are PromoteSearch's answers per repo; Ancestors IsAncestor's,
@@ -1229,7 +1230,12 @@ func (f *Client) FileContents(ctx context.Context, repo model.Repo, path, ref st
 	if f.Reads != nil {
 		f.Reads["contents"]++
 	}
-	data, ok := f.FileData[repo.String()+":"+path]
+	// "owner/name@ref:path" answers for that ref alone, before the
+	// ref-less key (a test can tell a read of the wrong branch)
+	data, ok := f.FileData[repo.String()+"@"+ref+":"+path]
+	if !ok {
+		data, ok = f.FileData[repo.String()+":"+path]
+	}
 	if !ok {
 		return nil, "", &ghapi.Error{Method: "GET", URL: repo.String() + "/contents/" + path, Status: 404, Message: "Not Found"}
 	}

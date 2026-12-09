@@ -112,8 +112,9 @@ gray.
 review and no approvals merges a PR on its checks alone when no line of
 its `CODEOWNERS` names an owner for any file the PR changes. GitHub's
 review decision is empty either way, so dillodash works it out: it reads
-the base branch's rules and `CODEOWNERS` (again every 15 minutes) and each
-PR's changed paths (once per head). Such a PR leaves `pull requests` for
+the base branch's rules and `CODEOWNERS` every refresh (conditionally, so
+an unchanged answer costs no rate limit) and each PR's changed paths once
+per head and base. Such a PR leaves `pull requests` for
 its own section, `no review needed`, further down. It is not your turn
 and the summary doesn't count it. Its second chip says whether GitHub
 will merge it by itself: `auto-merge armed`, or `auto-merge NOT armed`,
@@ -121,12 +122,21 @@ red with its age once it has waited ten minutes (the author's to arm).
 `A` on one asks whether to approve anyway, defaulting to no.
 
 Every doubt counts as a review owed, and the PR stays under `pull
-requests`: rules or `CODEOWNERS` not read, a `CODEOWNERS` that uses syntax
-GitHub doesn't support (`!`, `[...]`), no `CODEOWNERS` at all, more than
-100 changed files, a rename (its old path isn't read), changes requested,
-or a branch that blocks the merge on a code owner's review once every
-required check is in. Only the repos under `[reviews] repos` are read; a
-PR that a review request brought in was asked of someone.
+requests`:
+- rules or `CODEOWNERS` not read, or rules that name reviewers by file
+  pattern;
+- a `CODEOWNERS` that is empty, starts with a byte-order mark, or uses
+  syntax GitHub doesn't support (`!`, `[...]`, `.` segments), or none at
+  all;
+- more than 100 changed files, a file GitHub answered for in part, or a
+  rename (its old path isn't read);
+- changes requested;
+- a merge GitHub blocks for anything but required checks still running.
+
+Where gitignore and GitHub's own examples read a pattern differently
+(`docs/*` and `docs/x/y.md`), a path owned under either reading is owned.
+Only the repos under `[reviews] repos` are read; a PR that a review
+request brought in was asked of someone.
 
 PRs approved only by others are hidden by default; `s` shows them.
 Approvals made with `A` mark the row instantly, for the head they

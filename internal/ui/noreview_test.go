@@ -27,7 +27,7 @@ func noReviewWorld(t *testing.T, paths ...string) *harness {
 	h.gh.Mutate(func() {
 		h.gh.Rules = map[string]model.BranchRules{"acme/infra@main": codeOwnerRule}
 		h.gh.FileData = map[string][]byte{"acme/infra:.github/CODEOWNERS": []byte(laneOwners)}
-		h.gh.Paths = map[string]ghapi.ChangedPaths{"acme/infra#101": {Head: strings.Repeat("a", 40), Total: len(paths), Paths: paths}}
+		h.gh.Paths = map[string]ghapi.ChangedPaths{"acme/infra#101": {Head: strings.Repeat("a", 40), Base: "main", Total: len(paths), Paths: paths}}
 	})
 	return h
 }
@@ -129,13 +129,13 @@ func TestEveryDoubtIsAReviewOwed(t *testing.T) {
 			h.gh.Paths = nil
 		},
 		"more paths than one read": func(h *harness) {
-			h.gh.Paths["acme/infra#101"] = ghapi.ChangedPaths{Head: head, Total: 101, Paths: []string{"notes/a.md"}}
+			h.gh.Paths["acme/infra#101"] = ghapi.ChangedPaths{Head: head, Base: "main", Total: 101, Paths: []string{"notes/a.md"}}
 		},
 		"a rename": func(h *harness) {
-			h.gh.Paths["acme/infra#101"] = ghapi.ChangedPaths{Head: head, Total: 1, Paths: []string{"notes/a.md"}, Renamed: true}
+			h.gh.Paths["acme/infra#101"] = ghapi.ChangedPaths{Head: head, Base: "main", Total: 1, Paths: []string{"notes/a.md"}, Renamed: true}
 		},
 		"paths for another head": func(h *harness) {
-			h.gh.Paths["acme/infra#101"] = ghapi.ChangedPaths{Head: strings.Repeat("b", 40), Total: 1, Paths: []string{"notes/a.md"}}
+			h.gh.Paths["acme/infra#101"] = ghapi.ChangedPaths{Head: strings.Repeat("b", 40), Base: "main", Total: 1, Paths: []string{"notes/a.md"}}
 		},
 		"changes requested": func(h *harness) {
 			for _, p := range h.gh.Open[infra].PRs {
@@ -236,16 +236,15 @@ func TestApprovingANoReviewPRAsksFirst(t *testing.T) {
 	}
 }
 
-// TestPathsAreReadOncePerHead: a steady refresh reads neither the
-// changed paths again nor, within the branch TTL, the rules and
-// CODEOWNERS.
+// TestPathsAreReadOncePerHead: a steady refresh does not read the
+// changed paths again (the rules and CODEOWNERS it does, conditionally).
 func TestPathsAreReadOncePerHead(t *testing.T) {
 	now := clocktest.Freeze(t, t0)
 	h := noReviewWorld(t, "notes/a.md")
 	h.load()
 	before := map[string]int{}
 	h.gh.Mutate(func() {
-		for _, op := range []string{"changed_paths", "rules", "contents"} {
+		for _, op := range []string{"changed_paths"} {
 			before[op] = h.gh.Reads[op]
 		}
 	})

@@ -29,32 +29,32 @@ const noReviewHeader = "no review needed"
 // to arm it, or is waiting for an approval nobody owes.
 const noReviewPatience = 10 * time.Minute
 
-// noReviewBranchTTL is how long a branch's rules and CODEOWNERS, once
-// read, stand before they are read again: they change by a reviewed
-// merge, rarely, and a refresh every few seconds need not ask.
-const noReviewBranchTTL = 15 * time.Minute
-
 // noReviewBranchMax bounds the base branches whose rules and CODEOWNERS
 // one refresh reads; noReviewPRMax the PRs whose changed paths it reads
-// (a head read once is not read again).
+// (a head read once on a base is not read again).
 const (
 	noReviewBranchMax = 12
 	noReviewPRMax     = 30
 )
 
-// noReviewCache remembers what a refresh worked out. paths are fixed for
-// a head, so a head is read once; the verdicts are redone every refresh
-// from rules and CODEOWNERS read again (conditionally).
+// noReviewCache remembers what a refresh worked out. A PR's paths are
+// fixed for its head and base, so they are read once; the rules and
+// CODEOWNERS are read every refresh (conditionally: an unchanged answer
+// costs no rate limit), and the verdicts redone from them.
 type noReviewCache struct {
-	mu       sync.Mutex
-	paths    map[string]ghapi.ChangedPaths // "owner/name#N" -> its last read
-	ownersAt map[string]string             // "owner/name@base" -> where its CODEOWNERS was found
-	branches map[string]noReviewBranchRead // "owner/name@base" -> its last reading
-	verdict  map[string]bool               // "owner/name#N@head" -> no review owed
+	mu      sync.Mutex
+	paths   map[string]ghapi.ChangedPaths // "owner/name#N" -> its last read
+	verdict map[string]bool               // noReviewKey -> no review owed
 }
 
 func noReviewPRKey(pr *model.PR) string {
 	return fmt.Sprintf("%s#%d", pr.Repo, pr.Number)
+}
+
+// noReviewKey names a verdict: the PR, its base and its head. A push or
+// a retarget is a new question.
+func noReviewKey(pr *model.PR) string {
+	return noReviewPRKey(pr) + "@" + pr.BaseRefName + "@" + pr.HeadRefOid
 }
 
 // noReviewCandidate: an open, ready PR GitHub gives no verdict on and
@@ -65,28 +65,18 @@ func noReviewCandidate(pr *model.PR) bool {
 		pr.ReadInPart == "" && changesRequestedBy(pr) == ""
 }
 
-// noReviewBranchRead is one branch's reading: owners is the CODEOWNERS
-// in force when the rules ask for a code owner and no approvals and the
-// file could be read and applied; nil otherwise (every PR into it needs
-// whatever GitHub says).
-type noReviewBranchRead struct {
-	at     time.Time
-	owners *codeowners.File
-}
-
 type noReviewBranch struct {
 	repo model.Repo
 	base string
 }
 
-func (b noReviewBranch) key() string { return b.repo.String() + "@" + b.base }
-
 // read works out, for every candidate in prs in one of repos (the
 // repos whose every PR is listed: a PR found by a review request was
 // asked of someone, so it is no candidate), whether it needs a review;
-// is then answers from what it found. It only reads the PRs, so it runs
-// beside the workflows. Advisory: anything it can't read leaves the PR
-// as needing a review.
+// is then answers from what it found, and veto takes back what GitHub's
+// merge state contradicts. It only reads the PRs, so it runs beside the
+// workflows. Advisory: anything it can't read leaves the PR as needing
+// a review.
 func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.PR, repos []model.Repo) {
 	watched := map[model.Repo]bool{}
 	for _, r := range repos {
@@ -106,52 +96,41 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 		cands = append(cands, pr)
 	}
 	verdict := map[string]bool{}
+	inView := map[string]bool{}
+	for _, pr := range cands {
+		inView[noReviewPRKey(pr)] = true
+	}
 	defer func() {
 		c.mu.Lock()
 		c.verdict = verdict
+		// the paths kept are the PRs in view, no more
+		for k := range c.paths {
+			if !inView[k] {
+				delete(c.paths, k)
+			}
+		}
 		c.mu.Unlock()
 	}()
 	if len(cands) == 0 {
 		return
 	}
 	// the rules, then the CODEOWNERS of the branches whose rules ask
-	// for a code owner and no approvals; a reading stands for
-	// noReviewBranchTTL
-	now := clock.Now()
+	// for a code owner, no approvals and no reviewers by file pattern
 	usable := map[noReviewBranch]*codeowners.File{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for b := range branches {
-		c.mu.Lock()
-		r, ok := c.branches[b.key()]
-		c.mu.Unlock()
-		if ok && now.Sub(r.at) < noReviewBranchTTL {
-			if r.owners != nil {
-				usable[b] = r.owners
-			}
-			continue
-		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer func() { _ = recover() }() // a panic is a branch not read
 			rules, err := gh.BranchRules(ctx, b.repo, b.base)
-			if err != nil {
-				return // not read: asked again next refresh
+			if err != nil || !rules.Known || !rules.CodeOwner || rules.Approvals > 0 || rules.ReviewersByPath {
+				return
 			}
-			read := noReviewBranchRead{at: now}
-			if rules.Known && rules.CodeOwner && rules.Approvals == 0 {
-				read.owners = c.readOwners(ctx, gh, b)
-			}
-			c.mu.Lock()
-			if c.branches == nil {
-				c.branches = map[string]noReviewBranchRead{}
-			}
-			c.branches[b.key()] = read
-			c.mu.Unlock()
-			if read.owners != nil {
+			if f := readOwners(ctx, gh, b); f != nil {
 				mu.Lock()
-				usable[b] = read.owners
+				usable[b] = f
 				mu.Unlock()
 			}
 		}()
@@ -160,8 +139,8 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 	if len(usable) == 0 {
 		return
 	}
-	// the changed paths of the candidates on those branches whose head
-	// has not been read yet
+	// the changed paths of the candidates on those branches not yet read
+	// for their head and base
 	byRepo := map[model.Repo][]int{}
 	want := 0
 	c.mu.Lock()
@@ -169,7 +148,7 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 		if _, ok := usable[noReviewBranch{pr.Repo, pr.BaseRefName}]; !ok {
 			continue
 		}
-		if p, ok := c.paths[noReviewPRKey(pr)]; ok && p.Head == pr.HeadRefOid {
+		if p, ok := c.paths[noReviewPRKey(pr)]; ok && p.Head == pr.HeadRefOid && p.Base == pr.BaseRefName {
 			continue
 		}
 		if want < noReviewPRMax {
@@ -195,15 +174,13 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 		}()
 	}
 	wg.Wait()
-	inView := map[string]bool{}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, pr := range cands {
-		key := noReviewPRKey(pr)
-		inView[key] = true
 		owners, ok := usable[noReviewBranch{pr.Repo, pr.BaseRefName}]
-		p, read := c.paths[key]
-		if !ok || !read || p.Head != pr.HeadRefOid || !p.Whole() || len(p.Paths) == 0 || p.Total > ghapi.PathsMax {
+		p, read := c.paths[noReviewPRKey(pr)]
+		if !ok || !read || p.Head != pr.HeadRefOid || p.Base != pr.BaseRefName ||
+			!p.Whole() || len(p.Paths) == 0 || p.Total > ghapi.PathsMax {
 			continue
 		}
 		owned := false
@@ -214,35 +191,17 @@ func (c *noReviewCache) read(ctx context.Context, gh ghapi.Client, prs []*model.
 			}
 		}
 		if !owned {
-			verdict[key+"@"+pr.HeadRefOid] = true
-		}
-	}
-	// the cache keeps the PRs in view, no more
-	for k := range c.paths {
-		if !inView[k] {
-			delete(c.paths, k)
+			verdict[noReviewKey(pr)] = true
 		}
 	}
 }
 
 // readOwners reads and parses the CODEOWNERS in force on branch b: the
-// first of codeowners.Paths that exists there. nil when none exists,
-// one can't be read, or it uses syntax this reader can't apply.
-func (c *noReviewCache) readOwners(ctx context.Context, gh ghapi.Client, b noReviewBranch) *codeowners.File {
-	c.mu.Lock()
-	at := c.ownersAt[b.key()]
-	c.mu.Unlock()
-	try := codeowners.Paths
-	if at != "" {
-		// where it was last time first; a 404 there looks again
-		try = append([]string{at}, codeowners.Paths...)
-	}
-	seen := map[string]bool{}
-	for _, p := range try {
-		if seen[p] {
-			continue
-		}
-		seen[p] = true
+// first of codeowners.Paths that exists there, in GitHub's order every
+// time (a file added at a higher place takes over). nil when none
+// exists, one can't be read, or it uses syntax this reader can't apply.
+func readOwners(ctx context.Context, gh ghapi.Client, b noReviewBranch) *codeowners.File {
+	for _, p := range codeowners.Paths {
 		data, _, err := gh.FileContents(ctx, b.repo, p, b.base)
 		if err != nil {
 			if e, ok := ghapi.AsError(err); ok && e.Status == http.StatusNotFound {
@@ -250,12 +209,6 @@ func (c *noReviewCache) readOwners(ctx context.Context, gh ghapi.Client, b noRev
 			}
 			return nil // can't tell
 		}
-		c.mu.Lock()
-		if c.ownersAt == nil {
-			c.ownersAt = map[string]string{}
-		}
-		c.ownersAt[b.key()] = p
-		c.mu.Unlock()
 		f, err := codeowners.Parse(data)
 		if err != nil {
 			return nil
@@ -267,20 +220,36 @@ func (c *noReviewCache) readOwners(ctx context.Context, gh ghapi.Client, b noRev
 	return nil
 }
 
+// veto takes back the verdict of a PR GitHub blocks for anything but
+// required checks still running: a code owner's review it asks for, or
+// a block nothing here can name (the rules say a check failed, or name
+// nothing). That over-vetoes (a red check, an unsigned commit), and an
+// over-veto only puts the PR back among the reviews. It runs once the
+// refresh's blocked reasons are set, so every copy of the PR (the
+// list's, the detail's) gets the same answer from is.
+func (c *noReviewCache) veto(prs []*model.PR) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, pr := range prs {
+		if !strings.EqualFold(pr.MergeStateStatus, "BLOCKED") || !pr.BlockedRunningSince.IsZero() {
+			continue
+		}
+		delete(c.verdict, noReviewKey(pr))
+	}
+}
+
 // is reports whether pr needs no review: the last refresh worked it out
-// for this head, and nothing since says a code owner is owed.
+// for this head and base, and GitHub's merge state did not contradict it.
 func (c *noReviewCache) is(pr *model.PR) bool {
 	if c == nil || !noReviewCandidate(pr) {
 		return false
 	}
-	// a branch that blocks the merge on a code owner's review with
-	// every check in has the last word over the reading of CODEOWNERS
-	if strings.HasPrefix(pr.BlockedWhy, "needs a code owner") {
-		return false
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.verdict[noReviewPRKey(pr)+"@"+pr.HeadRefOid]
+	return c.verdict[noReviewKey(pr)]
 }
 
 // noAutoMergeSince is when a PR's wait for auto-merge began: when it
