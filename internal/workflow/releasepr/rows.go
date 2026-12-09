@@ -507,7 +507,7 @@ func (w *Workflow) releaseSegs(app workflow.App, row workflow.Row, L workflow.La
 	room := width - 3 - text.SegsWidth(segs)
 	sw := min(text.Width(suffix), max(0, room-16))
 	ww := min(text.Width(waiting), max(0, room-sw-16))
-	segs = append(segs, text.Mark(text.S(text.Ellip(pr.Title, room-sw-ww), tstyle), text.ColTitle))
+	segs = append(segs, text.TitleSeg(pr.Title, room-sw-ww, tstyle))
 	if waiting != "" && ww > 0 {
 		segs = append(segs, text.S(text.Ellip(waiting, ww), "muted"))
 	}

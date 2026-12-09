@@ -27,10 +27,23 @@ const (
 	ColChip
 	ColWho
 	ColTitle
+	// ColCut marks a title its row cut to fit (TitleSeg): the grid may cut
+	// it further, never a title shown whole.
+	ColCut
 )
 
 // Cols is every column mark.
-const Cols = ColChip | ColWho | ColTitle
+const Cols = ColChip | ColWho | ColTitle | ColCut
+
+// TitleSeg is a row's title in room cells, in style, marked as the title
+// column, and as cut (ColCut) when it did not fit whole.
+func TitleSeg(title string, room int, style string) Seg {
+	seg := Mark(S(Ellip(title, room), style), ColTitle)
+	if Width(title) > room {
+		seg.Extra |= ColCut
+	}
+	return seg
+}
 
 // Mark is seg marked as the start of column a.
 func Mark(seg Seg, a Attr) Seg {

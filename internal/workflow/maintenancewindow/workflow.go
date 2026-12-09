@@ -562,7 +562,7 @@ func (w *Workflow) RowKinds() map[string]workflow.RowKind {
 				segs = append(segs, text.S(text.Pad(revText(pr), rw)+" ", style))
 			}
 			room := width - 3 - text.SegsWidth(segs)
-			return append(segs, text.Mark(text.S(text.Ellip(pr.Title, room), "title"), text.ColTitle))
+			return append(segs, text.TitleSeg(pr.Title, room, "title"))
 		},
 		Title: func(row workflow.Row) string {
 			if pr, ok := row.Item.(*model.PR); ok {

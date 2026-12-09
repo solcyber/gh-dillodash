@@ -1075,9 +1075,9 @@ func (m *Model) layRows(first, visible, w int, L, Lpin, LpinChip map[string]work
 // run, a release and a PR in one section read down the same columns. A
 // row joins the grid only while it loses nothing to it: once padded it
 // must still fit its limit (limits are the rows' widths), or be no
-// wider than it was. A row whose title is already cut and ends the row
-// joins too, its title cut a little more, while gridMinTitle cells of
-// it are left: it had lost its end anyway. A row that would lose part
+// wider than it was. A row whose title its own layout cut and that ends
+// the row joins too, its title cut a little more, while gridMinTitle
+// cells of it are left: it had lost its end anyway. A row that would lose part
 // of a whole title, or anything after it, keeps its own layout, and the
 // grid is drawn again without it.
 func alignGrid(rows [][]text.Seg, limits []int) {
@@ -1129,9 +1129,9 @@ func alignGrid(rows [][]text.Seg, limits []int) {
 const gridMinTitle = 16
 
 // recutTitle fits a row padded onto the grid back in limit by cutting
-// its title further, when the title was cut already (it ends on an
-// ellipsis), nothing but blanks follows it, and gridMinTitle cells of
-// it stay. ok is false, and segs untouched, otherwise.
+// its title further, when its row cut it already (text.ColCut), nothing
+// but blanks follows it, and gridMinTitle cells of it, its ellipsis
+// counted, stay. ok is false, and segs untouched, otherwise.
 func recutTitle(segs []text.Seg, limit int) ([]text.Seg, bool) {
 	x, i := text.ColAt(segs, text.ColTitle)
 	if i < 0 || x+gridMinTitle > limit {
@@ -1142,16 +1142,17 @@ func recutTitle(segs []text.Seg, limit int) ([]text.Seg, bool) {
 			return segs, false
 		}
 	}
-	title, more := segs[i].Text, text.Ellipsis
-	if !strings.HasSuffix(title, more) {
-		if more = "..."; !strings.HasSuffix(title, more) {
-			return segs, false
-		}
+	if segs[i].Extra&text.ColCut == 0 {
+		return segs, false // a title shown whole stays whole
 	}
 	// the title was cut, so it ends on the ellipsis however much is left
-	core := strings.TrimSuffix(title, more)
+	more := text.Ellipsis
+	if text.ASCIIOnly {
+		more = "..."
+	}
+	core := strings.TrimSuffix(segs[i].Text, more)
 	out := append([]text.Seg(nil), segs[:i+1]...)
-	out[i].Text = text.Clip(core, limit-x-text.Width(more)) + more
+	out[i].Text = strings.TrimRight(text.Clip(core, limit-x-text.Width(more)), " ") + more
 	return out, true
 }
 

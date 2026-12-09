@@ -716,7 +716,7 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 			}
 		}
 		sw := min(text.Width(suffix), max(0, room-16))
-		segs = append(segs, text.Mark(text.S(text.Ellip(item.Title, room-sw), tstyle), text.ColTitle))
+		segs = append(segs, text.TitleSeg(item.Title, room-sw, tstyle))
 		segs = append(segs, note...)
 		if suffix != "" {
 			st := "failnames"
@@ -761,10 +761,10 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 			}
 		}
 		if t, ok := row.Meta["title"].(string); ok && t != "" {
-			segs = append(segs, text.Mark(text.S(text.Ellip(t, room), "faint"), text.ColTitle))
+			segs = append(segs, text.TitleSeg(t, room, "faint"))
 			return segs
 		}
-		segs = append(segs, text.Mark(text.S(text.Ellip(item.Title, room), "title"), text.ColTitle))
+		segs = append(segs, text.TitleSeg(item.Title, room, "title"))
 		return segs
 	}
 	if rk, ok := m.wf.RowKinds()[row.Kind]; ok && rk.Segs != nil {
