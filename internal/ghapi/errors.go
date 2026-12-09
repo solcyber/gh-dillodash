@@ -154,8 +154,8 @@ func retryAt(status int, msg string, h http.Header, now time.Time) (time.Time, b
 // way in parts, so it is not worth the extra requests.
 func tooHeavy(err error) bool {
 	e, ok := AsError(err)
-	if !ok || e.IsRateLimit() {
-		return false
+	if !ok || e.IsRateLimit() || e.NotSent {
+		return false // a request that never left says nothing of its size
 	}
 	if e.Status >= 500 || strings.HasPrefix(e.Message, "network error") {
 		return true

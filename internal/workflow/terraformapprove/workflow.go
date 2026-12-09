@@ -629,7 +629,7 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		app.Flash(fmt.Sprintf("posted %s — approving the review...", cmd))
 		if err := app.GH().Approve(app.Context(), pr.Repo, pr.Number, "", pr.HeadRefOid); err != nil {
 			reviewNote = fmt.Sprintf(" (review approval failed: %s)", err)
-			if ghapi.Ambiguous(err) || ghapi.IsRateLimit(err) {
+			if e, _ := ghapi.AsError(err); ghapi.Ambiguous(err) || ghapi.IsRateLimit(err) || (e != nil && e.NotSent) {
 				// a passing failure: A offers the review again
 				reviewNote = fmt.Sprintf(" (review approval failed: %s — A offers it again)", err)
 				w.noteReviewOwed(pr)

@@ -26,7 +26,7 @@ func TestAManifestReadInPartSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(warns, "\n"); !strings.Contains(got, "#3551 has 130 comments and only the last 100 were read") {
+	if got := strings.Join(warns, "\n"); !strings.Contains(got, "#3551 read 100 of 130 comments") {
 		t.Errorf("no word of the comments left unread: %q", warns)
 	}
 }

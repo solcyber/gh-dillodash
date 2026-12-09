@@ -209,7 +209,7 @@ func (w *Workflow) Refresh(ctx context.Context, gh ghapi.Client, repos []model.R
 					if n, read := i.Comments.TotalCount, len(i.Comments.Nodes); n > read {
 						// attendance and who posted what come from these
 						// comments: an early one unread can refuse a command
-						warns = append(warns, fmt.Sprintf("maintenance window: %s#%d has %d comments and only the last %d were read — an early /attend or command may not count", i.Repo.Name, i.Number, n, read))
+						warns = append(warns, fmt.Sprintf("maintenance window: %s#%d read %d of %d comments — an early /attend may not count", i.Repo.Name, i.Number, read, n))
 					}
 				}
 			}

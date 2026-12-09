@@ -537,6 +537,11 @@ func (c *GitHub) doH(ctx context.Context, method, rawURL string, payload any, ac
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
+	// a context already ended goes no further: acquire picks a free slot
+	// or the ended context at random, and Do would then fail unsent
+	if err := ctx.Err(); err != nil {
+		return nil, nil, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err), NotSent: true}
+	}
 	if err := c.acquire(ctx); err != nil {
 		// still waiting for a slot: nothing went out
 		return nil, nil, &Error{Method: method, URL: rawURL, Message: "network error: " + netErrorText(err), NotSent: true}

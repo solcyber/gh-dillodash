@@ -39,6 +39,21 @@ func TestAWriteThatNeverLeftIsNotAmbiguous(t *testing.T) {
 	if n != 0 {
 		t.Errorf("neither request should reach the server: %d did", n)
 	}
+	// a context ended before the call: never sent, whether or not a slot
+	// is free (acquire would pick at random)
+	done, stop := context.WithCancel(context.Background())
+	stop()
+	for i := 0; i < 50; i++ {
+		if _, _, err := c.doH(done, http.MethodPost, s.URL+"/repos/acme/infra/issues/7/comments", map[string]string{"body": "hello"}, "application/json", nil); err == nil || Ambiguous(err) {
+			t.Fatalf("a post on an ended context: err %v, ambiguous %v", err, Ambiguous(err))
+		}
+	}
+	s.mu.Lock()
+	n = len(s.requests)
+	s.mu.Unlock()
+	if n != 0 {
+		t.Errorf("a post on an ended context reached the server %d times", n)
+	}
 	// a request that went out and got no answer stays ambiguous
 	if !Ambiguous(&Error{Message: "network error: timeout"}) {
 		t.Error("a sent request with no answer is still ambiguous")
