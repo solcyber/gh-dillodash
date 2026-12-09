@@ -43,7 +43,8 @@ func TestKeysDocMatchesTable(t *testing.T) {
 }
 
 // TestReadmeKeysExist: every key the README's short table names is in
-// the table.
+// the table, or is a workflow key the keys doc lists. A letter matches
+// its own case only: `W` (a workflow's) is not `w` (the room).
 func TestReadmeKeysExist(t *testing.T) {
 	src, err := os.ReadFile(repoFile("README.md"))
 	if err != nil {
@@ -58,6 +59,10 @@ func TestReadmeKeysExist(t *testing.T) {
 				known[k.Name] = true
 			}
 		}
+	}
+	// the workflows' keys, as the keys doc lists them ("| list | `W` |")
+	for _, m := range regexp.MustCompile("(?m)^\\| [^|]+ \\| `(.)` \\|").FindAllStringSubmatch(KeysDoc(), -1) {
+		known[m[1]] = true
 	}
 	text := string(src)
 	start := strings.Index(text, "## Keys")
@@ -74,7 +79,11 @@ func TestReadmeKeysExist(t *testing.T) {
 		if strings.HasPrefix(k, "$") || strings.HasPrefix(k, "#") || strings.HasPrefix(k, "/") || strings.Contains(k, " ") || strings.Contains(k, "_") || len(k) > 8 {
 			continue // $EDITOR, #N, /approve, a command, a config key
 		}
-		if !known[strings.ToLower(k)] && !known[k] {
+		name := k
+		if len([]rune(k)) > 1 {
+			name = strings.ToLower(k) // Esc, Enter: a name, not a letter
+		}
+		if !known[name] {
 			t.Errorf("README names key %q, which the table does not bind", k)
 		}
 	}
