@@ -15,6 +15,11 @@ updates:
         patterns: ["*"]
       go:
         patterns: ["*"]
+  # Every module here is indirect (pulled in by the tool block), so an update
+  # can move one leaf past what its parent supports. github.com/nwaples/rardecode/v2
+  # and github.com/mholt/archives move together: archives v0.1.5 is the first
+  # that builds against rardecode v2.2.0. A lone bump of either fails the tools
+  # build in lint; bump both with `go get` in /tools and close the lone PR.
   - package-ecosystem: gomod
     directory: /tools
     schedule:
