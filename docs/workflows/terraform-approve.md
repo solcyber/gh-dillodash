@@ -79,7 +79,9 @@ confirmed with members out of sight.
   attempt; an `/approve` already posted; preflight not passed; a
   conflict; a PR that moved since it was marked (`m` it again on the new
   head); a PR that needs no review; a release (its own `A` approves its
-  set). A left-out PR keeps its mark.
+  set); an open PR that left the list. A left-out PR keeps its mark,
+  except one closed or merged since, or one your review already stands
+  on with nothing to post: those are named and unmarked.
 
 Posting goes member by member: each head is read again just before its
 post (for an `/approve`, after you answer, and a read that fails refuses),

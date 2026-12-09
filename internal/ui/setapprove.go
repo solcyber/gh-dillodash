@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +20,8 @@ import (
 // before it. Anything that needs a question (a destroy count, a reason,
 // a choice) is left out with why, and so is a PR whose head moved since
 // it was marked: its mark stays, and m on the new head takes it again.
+// Every mark is read again at A, listed or not: one closed or merged
+// since is named and unmarked, and an open one off the list is left out.
 
 // marked is one mark: the PR as listed and the head it was marked at.
 type marked struct {
@@ -138,26 +141,40 @@ func (m *Model) markOf(pr *model.PR) string {
 	return m.marks[pr.Ident()]
 }
 
-// markSnapshot is the marks in list order, each with a copy of its row,
-// for the action goroutine.
+// markSnapshot is every mark for the action goroutine: the listed ones
+// in list order, each with a copy of its row, then those whose PR left
+// the list (listed nil), which A reads again by ident so a mark never
+// outlives its PR unseen.
 func (m *Model) markSnapshot() []marked {
-	byID := map[model.Ident]*model.PR{}
-	var order []model.Ident
+	var out []marked
+	seen := map[model.Ident]bool{}
 	for _, p := range m.allPRs {
-		if _, on := m.marks[p.Ident()]; on {
-			byID[p.Ident()] = p
-			order = append(order, p.Ident())
+		id := p.Ident()
+		if sha, on := m.marks[id]; on && !seen[id] {
+			seen[id] = true
+			out = append(out, marked{id: id, sha: sha, listed: clonePRList([]*model.PR{p})[0]})
 		}
 	}
-	out := make([]marked, 0, len(order))
-	for _, id := range order {
-		c := clonePRList([]*model.PR{byID[id]})[0]
-		out = append(out, marked{id: id, sha: m.marks[id], listed: c})
+	var gone []model.Ident
+	for id := range m.marks {
+		if !seen[id] {
+			gone = append(gone, id)
+		}
+	}
+	sort.Slice(gone, func(i, j int) bool {
+		if a, b := gone[i].Repo.String(), gone[j].Repo.String(); a != b {
+			return a < b
+		}
+		return gone[i].Number < gone[j].Number
+	})
+	for _, id := range gone {
+		out = append(out, marked{id: id, sha: m.marks[id]})
 	}
 	return out
 }
 
-// unmark drops one mark (lock taken): the PR was approved.
+// unmark drops one mark (lock taken): the PR was approved, or has
+// nothing left for a set (closed, merged, approved already).
 func (a *lockedApp) unmark(id model.Ident) {
 	defer a.lock()()
 	delete(a.m.marks, id)
@@ -196,11 +213,20 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	var members []setMember
 	var left []string
+	dropped := 0 // of left: unmarked, so not "still marked"
 	app.Flash(fmt.Sprintf("reading the %d marked PRs again...", len(marks)))
 	for _, mk := range marks {
-		repo := m.repoOf(mk.listed)
+		repo := mk.id.Repo
+		if mk.listed != nil {
+			repo = m.repoOf(mk.listed)
+		}
 		where := m.where(repo, mk.id.Number)
 		out := func(why string) { left = append(left, where+" ("+why+")") }
+		drop := func(why string) {
+			out(why + " — unmarked")
+			app.unmark(mk.id)
+			dropped++
+		}
 		if cfg := app.Config(); cfg != nil && !cfg.GitHub.WriteAllowed(repo) {
 			out("not in [github] allowed_repos")
 			continue
@@ -211,8 +237,12 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			continue
 		}
 		if pr.State != "" && pr.State != "OPEN" {
-			out("it is " + strings.ToLower(pr.State))
-			app.unmark(mk.id)
+			drop("it is " + strings.ToLower(pr.State))
+			continue
+		}
+		if mk.listed == nil {
+			// open but off the list: y would approve a PR not on screen
+			out("not in the list")
 			continue
 		}
 		if model.ShaMoved(mk.sha, pr.HeadRefOid) {
@@ -224,18 +254,26 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			continue
 		}
 		item, owner, why := m.wf.SetItem(app, pr, mk.listed)
+		if why == workflow.AlreadyApproved {
+			drop(why) // nothing left to post on it
+			continue
+		}
 		if why != "" {
 			out(why)
 			continue
 		}
 		if owner == nil && app.IApproved(pr) {
-			out("already approved by you for this head")
+			drop(workflow.AlreadyApproved)
 			continue
 		}
 		members = append(members, setMember{id: mk.id, where: where, pr: pr, item: item, owner: owner})
 	}
 	if len(members) == 0 {
-		app.Notice("nothing approved — every marked PR is left out: " + strings.Join(left, "; "))
+		msg := "nothing approved — every marked PR is left out: " + strings.Join(left, "; ")
+		if len(left) > dropped {
+			msg += "; Esc twice clears the marks"
+		}
+		app.Notice(msg)
 		return
 	}
 	for _, s := range members {
@@ -342,8 +380,8 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		done = append(done, s.where)
 	}
 	msg := fmt.Sprintf("approved %d as %s: %s", len(done), m.me, strings.Join(done, ", "))
-	if len(left) > 0 {
-		msg += fmt.Sprintf("; %d left out, still marked", len(left))
+	if kept := len(left) - dropped; kept > 0 {
+		msg += fmt.Sprintf("; %d left out, still marked", kept)
 	}
 	if len(notes) > 0 {
 		msg += "; " + strings.Join(notes, "; ")
