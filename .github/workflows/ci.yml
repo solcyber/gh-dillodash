@@ -96,7 +96,10 @@ jobs:
           go generate ./internal/amos
           git diff --exit-code -- internal/amos
       - name: staticcheck
-        run: staticcheck ./...
+        run: |
+          staticcheck ./...
+          # code only tests use lives in _test.go files
+          staticcheck -tests=false -checks U1000 ./...
       - name: gitleaks over the whole history
         run: gitleaks git --no-banner --redact --config .gitleaks.toml .
   hygiene:

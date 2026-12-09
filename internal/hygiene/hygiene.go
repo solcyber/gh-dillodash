@@ -177,13 +177,6 @@ func (m *Matcher) Text(data []byte) []Hit {
 	return out
 }
 
-// ---- text inside binary files ----
-
-var (
-	streamRE    = regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`)
-	printableRE = regexp.MustCompile(`[\x20-\x7e]{4,}`)
-)
-
 // ---- structural shapes (no key needed) ----
 
 // Structural are the shapes that never belong in the public repo: a
