@@ -1152,10 +1152,17 @@ The line above the keys says what to do with the selected row. The summary count
 
 It also spends GitHub's budget only on a screen someone is reading: slower while you are away, current the moment you are back. Any key closes this.`
 
+const whatsNew221 = `dillodash 2.21: approve a set; see what needs no review.
+
+m marks a PR you opened, at the head you read. With marks, A in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain /approve before it. A PR that would need a question (a destroy count, a reason, a choice of plans), or moved since you marked it, is left out with why. Esc twice clears the marks.
+
+A PR that nothing on its branch asks a review of (no code owner for any file it changes) sits apart under "no review needed", with whether auto-merge is armed. It is not your turn; A on it asks whether to approve anyway. Any key closes this.`
+
 // whatsNewOnce is a card the first time this machine starts a release
 // that changes how it is used, a restart into it included: the 2.0 keys
-// for a machine that never saw them, else the 2.7 "your turn". A marker
-// in the cache directory remembers each was shown.
+// for a machine that never saw them, else the 2.7 "your turn", else the
+// 2.21 set approve. A marker in the cache directory remembers each was
+// shown.
 func whatsNewOnce() string {
 	home, _ := os.UserHomeDir()
 	p := selfupdate.CachePath(os.Getenv, home)
@@ -1175,10 +1182,14 @@ func whatsNewOnce() string {
 	case !seen("seen-2.0"):
 		mark("seen-2.0")
 		mark("seen-2.7") // a first 2.x start learns the keys; the list explains itself
+		mark("seen-2.21")
 		return whatsNew20
 	case !seen("seen-2.7"):
 		mark("seen-2.7")
 		return whatsNew27
+	case !seen("seen-2.21"):
+		mark("seen-2.21")
+		return whatsNew221
 	}
 	return ""
 }

@@ -29,6 +29,9 @@ func TestWhatsNewOnce(t *testing.T) {
 	if got := whatsNewOnce(); got != whatsNew27 {
 		t.Fatalf("a 2.x machine: %.30q", got)
 	}
+	if got := whatsNewOnce(); got != whatsNew221 {
+		t.Fatalf("then the 2.21 card: %.30q", got)
+	}
 	if got := whatsNewOnce(); got != "" {
 		t.Errorf("then nothing: %.30q", got)
 	}

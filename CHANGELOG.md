@@ -1,5 +1,47 @@
 # Changelog
 
+## [2.21.0] — 2026-12-09
+
+Fewer approvals: a pull request that needs no review says so and stays
+out of your turn, and a set of pull requests is approved in one confirm.
+
+### Added
+
+- **PRs that need no review sit apart.** On a branch whose rules ask for
+  a code owner's review and no approvals, GitHub's review decision is
+  empty whether a code owner is owed or not, so every PR there read
+  `awaiting review` and was your turn. dillodash now reads the base
+  branch's rules and `CODEOWNERS` and each PR's changed paths, and a PR
+  with no owner for any file it changes moves to a `no review needed`
+  section. It is not your turn, and its second chip says `auto-merge
+  armed` or `auto-merge NOT armed` (red after ten minutes). `A` on one
+  asks whether to approve anyway, defaulting to no. Every doubt counts as
+  a review owed, and a merge GitHub blocks for anything but running
+  checks has the last word. Only the repos under `[reviews] repos` are
+  read.
+- **A set approve: `m` marks, `A` approves the marked PRs.** `m` marks a
+  PR at the head you opened; with marks, `A` in the list approves exactly
+  those PRs in one confirm. A terraform PR gets the plain `/approve`
+  that `A` posts when it asks nothing, then a review pinned to its head;
+  any other PR a pinned review. A PR that would need a question (a
+  destroy count, a reason, a choice of plans), moved since it was
+  marked, or needs no review is left out with why and stays marked. A
+  set too tall for the screen is refused; the first failure stops the
+  rest and says what was posted. Esc twice clears the marks.
+- A one-time card explains both on the first start of 2.21.
+
+### Fixed
+
+- **The CI tools build again with the archive decoder's security fix**
+  (the decoder and the archive library move together).
+- **The README keys test matches a letter's case**, so a wrong capital
+  no longer passes through its lowercase twin.
+
+### Changed
+
+- CHANGELOG compare links for 2.12.0 through 2.20.0; CONTRIBUTING lists
+  the fixture names in use and how a squash merge picks its author email.
+
 ## [2.20.0] — 2026-12-08
 
 The third pass: what dillodash posts and opens, what it costs GitHub,
@@ -2265,6 +2307,7 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.21.0]: https://github.com/solcyber/gh-dillodash/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/solcyber/gh-dillodash/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/solcyber/gh-dillodash/compare/v2.18.0...v2.19.0
 [2.18.0]: https://github.com/solcyber/gh-dillodash/compare/v2.17.3...v2.18.0
