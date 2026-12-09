@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
@@ -151,15 +152,29 @@ func (a *lockedApp) lock() func() {
 	return a.m.mu.Unlock
 }
 
-func (a *lockedApp) OK(msg string)      { defer a.lock()(); a.m.ok(msg) }
-func (a *lockedApp) Notice(msg string)  { defer a.lock()(); a.m.notice(msg) }
-func (a *lockedApp) Next(msg string)    { defer a.lock()(); a.m.next(msg) }
-func (a *lockedApp) Fail(msg string)    { defer a.lock()(); a.m.fail(msg) }
-func (a *lockedApp) Status(msg string)  { defer a.lock()(); a.m.setStatus(msg) }
+// An action refused because its row left the list (actionSelected) says
+// only that: its own words after it ("select a row", "canceled") would
+// hide why nothing was done, and it asks nothing.
+func (a *lockedApp) say(fn func(string), msg string) {
+	defer a.lock()()
+	if !a.m.refused() {
+		fn(msg)
+	}
+}
+
+func (a *lockedApp) OK(msg string)      { a.say(a.m.ok, msg) }
+func (a *lockedApp) Notice(msg string)  { a.say(a.m.notice, msg) }
+func (a *lockedApp) Next(msg string)    { a.say(a.m.next, msg) }
+func (a *lockedApp) Fail(msg string)    { a.say(a.m.fail, msg) }
+func (a *lockedApp) Status(msg string)  { a.say(a.m.setStatus, msg) }
 func (a *lockedApp) Celebrate(big bool) { defer a.lock()(); a.m.celebrate(big) }
 func (a *lockedApp) Launch()            { defer a.lock()(); a.m.launch() }
 func (a *lockedApp) Flash(msg string) {
 	a.m.mu.Lock()
+	if a.m.refused() {
+		a.m.mu.Unlock()
+		return
+	}
 	a.m.status = msg
 	a.m.statusKind = "spin"
 	a.m.statusAt = fx.Now()
@@ -204,18 +219,104 @@ func (a *lockedApp) Selected() (workflow.Row, bool) {
 		return a.pin.row, a.pin.ok
 	}
 	defer a.lock()()
-	return a.m.Selected()
+	return a.m.actionSelected()
+}
+
+// refused: the action in flight found its row gone (lock held).
+func (m *Model) refused() bool { return m.action && m.actionLeft }
+
+// actionSelected is the selection as an action reads it (lock held): the
+// row its key was pressed on. While the action runs the cursor holds to
+// that item (held), so it is under the cursor, or listed as another kind
+// or in another section. When a refresh dropped it, placeCursor showed a
+// neighbor instead, and the neighbor is never the action's row.
+//
+// The first read is the row as it was at the key, so the action acts on
+// what the screen showed: a PR pushed since refuses the action, as one
+// that left the list does. A later read (after the action's own write)
+// is the item as listed now, or no row when it is gone.
+func (m *Model) actionSelected() (workflow.Row, bool) {
+	row, ok := m.Selected()
+	if !m.action || !m.actionHeld {
+		return row, ok
+	}
+	first := !m.actionRead
+	m.actionRead = true
+	listed, found := row, ok && keyOf(row) == m.actionAt.key
+	if !found {
+		if i := m.resolve(m.actionAt, true); i >= 0 {
+			listed, found = m.rows[i], true
+		}
+	}
+	if !first {
+		if !found {
+			return workflow.Row{}, false
+		}
+		return listed, true
+	}
+	name := m.pressedName()
+	if !found {
+		m.refuse(name + " left the list — nothing done")
+		return workflow.Row{}, false
+	}
+	was, _ := m.actionPressed.Item.(*model.PR)
+	now, _ := listed.Item.(*model.PR)
+	if was != nil && now != nil && model.ShaMoved(was.HeadRefOid, now.HeadRefOid) {
+		m.refuse(fmt.Sprintf("%s moved from %s to %s since you pressed the key — nothing done; look again",
+			name, model.ShortSHA(was.HeadRefOid), model.ShortSHA(now.HeadRefOid)))
+		return workflow.Row{}, false
+	}
+	return m.actionPressed, true
+}
+
+// refuse ends the action in flight with msg (lock held): it asks and
+// says nothing more.
+func (m *Model) refuse(msg string) {
+	m.notice(msg)
+	m.actionLeft = true
+}
+
+// pressedName names the action's row the way the list does ("#103",
+// "infra#103", a workflow row's own number); a row numbered by a hash or
+// below zero is never named by that number.
+func (m *Model) pressedName() string {
+	if s := m.rowRef(m.actionPressed); s != "" {
+		return s
+	}
+	if id := m.actionPressed.Ident(); id.Number > 0 {
+		return m.where(id.Repo, id.Number)
+	}
+	if r := m.actionPressed.Ident().Repo; r.Name != "" {
+		return "the " + r.Name + " row"
+	}
+	return "the row"
 }
 func (a *lockedApp) Refresh(again bool)          { defer a.lock()(); a.m.refresh(again) }
 func (a *lockedApp) RefreshSoon(d time.Duration) { defer a.lock()(); a.m.RefreshSoon(d) }
 func (a *lockedApp) BumpDetail()                 { defer a.lock()(); a.m.detailVer++ }
 func (a *lockedApp) ReloadDetail()               { defer a.lock()(); a.m.reloadDetail() }
-func (a *lockedApp) Confirm(q string) bool       { return a.m.Confirm(q) }
+func (a *lockedApp) Confirm(q string) bool {
+	if a.left() {
+		return false
+	}
+	return a.m.Confirm(q)
+}
 func (a *lockedApp) Prompt(p string, o workflow.PromptOpts) (string, bool) {
+	if a.left() {
+		return "", false
+	}
 	return a.m.Prompt(p, o)
 }
-func (a *lockedApp) Pick(title string, labels []string) int { return a.m.Pick(title, labels) }
-func (a *lockedApp) RunExternal(argv []string) error        { return a.m.RunExternal(argv) }
+func (a *lockedApp) Pick(title string, labels []string) int {
+	if a.left() {
+		return -1
+	}
+	return a.m.Pick(title, labels)
+}
+
+// left: the action was refused, its row gone; it asks nothing more.
+func (a *lockedApp) left() bool                      { defer a.lock()(); return a.m.refused() }
+func (a *lockedApp) RunExternal(argv []string) error { return a.m.RunExternal(argv) }
 func (a *lockedApp) EditInEditor(seed string) (string, bool, error) {
 	return external.EditInTemp(seed, a.m.RunExternal)
 }

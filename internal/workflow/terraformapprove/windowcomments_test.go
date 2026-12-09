@@ -96,6 +96,7 @@ func TestWindowStateOnApprove(t *testing.T) {
 	cfg := windowCfg()
 	app := wftest.New(cfg, "alice")
 	app.DetailItm = queuedPR(removedC)
+	app.Fake.AnyHead = app.DetailItm.(*model.PR).HeadRefOid // the head re-read before the command: unmoved
 	app.Picks = []int{0}
 	app.Confirms = []bool{true}
 	w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
@@ -108,6 +109,7 @@ func TestWindowStateOnApprove(t *testing.T) {
 
 	app = wftest.New(cfg, "alice")
 	app.DetailItm = queuedPR(scheduledC)
+	app.Fake.AnyHead = app.DetailItm.(*model.PR).HeadRefOid // the head re-read before the command: unmoved
 	app.Picks = []int{0}
 	app.Confirms = []bool{false}
 	w.Approve(app, app.DetailItm.(*model.PR), nil)

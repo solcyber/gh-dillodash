@@ -19,6 +19,7 @@ import (
 	"github.com/solcyber/gh-dillodash/internal/text"
 	"github.com/solcyber/gh-dillodash/internal/theme"
 	"github.com/solcyber/gh-dillodash/internal/widgets"
+	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
 
 // tickMsg is the frame clock; gen lets a wake-up (retick) orphan the
@@ -283,6 +284,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		msg.done <- msg.err
 	case actionDoneMsg:
 		m.action = false
+		m.actionHeld, m.actionLeft, m.actionPressed = false, false, workflow.Row{}
 		m.clearAck()
 		// an action may set off runs that wait: the polls that watch
 		// for them quicken, now rather than at their quiet cadence

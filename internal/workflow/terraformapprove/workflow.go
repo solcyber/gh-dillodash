@@ -609,7 +609,9 @@ func (w *Workflow) Approve(app workflow.App, pr, listed *model.PR) bool {
 		app.Fail(fmt.Sprintf("%s NOT posted: %q does not match the validator's grammar", cmd, body))
 		return true
 	}
-	if !workflow.HeadStill(app, pr, cmd) {
+	// the command names a plan, not a commit: the head is read again after
+	// the answer, and a read that fails refuses (as for release-now)
+	if !workflow.HeadStillForCommand(app, pr, cmd) {
 		return true
 	}
 	if _, unsure, err := workflow.Post(app, pr.Repo, pr.Number, body); err != nil {

@@ -19,6 +19,7 @@ func TestReviewOwedAfterAFailedReview(t *testing.T) {
 	app := wftest.New(cfg, "alice")
 	pr := simple("s/x", idA, 0)
 	app.DetailItm, app.Confirms = pr, []bool{true}
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Fake.Fail["approve"] = &ghapi.Error{Status: 502, Message: "GitHub 502 Bad Gateway"}
 	w.Approve(app, pr, nil)
 	if len(app.Fake.CommentsPosted) != 1 || len(app.Fake.Approvals) != 0 {
@@ -54,6 +55,7 @@ func TestReviewOwedOnlyAfterAPassingFailure(t *testing.T) {
 	app := wftest.New(cfg, "alice")
 	pr := simple("s/x", idA, 0)
 	app.DetailItm, app.Confirms = pr, []bool{true}
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Fake.Fail["approve"] = &ghapi.Error{Status: 422, Message: "Unprocessable"}
 	w.Approve(app, pr, nil)
 	if w.owesReview(pr, "alice") {
