@@ -220,7 +220,20 @@ func (m *Model) idleWakeMS() int {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// a set's confirm must never take y while clipped: the layout can
+	// shrink with no resize (the room opens by the clock), and a resize
+	// can land before the confirm is up, so the fit is checked around
+	// every message, a key included
+	if m.withdrawClipped() {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg:
+			// the key was meant for the confirm, not the screen under it
+			m.noteInput()
+			return m, m.retick()
+		}
+	}
 	cmd := m.update(msg)
+	m.withdrawClipped()
 	if pf := m.schedulePrefetch(); pf != nil {
 		cmd = tea.Batch(cmd, pf)
 	}

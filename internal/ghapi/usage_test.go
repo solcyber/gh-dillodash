@@ -110,7 +110,7 @@ func TestUsageCountsBySourceAndReadsTheBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := c.PRHead(WithSource(context.Background(), "detail"), model.Repo{Owner: "o", Name: "r"}, 7); err != nil {
+	if _, _, _, err := c.PRHead(WithSource(context.Background(), "detail"), model.Repo{Owner: "o", Name: "r"}, 7); err != nil {
 		t.Fatal(err)
 	}
 	snap := u.Snapshot()

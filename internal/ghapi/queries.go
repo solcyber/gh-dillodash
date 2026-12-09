@@ -218,12 +218,12 @@ query($owner: String!, $name: String!) {
   }
 }`
 
-// prHeadQuery is the smallest read that says whether a PR moved: the
-// guards before a post ask it, not the whole detail.
+// prHeadQuery is the smallest read that says whether a PR moved or was
+// retargeted: the guards before a post ask it, not the whole detail.
 const prHeadQuery = `
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { headRefOid state }
+    pullRequest(number: $number) { headRefOid state baseRefName }
   }
 }`
 

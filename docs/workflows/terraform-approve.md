@@ -58,15 +58,17 @@ Drafts are refused, and so is approving your own PR.
 ## A set: `m` marks, `A` approves the marked PRs
 
 `m` in the list marks the selected PR at its head, and only at a head
-you opened: open it (enter), read it, come back, `m`. A PR pushed to
-since you opened it is refused until you open it again; `m` on a marked
-PR unmarks it, or takes a moved mark again on the new head you opened.
+you opened: open it (enter), read it, come back, `m`. A PR pushed to or
+retargeted since you opened it is refused until you open it again; `m`
+on a marked PR unmarks it, or takes a moved mark again on the new head
+you opened.
 `Esc` twice with no filter clears every mark. With marks, `A` in the list
 (its chip reads `approve N marked`) approves exactly the marked PRs,
 wherever the cursor is, in one confirm. It reads each one again first,
 then lists every member with its head and what posts on it, and every PR
 left out with why. A set too tall for the screen is refused rather than
-confirmed with members out of sight.
+confirmed with members out of sight, and a confirm the window shrinks
+under is withdrawn with nothing posted.
 
 - **A terraform PR** gets what `A` would post on it if `A` asked nothing:
   the plain `/approve <plan-id>`, byte for byte, then the review. A
@@ -77,16 +79,21 @@ confirmed with members out of sight.
   count can't be read; several live plans; a disruptive ceremony outside
   its window; a reserved stack inside its span; a failed or stale last
   attempt; an `/approve` already posted; preflight not passed; a
-  conflict; a PR that moved since it was marked (`m` it again on the new
-  head); a PR that needs no review; a release (its own `A` approves its
-  set). A left-out PR keeps its mark.
+  conflict; a PR that moved or was retargeted to another base since it
+  was marked (`m` it again once you opened it); a PR that needs no review; a release (its own `A` approves its
+  set); an open PR that left the list. A left-out PR keeps its mark,
+  except one closed or merged since, or one your review already stands
+  on with nothing to post: those are named and unmarked.
 
-Posting goes member by member: each head is read again just before its
-post (for an `/approve`, after you answer, and a read that fails refuses),
-and the first failure stops the rest and names what was and was not
-posted. Those still marked are tried again by the next `A`. A review that
+Posting goes member by member, after you answer: each member's head,
+state and base are read again just before its post, and a head that
+moved or a base that changed stops the set there (for an `/approve`, a
+read that fails or brings no base refuses too; a review is pinned to its
+head and goes on). The first failure stops the rest and names what was
+and was not posted. Those still marked are tried again by the next `A`. A review that
 fails after its `/approve` posted does not stop the set; `A` on that PR
-then offers the review again. Nothing here writes `--outside-window` or
+then offers the review again, and the message, a stop's included, says
+so. Nothing here writes `--outside-window` or
 `--confirm-destroys`: those take a question, and a set asks one.
 
 ## Preflight and conflicts

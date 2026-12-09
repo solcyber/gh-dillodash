@@ -18,6 +18,11 @@ type SetItem struct {
 	Reviewed bool
 }
 
+// AlreadyApproved is SetItem's why for a PR whose review by the viewer
+// already stands on its head with nothing left to post: the set drops
+// its mark instead of keeping it for a retry that has nothing to do.
+const AlreadyApproved = "already approved by you for this head"
+
 // SetApprover is a workflow whose PRs can join a set approve. SetItem
 // works out, with no question, what it would post on pr, and refuses
 // (why) anything that needs one: a choice, a typed count, a reason.

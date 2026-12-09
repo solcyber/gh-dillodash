@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,14 +18,36 @@ import (
 // Each member gets what A would post on it with nothing to ask: a review
 // pinned to the marked head, and on a terraform PR the plain /approve
 // before it. Anything that needs a question (a destroy count, a reason,
-// a choice) is left out with why, and so is a PR whose head moved since
-// it was marked: its mark stays, and m on the new head takes it again.
+// a choice) is left out with why, and so is a PR whose head moved or that
+// was retargeted since it was marked: its mark stays, and m once it is
+// opened again takes it again.
+// Every mark is read again at A, listed or not: one closed or merged
+// since is named and unmarked, and an open one off the list is left out.
 
-// marked is one mark: the PR as listed and the head it was marked at.
+// marked is one mark: the PR as listed and the diff it was marked at.
 type marked struct {
 	id     model.Ident
-	sha    string
+	at     markedAt
 	listed *model.PR
+}
+
+// markedAt is a PR's diff as the viewer read it: its head against its
+// base. A retarget keeps the head and changes the diff, so a mark and an
+// open record both.
+type markedAt struct{ sha, base string }
+
+// atOf is pr's diff now.
+func atOf(pr *model.PR) markedAt { return markedAt{pr.HeadRefOid, pr.BaseRefName} }
+
+// retargeted says pr's base is no longer the one read at at; either
+// side empty can't be told (false), as for a head.
+func (at markedAt) retargeted(pr *model.PR) bool {
+	return at.base != "" && pr.BaseRefName != "" && at.base != pr.BaseRefName
+}
+
+// same says pr's diff is still the one read at at: head and base.
+func (at markedAt) same(pr *model.PR) bool {
+	return !model.ShaMoved(at.sha, pr.HeadRefOid) && !at.retargeted(pr)
 }
 
 // markRefusal is why pr can't be marked, "" when it can.
@@ -51,17 +74,17 @@ func (m *Model) markRefusal(pr *model.PR) string {
 // the marks, in seconds.
 const marksEscWindow = 3.0
 
-// sawDetail records the head the open detail shows (lock held): m takes
-// only a head the viewer opened.
+// sawDetail records the head and base the open detail shows (lock
+// held): m takes only a diff the viewer opened.
 func (m *Model) sawDetail() {
 	pr, ok := m.detail.(*model.PR)
 	if !ok || pr == nil || m.view != ViewDetail || pr.HeadRefOid == "" {
 		return
 	}
 	if m.opened == nil {
-		m.opened = map[model.Ident]string{}
+		m.opened = map[model.Ident]markedAt{}
 	}
-	m.opened[pr.Ident()] = pr.HeadRefOid
+	m.opened[pr.Ident()] = atOf(pr)
 }
 
 // markRefusal under the lock, for the action goroutine.
@@ -80,29 +103,43 @@ func doMark(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	}
 	where := m.where(m.repoOf(pr), pr.Number)
 	id := pr.Ident()
-	if sha, on := m.marks[id]; on && !model.ShaMoved(sha, pr.HeadRefOid) {
+	if at, on := m.marks[id]; on && at.same(pr) {
 		delete(m.marks, id)
 		m.setStatus(fmt.Sprintf("unmarked %s — %s", where, m.markCount()))
 		return nil
 	}
-	// a moved mark is taken again on the new head, like a new one
+	// a moved or retargeted mark is taken again, like a new one
 	if why := m.markRefusal(pr); why != "" {
 		m.notice(fmt.Sprintf("%s can't be marked: %s", where, why))
 		return nil
 	}
-	if seen := m.opened[id]; seen == "" || model.ShaMoved(seen, pr.HeadRefOid) {
-		// a mark approves a head: the one the viewer read
-		what := "you haven't opened it"
-		if seen != "" {
-			what = fmt.Sprintf("it moved from %s since you opened it", model.ShortSHA(seen))
-		}
+	seen, opened := m.opened[id]
+	what := ""
+	switch {
+	case !opened || seen.sha == "":
+		what = "you haven't opened it"
+	case model.ShaMoved(seen.sha, pr.HeadRefOid):
+		// either side may be the newer one: say what each shows
+		what = fmt.Sprintf("the list shows it at %s, you opened %s", model.ShortSHA(pr.HeadRefOid), model.ShortSHA(seen.sha))
+	case seen.retargeted(pr):
+		what = fmt.Sprintf("the list shows it against %s, you opened it against %s", pr.BaseRefName, seen.base)
+	}
+	switch {
+	case !opened || seen.sha == "":
+		// a mark approves a diff: the head the viewer read, on its base
 		m.notice(fmt.Sprintf("%s can't be marked yet: %s — enter opens it at %s, then m", where, what, model.ShortSHA(pr.HeadRefOid)))
+		return nil
+	case what != "":
+		m.notice(fmt.Sprintf("%s can't be marked yet: %s — enter opens it again (r first if the list is behind), then m", where, what))
 		return nil
 	}
 	if m.marks == nil {
-		m.marks = map[model.Ident]string{}
+		m.marks = map[model.Ident]markedAt{}
 	}
-	m.marks[id] = pr.HeadRefOid
+	if seen.base == "" {
+		seen.base = pr.BaseRefName
+	}
+	m.marks[id] = markedAt{pr.HeadRefOid, seen.base}
 	m.setStatus(fmt.Sprintf("marked %s at %s — %s", where, model.ShortSHA(pr.HeadRefOid), m.markCount()))
 	return nil
 }
@@ -130,34 +167,49 @@ func (m *Model) offerMark() (string, bool) {
 	return "", false
 }
 
-// markOf is the head pr was marked at: "" when it isn't marked.
-func (m *Model) markOf(pr *model.PR) string {
+// markOf is the diff pr was marked at, and whether it is marked.
+func (m *Model) markOf(pr *model.PR) (markedAt, bool) {
 	if pr == nil {
-		return ""
+		return markedAt{}, false
 	}
-	return m.marks[pr.Ident()]
+	at, on := m.marks[pr.Ident()]
+	return at, on
 }
 
-// markSnapshot is the marks in list order, each with a copy of its row,
-// for the action goroutine.
+// markSnapshot is every mark for the action goroutine: the listed ones
+// in list order, each with a copy of its row, then those whose PR left
+// the list (listed nil), which A reads again by ident so a mark never
+// outlives its PR unseen.
 func (m *Model) markSnapshot() []marked {
-	byID := map[model.Ident]*model.PR{}
-	var order []model.Ident
+	var out []marked
+	seen := map[model.Ident]bool{}
 	for _, p := range m.allPRs {
-		if _, on := m.marks[p.Ident()]; on {
-			byID[p.Ident()] = p
-			order = append(order, p.Ident())
+		id := p.Ident()
+		if at, on := m.marks[id]; on && !seen[id] {
+			seen[id] = true
+			out = append(out, marked{id: id, at: at, listed: clonePRList([]*model.PR{p})[0]})
 		}
 	}
-	out := make([]marked, 0, len(order))
-	for _, id := range order {
-		c := clonePRList([]*model.PR{byID[id]})[0]
-		out = append(out, marked{id: id, sha: m.marks[id], listed: c})
+	var gone []model.Ident
+	for id := range m.marks {
+		if !seen[id] {
+			gone = append(gone, id)
+		}
+	}
+	sort.Slice(gone, func(i, j int) bool {
+		if a, b := gone[i].Repo.String(), gone[j].Repo.String(); a != b {
+			return a < b
+		}
+		return gone[i].Number < gone[j].Number
+	})
+	for _, id := range gone {
+		out = append(out, marked{id: id, at: m.marks[id]})
 	}
 	return out
 }
 
-// unmark drops one mark (lock taken): the PR was approved.
+// unmark drops one mark (lock taken): the PR was approved, or has
+// nothing left for a set (closed, merged, approved already).
 func (a *lockedApp) unmark(id model.Ident) {
 	defer a.lock()()
 	delete(a.m.marks, id)
@@ -196,11 +248,22 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	var members []setMember
 	var left []string
+	var kept []string // of left: the PRs still marked, named for the status
 	app.Flash(fmt.Sprintf("reading the %d marked PRs again...", len(marks)))
 	for _, mk := range marks {
-		repo := m.repoOf(mk.listed)
+		repo := mk.id.Repo
+		if mk.listed != nil {
+			repo = m.repoOf(mk.listed)
+		}
 		where := m.where(repo, mk.id.Number)
-		out := func(why string) { left = append(left, where+" ("+why+")") }
+		out := func(why string) {
+			left = append(left, where+" ("+why+")")
+			kept = append(kept, where)
+		}
+		drop := func(why string) {
+			left = append(left, where+" ("+why+" — unmarked)")
+			app.unmark(mk.id)
+		}
 		if cfg := app.Config(); cfg != nil && !cfg.GitHub.WriteAllowed(repo) {
 			out("not in [github] allowed_repos")
 			continue
@@ -211,12 +274,22 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			continue
 		}
 		if pr.State != "" && pr.State != "OPEN" {
-			out("it is " + strings.ToLower(pr.State))
-			app.unmark(mk.id)
+			drop("it is " + strings.ToLower(pr.State))
 			continue
 		}
-		if model.ShaMoved(mk.sha, pr.HeadRefOid) {
-			out(fmt.Sprintf("moved from %s to %s since you marked it — read it, then m it again", model.ShortSHA(mk.sha), model.ShortSHA(pr.HeadRefOid)))
+		if mk.listed == nil {
+			// open but off the list: y would approve a PR not on screen
+			out("not in the list")
+			kept[len(kept)-1] = where + " (not in the list)" // no row to find it by
+			continue
+		}
+		if model.ShaMoved(mk.at.sha, pr.HeadRefOid) {
+			out(fmt.Sprintf("moved from %s to %s since you marked it — read it, then m it again", model.ShortSHA(mk.at.sha), model.ShortSHA(pr.HeadRefOid)))
+			continue
+		}
+		if mk.at.retargeted(pr) {
+			// the same head on another base is another diff
+			out(fmt.Sprintf("retargeted from %s to %s since you marked it — read it, then m it again", mk.at.base, pr.BaseRefName))
 			continue
 		}
 		if why := app.markRefusal(pr); why != "" {
@@ -224,18 +297,26 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			continue
 		}
 		item, owner, why := m.wf.SetItem(app, pr, mk.listed)
+		if why == workflow.AlreadyApproved {
+			drop(why) // nothing left to post on it
+			continue
+		}
 		if why != "" {
 			out(why)
 			continue
 		}
 		if owner == nil && app.IApproved(pr) {
-			out("already approved by you for this head")
+			drop(workflow.AlreadyApproved)
 			continue
 		}
 		members = append(members, setMember{id: mk.id, where: where, pr: pr, item: item, owner: owner})
 	}
 	if len(members) == 0 {
-		app.Notice("nothing approved — every marked PR is left out: " + strings.Join(left, "; "))
+		msg := "nothing approved — every marked PR is left out: " + strings.Join(left, "; ")
+		if len(kept) > 0 {
+			msg += "; Esc twice clears the marks"
+		}
+		app.Notice(msg)
 		return
 	}
 	for _, s := range members {
@@ -266,32 +347,35 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		app.Notice(fmt.Sprintf("%d marked PRs don't fit on one screen to confirm (%d rows, %d free) — unmark some, or make the window taller", len(members)+len(left), rows, room))
 		return
 	}
-	for _, s := range members {
-		if s.item.Command == "" {
-			workflow.PrimeHead(app, s.pr) // pinned: its head is read while the question is
+	if yes, withdrawn := app.ConfirmWhole(q.String()); !yes {
+		if withdrawn {
+			app.Notice(fmt.Sprintf("set approve withdrawn: the window got too small to show every marked PR — nothing was posted; make it taller, then %s asks again", keymap.S(keymap.Approve)))
+		} else {
+			app.Notice("set approve canceled")
 		}
-	}
-	if !app.Confirm(q.String()) {
-		for _, s := range members {
-			workflow.ForgetHead(s.pr)
-		}
-		app.Notice("set approve canceled")
 		return
 	}
+	// done: approved whole; notes: a member posted half (its command,
+	// not its review), and why
 	var done, notes []string
 	stop := func(i int, what string) {
 		var rest []string
 		for _, s := range members[i+1:] {
 			rest = append(rest, s.where)
-			workflow.ForgetHead(s.pr)
 		}
 		msg := fmt.Sprintf("approved %d of %d", len(done), len(members))
 		if len(done) > 0 {
 			msg += " (" + strings.Join(done, ", ") + ")"
 		}
 		msg += "; " + what
+		if len(notes) > 0 {
+			msg += "; " + strings.Join(notes, "; ")
+		}
 		if len(rest) > 0 {
 			msg += "; not posted: " + strings.Join(rest, ", ") + " — still marked, " + keymap.S(keymap.Approve) + " tries them again"
+		}
+		if len(kept) > 0 {
+			msg += "; left out, still marked: " + strings.Join(kept, ", ")
 		}
 		app.Fail(msg)
 		app.Refresh(true)
@@ -301,14 +385,11 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		if s.item.Command != "" {
 			what = s.item.What
 		}
-		// a command is not pinned to a commit: its head is read after the
-		// answer, and a read that fails refuses (as for /release-now)
-		still := workflow.HeadStill
-		if s.item.Command != "" {
-			still = workflow.HeadStillForCommand
-		}
-		if !still(app, s.pr, what) {
-			stop(i, s.where+"'s head moved or couldn't be read, nothing posted on it")
+		// each member's head, state and base are read again after the
+		// answer, just before its post: a retarget is not pinned by a
+		// review, and a command is pinned to nothing
+		if why := workflow.HeadCheck(app, s.pr, s.item.Command != ""); why != "" {
+			stop(i, s.where+" not posted: "+why)
 			return
 		}
 		if s.item.Command != "" {
@@ -328,7 +409,8 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			}
 			s.owner.SetPosted(app, s.pr, s.item, rerr)
 			if rerr != nil {
-				notes = append(notes, fmt.Sprintf("%s: review approval failed (%s) — A on it offers it again", s.where, rerr))
+				notes = append(notes, fmt.Sprintf("%s: %s posted, but its review approval failed (%s) — %s on it offers the review again", s.where, what, rerr, keymap.S(keymap.Approve)))
+				continue
 			}
 			done = append(done, s.where)
 			continue
@@ -342,8 +424,14 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		done = append(done, s.where)
 	}
 	msg := fmt.Sprintf("approved %d as %s: %s", len(done), m.me, strings.Join(done, ", "))
-	if len(left) > 0 {
-		msg += fmt.Sprintf("; %d left out, still marked", len(left))
+	if len(done) < len(members) {
+		msg = fmt.Sprintf("approved %d of %d as %s", len(done), len(members), m.me)
+		if len(done) > 0 {
+			msg += ": " + strings.Join(done, ", ")
+		}
+	}
+	if len(kept) > 0 {
+		msg += "; still marked: " + strings.Join(kept, ", ")
 	}
 	if len(notes) > 0 {
 		msg += "; " + strings.Join(notes, "; ")
@@ -351,8 +439,27 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	} else {
 		app.OK(msg)
 	}
-	app.Celebrate(len(done) > 1)
+	if len(done) > 0 {
+		app.Celebrate(len(done) > 1) // only for whole approvals
+	}
 	app.Refresh(true)
+}
+
+// withdrawClipped withdraws a set's confirm that the layout no longer
+// fits (lock held), and says whether it did: the confirm keeps the
+// question's last lines, and y must never approve a member scrolled off
+// its top.
+func (m *Model) withdrawClipped() bool {
+	cf, ok := m.modal.(*widgets.Confirm)
+	if !ok || !cf.Whole || setQuestionRows(cf.Question, m.layoutW()) <= m.layoutH()-4 {
+		return false
+	}
+	cf.Withdraw()
+	if m.modalDone != nil {
+		close(m.modalDone)
+	}
+	m.modal, m.modalDone = nil, nil
+	return true
 }
 
 // setQuestionRows is how many rows the confirm draws q in at width w

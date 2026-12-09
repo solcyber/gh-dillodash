@@ -165,9 +165,9 @@ type Client interface {
 	LastRate() *model.RateLimit
 
 	PRDetail(ctx context.Context, repo model.Repo, number int) (*model.PR, error)
-	// PRHead is a PR's head commit and state only: the cheap read the
-	// guards make right before a post.
-	PRHead(ctx context.Context, repo model.Repo, number int) (oid, state string, err error)
+	// PRHead is a PR's head commit, state and base branch only: the
+	// cheap read the guards make right before a post.
+	PRHead(ctx context.Context, repo model.Repo, number int) (oid, state, base string, err error)
 	IssueDetail(ctx context.Context, repo model.Repo, number int) (*model.Issue, error)
 	// FindNumber says what #number is in each repo (FoundPR, FoundIssue,
 	// or "" for nothing), one aliased request for them all; a repo the

@@ -44,7 +44,7 @@ func (w *Workflow) SetItem(app workflow.App, pr, listed *model.PR) (workflow.Set
 	if len(cands) == 0 {
 		switch {
 		case reviewed:
-			return workflow.SetItem{}, true, "already approved by you for this head"
+			return workflow.SetItem{}, true, workflow.AlreadyApproved
 		case applied:
 			// applied and still open: the review is what it needs to merge
 			return workflow.SetItem{What: cmd, Note: "already applied: the review lets it merge"}, true, ""

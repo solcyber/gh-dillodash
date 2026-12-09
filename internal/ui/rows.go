@@ -653,10 +653,11 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 			icon = "draft"
 		}
 		istyle := "icon." + icon
-		if sha := m.markOf(item); sha != "" {
+		if at, on := m.markOf(item); on {
 			// marked for a set approve; dim once the head moved past it
+			// or the PR was retargeted
 			icon, istyle = "marked", "icon.marked"
-			if model.ShaMoved(sha, item.HeadRefOid) {
+			if !at.same(item) {
 				istyle = "icon.marked.moved"
 			}
 		}

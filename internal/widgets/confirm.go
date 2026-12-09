@@ -15,8 +15,12 @@ import (
 // an /approve line in the question breathes between blues.
 type Confirm struct {
 	Question string
-	done     bool
-	yes      bool
+	// Whole: y answers for every line, so the question is withdrawn
+	// (Withdraw) rather than drawn clipped when the screen shrinks.
+	Whole     bool
+	done      bool
+	yes       bool
+	withdrawn bool
 }
 
 // NewConfirm makes a confirm for question (" [y/N]" is appended as drawn).
@@ -27,6 +31,12 @@ func (c *Confirm) Result() bool { return c.yes }
 
 // Done says a key answered the question.
 func (c *Confirm) Done() bool { return c.done }
+
+// Withdraw ends the question unanswered: no, and Withdrawn says why.
+func (c *Confirm) Withdraw() { c.done, c.yes, c.withdrawn = true, false, true }
+
+// Withdrawn says the question ended by Withdraw, not by a key.
+func (c *Confirm) Withdrawn() bool { return c.withdrawn }
 
 // Handle answers the question with any key.
 func (c *Confirm) Handle(k Key) bool {

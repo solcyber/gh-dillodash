@@ -187,6 +187,7 @@ type headRead struct {
 	start time.Time
 	oid   string
 	state string
+	base  string
 	err   error
 }
 
@@ -252,7 +253,7 @@ func readHead(app App, pr *model.PR) *headRead {
 				r.err = fmt.Errorf("head read failed: %v", p)
 			}
 		}()
-		r.oid, r.state, r.err = gh.PRHead(ctx, pr.Repo, pr.Number)
+		r.oid, r.state, r.base, r.err = gh.PRHead(ctx, pr.Repo, pr.Number)
 	}()
 	return r
 }
@@ -320,6 +321,45 @@ func HeadStillForCommand(app App, pr *model.PR, what string) bool {
 		return false
 	}
 	return true
+}
+
+// HeadCheck re-reads pr's head, state and base just before a post made
+// with nothing primed (after the answer), and says why not to post, ""
+// to go on. A review is pinned to its head but not its base, so a
+// retarget since pr was read refuses either way. command marks a post
+// pinned to nothing (an /approve): a read that fails, or brings no
+// base, refuses it; a review whose read fails goes on, pinned to the
+// head shown.
+func HeadCheck(app App, pr *model.PR, command bool) string {
+	if pr == nil {
+		return ""
+	}
+	ForgetHead(pr)
+	if pr.HeadRefOid == "" {
+		if command {
+			return "its head isn't loaded — r reloads it, then try again"
+		}
+		return ""
+	}
+	r := readHead(app, pr)
+	<-r.done
+	switch {
+	case (r.err != nil || r.oid == "") && !command:
+		return ""
+	case r.err != nil:
+		return fmt.Sprintf("couldn't re-read it (%s), and the command isn't pinned to the commit you read — try again", r.err)
+	case r.oid == "":
+		return "no head came back when it was read again — try again"
+	case model.ShaMoved(pr.HeadRefOid, r.oid):
+		return fmt.Sprintf("it moved from %s to %s since you read it — r reloads it, then look again", model.ShortSHA(pr.HeadRefOid), model.ShortSHA(r.oid))
+	case r.state != "" && !strings.EqualFold(r.state, "OPEN"):
+		return fmt.Sprintf("it is %s now — r reloads it", strings.ToLower(r.state))
+	case r.base == "" && command:
+		return "its base couldn't be read again, and the command isn't pinned to it — try again"
+	case r.base != "" && pr.BaseRefName != "" && r.base != pr.BaseRefName:
+		return fmt.Sprintf("retargeted from %s to %s since you read it — r reloads it, then m it again", pr.BaseRefName, r.base)
+	}
+	return ""
 }
 
 // postWindow is how far before a post's start a comment may be dated and

@@ -190,11 +190,11 @@ func TestAMarkTakesOnlyAHeadYouOpened(t *testing.T) {
 	h.refreshNow()
 	h.selectPR(101)
 	h.key('m')
-	if got := h.m.marks[model.Ident{Repo: infra, Number: 101}]; got != strings.Repeat("a", 40) || !strings.Contains(h.m.status, "moved from aaaaaaa since you opened it") {
+	if got := h.m.marks[model.Ident{Repo: infra, Number: 101}]; got.sha != strings.Repeat("a", 40) || !strings.Contains(h.m.status, "the list shows it at eeeeeee, you opened aaaaaaa") {
 		t.Fatalf("the moved head isn't taken unread: mark %q, %q", got, h.m.status)
 	}
 	h.mark(101)
-	if got := h.m.marks[model.Ident{Repo: infra, Number: 101}]; got != moved {
+	if got := h.m.marks[model.Ident{Repo: infra, Number: 101}]; got.sha != moved {
 		t.Errorf("opened at the new head, m moves the mark there: %q (%q)", got, h.m.status)
 	}
 }
