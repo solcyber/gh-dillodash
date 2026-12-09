@@ -24,6 +24,8 @@ func TestAResizeBeforeTheConfirmShowsWithdrawsIt(t *testing.T) {
 	}
 	h.key('A')
 	if h.m.modal != nil {
+		// the check after the show message withdrew it, before any key
+		t.Errorf("the clipped confirm is still up: %T", h.m.modal)
 		h.key('y')
 	}
 	if n := len(h.gh.CallsFor("approve")); n != 0 || !strings.Contains(h.m.status, "nothing was posted") {

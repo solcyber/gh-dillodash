@@ -224,7 +224,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// shrink with no resize (the room opens by the clock), and a resize
 	// can land before the confirm is up, so the fit is checked around
 	// every message, a key included
-	m.withdrawClipped()
+	if m.withdrawClipped() {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg:
+			// the key was meant for the confirm, not the screen under it
+			m.noteInput()
+			return m, m.retick()
+		}
+	}
 	cmd := m.update(msg)
 	m.withdrawClipped()
 	if pf := m.schedulePrefetch(); pf != nil {

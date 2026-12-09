@@ -481,19 +481,21 @@ func (m *Model) readBases(members []setMember) []string {
 	return out
 }
 
-// withdrawClipped withdraws a set's confirm that a resize no longer fits
-// (lock held): the confirm keeps the question's last lines, and y must
-// never approve a member scrolled off its top.
-func (m *Model) withdrawClipped() {
+// withdrawClipped withdraws a set's confirm that the layout no longer
+// fits (lock held), and says whether it did: the confirm keeps the
+// question's last lines, and y must never approve a member scrolled off
+// its top.
+func (m *Model) withdrawClipped() bool {
 	cf, ok := m.modal.(*widgets.Confirm)
 	if !ok || !cf.Whole || setQuestionRows(cf.Question, m.layoutW()) <= m.layoutH()-4 {
-		return
+		return false
 	}
 	cf.Withdraw()
 	if m.modalDone != nil {
 		close(m.modalDone)
 	}
 	m.modal, m.modalDone = nil, nil
+	return true
 }
 
 // setQuestionRows is how many rows the confirm draws q in at width w
