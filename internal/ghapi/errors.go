@@ -21,6 +21,10 @@ type Error struct {
 	// NotFound: the number is no item of that kind in the repo (a PR
 	// read of an issue's number, or a number nothing has).
 	NotFound bool
+	// NotSent: the request never left (its body didn't encode, or its
+	// context ended while it waited for a request slot), so a write it
+	// carried did not happen.
+	NotSent bool
 }
 
 // Error is the short, user-facing form: "GitHub 502 Bad Gateway" when
@@ -175,7 +179,7 @@ func tooHeavy(err error) bool {
 // a refusal before sending is a clean "not done".
 func Ambiguous(err error) bool {
 	e, ok := AsError(err)
-	if !ok || e.IsRateLimit() {
+	if !ok || e.IsRateLimit() || e.NotSent {
 		return false
 	}
 	return e.Status == 0 || e.Status >= 500
