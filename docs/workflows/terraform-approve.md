@@ -55,6 +55,33 @@ flags, the minimum reason length, the ceremony window.
 
 Drafts are refused, and so is approving your own PR.
 
+## A set: `m` marks, `A` approves the marked PRs
+
+`m` in the list marks the selected PR at the head on screen (`m` again
+unmarks it; `Esc` with no filter clears every mark). With marks, `A` in
+the list approves exactly the marked PRs, wherever the cursor is, in one
+confirm. It reads each one again first, then lists every member with its
+head and what posts on it, and every PR left out with why:
+
+- **A terraform PR** gets what `A` would post on it if `A` asked nothing:
+  the plain `/approve <plan-id>`, byte for byte, then the review. A
+  disruptive plan queues for the window, and the line says for which
+  night. A disruptive ceremony goes in only inside its own window.
+- **Any other PR** gets a review, pinned to the marked head.
+- **Left out**, to approve alone: a plan that destroys anything or whose
+  count can't be read; several live plans; a disruptive ceremony outside
+  its window; a reserved stack inside its span; a failed or stale last
+  attempt; an `/approve` already posted; preflight not passed; a
+  conflict; a PR that moved since it was marked (`m` it again on the new
+  head); a PR that needs no review; a release (its own `A` approves its
+  set). A left-out PR keeps its mark.
+
+Posting goes member by member: each head is checked just before its
+post, and the first failure stops the rest and names what was and was not
+posted. Those still marked are tried again by the next `A`. Nothing here
+writes `--outside-window` or `--confirm-destroys`: those take a question,
+and a set asks one.
+
 ## Preflight and conflicts
 
 Some validators refuse an `/approve` for reasons outside the plan. Two
