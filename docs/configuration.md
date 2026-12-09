@@ -246,7 +246,7 @@ times and malformed repo names are errors. Errors read
 | `$XDG_CACHE_HOME/dillodash/latest-release.json` (default `~/.cache/dillodash/`) | The latest dillodash release and its ETag, from the build check at startup and in `config check`. Each check is a conditional request (free when nothing changed); offline, the last answer stands. Written 0600. |
 | `<install>.prev`, and `manifest.yml.prev` beside the gh extension | The binary (and gh's manifest) an update or `gh dillodash update` replaced. `gh dillodash update --rollback` swaps it back. A temporary `.dillodash-*` file beside an install exists only while an update is written. On Windows a `.prev` still running (a dashboard not restarted since the last update) is moved aside to `<install>.prev.old` and removed by a later update. |
 | `config.toml.bak` beside the config | The previous config, kept whenever `config pull --force` replaces one, or `config pull` replaces a file edited by hand. When a `.bak` is already there, the copy is `config.toml.bak.<UTC timestamp>` (then `.1`, `.2`, ... for more in the same second). |
-| `$XDG_CACHE_HOME/dillodash/seen-2.0`, `seen-2.7` | That this host saw the 2.0 key card and the 2.7 first-start card (each shows once). |
+| `$XDG_CACHE_HOME/dillodash/seen-2.0`, `seen-2.7`, `seen-2.21` | That this host saw the 2.0 key card, the 2.7 first-start card and the 2.21 set-approve card (each shows once). |
 | `$XDG_CACHE_HOME/dillodash/rolled-back-from` | The release `update --rollback` rolled back from, so the background update doesn't put it straight back. |
 | `$TMPDIR/dillodash-*.md`, `*.diff`, `dillodash-run-<id>-*.log` | A comment being edited in `$EDITOR`, a diff or a run's log shown in `$PAGER`. Created 0600 and removed afterwards. |
 
