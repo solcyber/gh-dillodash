@@ -244,7 +244,7 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	var members []setMember
 	var left []string
-	dropped := 0 // of left: unmarked, so not "still marked"
+	var kept []string // of left: the PRs still marked, named for the status
 	app.Flash(fmt.Sprintf("reading the %d marked PRs again...", len(marks)))
 	for _, mk := range marks {
 		repo := mk.id.Repo
@@ -252,11 +252,13 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			repo = m.repoOf(mk.listed)
 		}
 		where := m.where(repo, mk.id.Number)
-		out := func(why string) { left = append(left, where+" ("+why+")") }
+		out := func(why string) {
+			left = append(left, where+" ("+why+")")
+			kept = append(kept, where)
+		}
 		drop := func(why string) {
-			out(why + " — unmarked")
+			left = append(left, where+" ("+why+" — unmarked)")
 			app.unmark(mk.id)
-			dropped++
 		}
 		if cfg := app.Config(); cfg != nil && !cfg.GitHub.WriteAllowed(repo) {
 			out("not in [github] allowed_repos")
@@ -274,6 +276,7 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		if mk.listed == nil {
 			// open but off the list: y would approve a PR not on screen
 			out("not in the list")
+			kept[len(kept)-1] = where + " (not in the list)" // no row to find it by
 			continue
 		}
 		if model.ShaMoved(mk.at.sha, pr.HeadRefOid) {
@@ -306,7 +309,7 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	if len(members) == 0 {
 		msg := "nothing approved — every marked PR is left out: " + strings.Join(left, "; ")
-		if len(left) > dropped {
+		if len(kept) > 0 {
 			msg += "; Esc twice clears the marks"
 		}
 		app.Notice(msg)
@@ -440,8 +443,8 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			msg += ": " + strings.Join(done, ", ")
 		}
 	}
-	if kept := len(left) - dropped; kept > 0 {
-		msg += fmt.Sprintf("; %d left out, still marked", kept)
+	if len(kept) > 0 {
+		msg += "; still marked: " + strings.Join(kept, ", ")
 	}
 	if len(notes) > 0 {
 		msg += "; " + strings.Join(notes, "; ")

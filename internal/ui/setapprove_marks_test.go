@@ -94,7 +94,7 @@ func TestAnOpenMarkOffTheListIsLeftOut(t *testing.T) {
 	if calls := h.gh.CallsFor("approve"); len(calls) != 1 || calls[0].Number != 101 {
 		t.Errorf("only #101 is approved: %+v", calls)
 	}
-	if got := markedNumbers(h); !got[103] || len(got) != 1 || !strings.Contains(h.m.status, "1 left out, still marked") {
+	if got := markedNumbers(h); !got[103] || len(got) != 1 || !strings.Contains(h.m.status, "still marked: #103 (not in the list)") {
 		t.Errorf("#103 keeps its mark and the status says so: %v, %q", got, h.m.status)
 	}
 }
