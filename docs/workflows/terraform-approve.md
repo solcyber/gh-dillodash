@@ -57,6 +57,9 @@ Drafts are refused, and so is approving your own PR.
 
 ## A set: `m` marks, `A` approves the marked PRs
 
+What marks are and who can mark is in [the list](../display.md); this is
+what a set does with a terraform PR in it.
+
 `m` in the list marks the selected PR at its head, and only at a head
 you opened: open it (enter), read it, come back, `m`. A PR pushed to or
 retargeted since you opened it is refused until you open it again; `m`

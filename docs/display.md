@@ -143,6 +143,20 @@ request brought in was asked of someone.
 
 ![A PR that needs no review: nothing it changes has a code owner, so it sits under no review needed, nobody's turn, with whether auto-merge is armed](shots/no-review.png)
 
+**A marked set: `m` marks, `A` approves.** Any PR you may review can
+be marked, not only a terraform one: open it, read it, come back, `m`.
+A mark is of the head and base you read; a push or a retarget since,
+and the PR is left out until you read it again. With marks, `A` in the
+list approves exactly the marked PRs in one confirm, wherever the
+cursor is: a review pinned to each marked head, and on a terraform PR
+the plain `/approve` first ([its details](workflows/terraform-approve.md#a-set-m-marks-a-approves-the-marked-prs)).
+A PR you wrote, a draft, a release (its own `A` approves its set), and
+one that needs no review can't join. The confirm lists every member and
+every PR left out with why; one that no longer fits the screen is
+withdrawn with nothing posted. `Esc` twice clears the marks. This is not
+`release_pr`'s `set_approve`, which approves a night's releases
+together and has nothing to do with marks.
+
 PRs approved only by others are hidden by default; `s` shows them.
 Approvals made with `A` update the row at once, for the head they
 approved: a later push clears it.
