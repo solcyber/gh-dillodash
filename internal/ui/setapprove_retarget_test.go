@@ -39,7 +39,7 @@ func TestAMarkRefusesARetargetSinceYouOpenedIt(t *testing.T) {
 	h.refreshNow()
 	h.selectPR(101)
 	h.key('m')
-	if len(h.m.marks) != 0 || !strings.Contains(h.m.status, "retargeted from main to release/2026-12 since you opened it") {
+	if len(h.m.marks) != 0 || !strings.Contains(h.m.status, "the list shows it against release/2026-12, you opened it against main") {
 		t.Fatalf("the retargeted head isn't taken unread: %v, %q", h.m.marks, h.m.status)
 	}
 	h.mark(101)

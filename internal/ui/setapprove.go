@@ -120,13 +120,18 @@ func doMark(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	case !opened || seen.sha == "":
 		what = "you haven't opened it"
 	case model.ShaMoved(seen.sha, pr.HeadRefOid):
-		what = fmt.Sprintf("it moved from %s since you opened it", model.ShortSHA(seen.sha))
+		// either side may be the newer one: say what each shows
+		what = fmt.Sprintf("the list shows it at %s, you opened %s", model.ShortSHA(pr.HeadRefOid), model.ShortSHA(seen.sha))
 	case seen.retargeted(pr):
-		what = fmt.Sprintf("it was retargeted from %s to %s since you opened it", seen.base, pr.BaseRefName)
+		what = fmt.Sprintf("the list shows it against %s, you opened it against %s", pr.BaseRefName, seen.base)
 	}
-	if what != "" {
+	switch {
+	case !opened || seen.sha == "":
 		// a mark approves a diff: the head the viewer read, on its base
 		m.notice(fmt.Sprintf("%s can't be marked yet: %s — enter opens it at %s, then m", where, what, model.ShortSHA(pr.HeadRefOid)))
+		return nil
+	case what != "":
+		m.notice(fmt.Sprintf("%s can't be marked yet: %s — enter opens it again (r first if the list is behind), then m", where, what))
 		return nil
 	}
 	if m.marks == nil {
