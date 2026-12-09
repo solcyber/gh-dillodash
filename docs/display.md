@@ -72,6 +72,8 @@ author) so the title keeps at least 24 cells.
 | gold `awaiting review` | needs an approver |
 | gray `no review needed` | nothing on its branch asks for a review (below); listed under its own header |
 | blue `approved by me` | the row dims and stays in the default list until the PR merges, so approving never makes a PR silently vanish |
+| gold `re-review` | your approval is stale (the head moved after it) or was dismissed: it needs your look again |
+| red `approved · stuck` | approved, but it will not merge by itself (someone else's stale approval, a conflict, a failed or missing check); the reason follows the title |
 | gold-on-gray `changes requested` | |
 | gray `DRAFT` | |
 | blue `merged` | merged into the production branch |
@@ -142,8 +144,8 @@ request brought in was asked of someone.
 ![A PR that needs no review: nothing it changes has a code owner, so it sits under no review needed, nobody's turn, with whether auto-merge is armed](shots/no-review.png)
 
 PRs approved only by others are hidden by default; `s` shows them.
-Approvals made with `A` mark the row instantly, for the head they
-approved: a later push clears the mark.
+Approvals made with `A` update the row at once, for the head they
+approved: a later push clears it.
 
 **CI glyphs.** One glyph per check on the head commit:
 

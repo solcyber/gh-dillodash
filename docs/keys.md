@@ -113,7 +113,7 @@ Rendered from the offline demo fixture by `go run ./cmd/screenshot`.
 
 **`?`: the help overlay**
 
-![The help overlay: every key of the current view by group, the workflows' keys, and the legend of chips](shots/help.png)
+![The help overlay: every key by group, the workflows' keys, and the legend of chips](shots/help.png)
 
 **`d`: fortress mode**
 
