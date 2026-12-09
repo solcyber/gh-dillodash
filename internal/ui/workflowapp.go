@@ -229,9 +229,12 @@ func (m *Model) refused() bool { return m.action && m.actionLeft }
 // row its key was pressed on. While the action runs the cursor holds to
 // that item (held), so it is under the cursor, or listed as another kind
 // or in another section. When a refresh dropped it, placeCursor showed a
-// neighbor instead, and the neighbor is never the action's row: the first
-// read refuses the action, a later one (after the action's own write
-// took the row away) reads no row.
+// neighbor instead, and the neighbor is never the action's row.
+//
+// The first read is the row as it was at the key, so the action acts on
+// what the screen showed: a PR pushed since refuses the action, as one
+// that left the list does. A later read (after the action's own write)
+// is the item as listed now, or no row when it is gone.
 func (m *Model) actionSelected() (workflow.Row, bool) {
 	row, ok := m.Selected()
 	if !m.action || !m.actionHeld {
@@ -239,18 +242,54 @@ func (m *Model) actionSelected() (workflow.Row, bool) {
 	}
 	first := !m.actionRead
 	m.actionRead = true
-	if ok && row.Ident() == m.actionAt.key.id {
-		return row, true
+	listed, found := row, ok && keyOf(row) == m.actionAt.key
+	if !found {
+		if i := m.resolve(m.actionAt, true); i >= 0 {
+			listed, found = m.rows[i], true
+		}
 	}
-	if i := m.resolve(m.actionAt, true); i >= 0 {
-		return m.rows[i], true
+	if !first {
+		if !found {
+			return workflow.Row{}, false
+		}
+		return listed, true
 	}
-	if first {
-		id := m.actionAt.key.id
-		m.notice(fmt.Sprintf("%s#%d left the list — nothing done", id.Repo.Name, id.Number))
-		m.actionLeft = true
+	name := m.pressedName()
+	if !found {
+		m.refuse(name + " left the list — nothing done")
+		return workflow.Row{}, false
 	}
-	return workflow.Row{}, false
+	was, _ := m.actionPressed.Item.(*model.PR)
+	now, _ := listed.Item.(*model.PR)
+	if was != nil && now != nil && model.ShaMoved(was.HeadRefOid, now.HeadRefOid) {
+		m.refuse(fmt.Sprintf("%s moved from %s to %s since you pressed the key — nothing done; look again",
+			name, model.ShortSHA(was.HeadRefOid), model.ShortSHA(now.HeadRefOid)))
+		return workflow.Row{}, false
+	}
+	return m.actionPressed, true
+}
+
+// refuse ends the action in flight with msg (lock held): it asks and
+// says nothing more.
+func (m *Model) refuse(msg string) {
+	m.notice(msg)
+	m.actionLeft = true
+}
+
+// pressedName names the action's row the way the list does ("#103",
+// "infra#103", a workflow row's own number); a row numbered by a hash or
+// below zero is never named by that number.
+func (m *Model) pressedName() string {
+	if s := m.rowRef(m.actionPressed); s != "" {
+		return s
+	}
+	if id := m.actionPressed.Ident(); id.Number > 0 {
+		return m.where(id.Repo, id.Number)
+	}
+	if r := m.actionPressed.Ident().Repo; r.Name != "" {
+		return "the " + r.Name + " row"
+	}
+	return "the row"
 }
 func (a *lockedApp) Refresh(again bool)          { defer a.lock()(); a.m.refresh(again) }
 func (a *lockedApp) RefreshSoon(d time.Duration) { defer a.lock()(); a.m.RefreshSoon(d) }

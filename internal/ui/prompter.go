@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/solcyber/gh-dillodash/internal/external"
+	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/widgets"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
@@ -46,9 +47,10 @@ func (m *Model) runAction(fn func()) {
 	m.actionHeld, m.actionRead, m.actionLeft = false, false, false
 	if row, ok := m.Selected(); ok && m.view == ViewList {
 		m.actionRow = identKey(row.Ident())
-		// a numberless row (a branch) has no item to hold to
+		// a row with no identity at all has no item to hold to
 		m.actionAt, m.actionHeld = m.anchor()
-		m.actionHeld = m.actionHeld && row.Ident().Number != 0
+		m.actionHeld = m.actionHeld && row.Ident() != model.Ident{}
+		m.actionPressed = row
 	}
 	// only a re-read this action sets off may outlive its end (settle)
 	m.dcache.reread = 0

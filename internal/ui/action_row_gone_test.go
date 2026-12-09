@@ -78,7 +78,7 @@ func TestAnActionNeverActsOnANeighbor(t *testing.T) {
 		if asked {
 			t.Errorf("%s: a question was answered yes for a row that left", name)
 		}
-		if got := h.m.status; !strings.Contains(got, "infra#103 left the list — nothing done") {
+		if got := h.m.status; !strings.Contains(got, "#103 left the list — nothing done") {
 			t.Errorf("%s: status %q", name, got)
 		}
 		if got := cursorAt(h); got == "" {
