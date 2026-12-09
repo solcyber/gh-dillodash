@@ -2265,6 +2265,18 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.20.0]: https://github.com/solcyber/gh-dillodash/compare/v2.19.0...v2.20.0
+[2.19.0]: https://github.com/solcyber/gh-dillodash/compare/v2.18.0...v2.19.0
+[2.18.0]: https://github.com/solcyber/gh-dillodash/compare/v2.17.3...v2.18.0
+[2.17.3]: https://github.com/solcyber/gh-dillodash/compare/v2.17.2...v2.17.3
+[2.17.2]: https://github.com/solcyber/gh-dillodash/compare/v2.17.1...v2.17.2
+[2.17.1]: https://github.com/solcyber/gh-dillodash/compare/v2.17.0...v2.17.1
+[2.17.0]: https://github.com/solcyber/gh-dillodash/compare/v2.16.0...v2.17.0
+[2.16.0]: https://github.com/solcyber/gh-dillodash/compare/v2.15.0...v2.16.0
+[2.15.0]: https://github.com/solcyber/gh-dillodash/compare/v2.14.0...v2.15.0
+[2.14.0]: https://github.com/solcyber/gh-dillodash/compare/v2.13.0...v2.14.0
+[2.13.0]: https://github.com/solcyber/gh-dillodash/compare/v2.12.0...v2.13.0
+[2.12.0]: https://github.com/solcyber/gh-dillodash/compare/v2.11.1...v2.12.0
 [2.11.1]: https://github.com/solcyber/gh-dillodash/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/solcyber/gh-dillodash/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/solcyber/gh-dillodash/compare/v2.9.0...v2.10.0

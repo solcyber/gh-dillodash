@@ -70,8 +70,10 @@ a guess that a loaded CI runner gets wrong. A test that must wait on the
 wall clock skips under `go test -short`.
 
 Fixtures use a fictional vocabulary: org `acme`, repos `acme/infra`,
-`acme/web-portal`, `acme/etl-jobs`, `acme/db-migrations`, people `alice`,
-`bob`, `carol`, `mallory`, bot `infra-bot`. Please keep it; real
+`acme/web-portal`, `acme/etl-jobs`, `acme/db-migrations`, `acme/ops`,
+`acme/legacy-tf`, teams `acme/ops-approvers` and `acme/release-approvers`,
+people `alice`, `bob`, `carol`, `mallory`, `dana`, bot `infra-bot`, and the
+agent `ada-ops` ("Ada"). Please keep it; real
 organizations, people and incidents do not belong in this repository, and
 a test (`TestNoPrivateTerms`) checks for a denylist the maintainers hold.
 
@@ -105,7 +107,9 @@ private goes in a secret, read in a step's `env:`, where the log masks it.
 Name branches by what they change (`fix/detail-merge-commit`,
 `docs/window-rules`), not by who or what wrote them, and commit with a
 `noreply` address (`<id>+<login>@users.noreply.github.com`): both are
-public for good.
+public for good. A squash merge is authored with the merging account's
+own email setting, not the commit's: only the account owner can make that
+private, under the account's email settings.
 
 ## Running it against a fake
 
