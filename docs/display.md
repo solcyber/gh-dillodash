@@ -131,7 +131,7 @@ requests`:
 - more than 100 changed files, a file GitHub answered for in part, or a
   rename (its old path isn't read);
 - changes requested;
-- a review request still pending (whoever asked wants that review);
+- a review request still pending, or requests that weren't read (any request counts, one a ruleset made by itself too: whoever asked wants that review);
 - a merge GitHub blocks for anything but required checks still running.
 
 Where gitignore and GitHub's own examples read a pattern differently

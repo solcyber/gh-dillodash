@@ -266,10 +266,10 @@ type PR struct {
 	LatestReviews OpinionatedReviews `json:"latestReviews"`
 	// ReviewRequests counts the pending review requests (list and
 	// detail queries; zero from the release query, which doesn't read it).
-	ReviewRequests ReviewRequests `json:"reviewRequests"`
-	Commits        Commits        `json:"commits"`
-	Comments       Comments       `json:"comments"`
-	Reviews        Reviews        `json:"reviews"`
+	ReviewRequests *ReviewRequests `json:"reviewRequests"`
+	Commits        Commits         `json:"commits"`
+	Comments       Comments        `json:"comments"`
+	Reviews        Reviews         `json:"reviews"`
 
 	// ApprovalAhead is how many commits the head is ahead of a stale
 	// approval's commit (a compare call fills it; 0 = not known).

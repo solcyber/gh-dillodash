@@ -45,6 +45,9 @@ type noReviewCache struct {
 	mu      sync.Mutex
 	paths   map[string]ghapi.ChangedPaths // "owner/name#N" -> its last read
 	verdict map[string]bool               // noReviewKey -> no review owed
+	// blocked: the verdicts whose PR GitHub blocked, for checks still
+	// running only, when the veto let them stand
+	blocked map[string]bool
 }
 
 func noReviewPRKey(pr *model.PR) string {
@@ -65,7 +68,7 @@ func noReviewCandidate(pr *model.PR) bool {
 	return pr != nil && (pr.State == "" || pr.State == "OPEN") && !pr.IsDraft &&
 		pr.ReviewDecision == "" && pr.BaseRefName != "" && pr.HeadRefOid != "" &&
 		pr.ReadInPart == "" && changesRequestedBy(pr) == "" &&
-		pr.ReviewRequests.TotalCount == 0
+		pr.ReviewRequests != nil && pr.ReviewRequests.TotalCount == 0 // unread is a doubt
 }
 
 type noReviewBranch struct {
@@ -237,14 +240,19 @@ func (c *noReviewCache) veto(prs []*model.PR, verdict map[string]bool) {
 	if c == nil {
 		return
 	}
+	blocked := map[string]bool{}
 	for _, pr := range prs {
-		if !strings.EqualFold(pr.MergeStateStatus, "BLOCKED") || !pr.BlockedRunningSince.IsZero() {
+		if !strings.EqualFold(pr.MergeStateStatus, "BLOCKED") {
+			continue
+		}
+		if !pr.BlockedRunningSince.IsZero() {
+			blocked[noReviewKey(pr)] = true
 			continue
 		}
 		delete(verdict, noReviewKey(pr))
 	}
 	c.mu.Lock()
-	c.verdict = verdict
+	c.verdict, c.blocked = verdict, blocked
 	c.mu.Unlock()
 }
 
@@ -256,7 +264,14 @@ func (c *noReviewCache) is(pr *model.PR) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.verdict[noReviewKey(pr)]
+	key := noReviewKey(pr)
+	// a copy read since (a detail, a set approve's read) that GitHub now
+	// blocks, when the refresh's copy was not blocked: the veto never saw
+	// that block, so it counts as a review owed
+	if strings.EqualFold(pr.MergeStateStatus, "BLOCKED") && !c.blocked[key] {
+		return false
+	}
+	return c.verdict[key]
 }
 
 // noAutoMergeSince is when a PR's wait for auto-merge began: when it

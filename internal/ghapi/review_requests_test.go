@@ -25,22 +25,26 @@ func TestListParsesReviewRequests(t *testing.T) {
 	s.setGraphQL(func(w http.ResponseWriter, req gqlReq) {
 		w.Header().Set("Content-Type", "application/json")
 		asked := strings.Replace(listPR(7, "asked"), `"additions":1`, `"reviewRequests":{"totalCount":2},"additions":1`, 1)
+		none := strings.Replace(listPR(8, "not asked"), `"additions":1`, `"reviewRequests":{"totalCount":0},"additions":1`, 1)
 		io.WriteString(w, `{"data":{`+rateLimitJSON()+`,
 			"r0":{"viewerPermission":"WRITE","issues":{"totalCount":0,"nodes":[]},
-				"pullRequests":{"totalCount":2,"nodes":[`+asked+`,`+listPR(8, "not asked")+`]}}}}`)
+				"pullRequests":{"totalCount":3,"nodes":[`+asked+`,`+none+`,`+listPR(9, "unread")+`]}}}}`)
 	})
 	out, err := s.client(t).ListOpen(context.Background(), []model.Repo{infra})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := out[infra]
-	if r.Err != nil || len(r.PRs) != 2 {
+	if r.Err != nil || len(r.PRs) != 3 {
 		t.Fatalf("infra: %+v", r)
 	}
-	if got := r.PRs[0].ReviewRequests.TotalCount; got != 2 {
-		t.Errorf("#7 has 2 requests pending, read %d", got)
+	if got := r.PRs[0].ReviewRequests; got == nil || got.TotalCount != 2 {
+		t.Errorf("#7 has 2 requests pending, read %+v", got)
 	}
-	if got := r.PRs[1].ReviewRequests.TotalCount; got != 0 {
-		t.Errorf("#8 has none, read %d", got)
+	if got := r.PRs[1].ReviewRequests; got == nil || got.TotalCount != 0 {
+		t.Errorf("#8 has none, read %+v", got)
+	}
+	if got := r.PRs[2].ReviewRequests; got != nil {
+		t.Errorf("#9's requests were not in the answer, so they are unread (nil), not none: %+v", got)
 	}
 }

@@ -13,7 +13,7 @@ import (
 // requests and on the viewer's turn, in the list and the detail.
 func TestAReviewRequestIsAReviewOwed(t *testing.T) {
 	h := noReviewWorld(t, "notes/a.md")
-	h.setOn101(func(p *model.PR) { p.ReviewRequests.TotalCount = 1 })
+	h.setOn101(func(p *model.PR) { p.ReviewRequests = &model.ReviewRequests{TotalCount: 1} })
 	h.load()
 	if got := h.sectionOf(101); !strings.HasPrefix(got, "pull requests") {
 		t.Fatalf("#101 is under %q, want pull requests", got)
@@ -31,9 +31,9 @@ func TestAReviewRequestIsAReviewOwed(t *testing.T) {
 // request pending) the PR is a candidate again.
 func TestAnsweredRequestFreesTheLane(t *testing.T) {
 	h := noReviewWorld(t, "notes/a.md")
-	h.setOn101(func(p *model.PR) { p.ReviewRequests.TotalCount = 1 })
+	h.setOn101(func(p *model.PR) { p.ReviewRequests = &model.ReviewRequests{TotalCount: 1} })
 	h.load()
-	h.setOn101(func(p *model.PR) { p.ReviewRequests.TotalCount = 0 })
+	h.setOn101(func(p *model.PR) { p.ReviewRequests = &model.ReviewRequests{} })
 	h.refreshNow()
 	if got := h.sectionOf(101); got != "no review needed (1)" {
 		t.Errorf("no request pending: %q", got)
