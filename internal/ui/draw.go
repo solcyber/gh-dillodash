@@ -832,7 +832,16 @@ func (m *Model) drawHelp(c *canvas.Canvas, h, w int) {
 	status = append(status, scenes.Chip(model.LabelStuck, model.ChipForLabel[model.LabelStuck])...)
 	status = append(status, sp)
 	status = append(status, scenes.Chip("DRAFT", "chip.draft")...)
-	rows = append(rows, nil, ci, status)
+	review := []text.Seg{label("no review")}
+	review = append(review, scenes.Chip(model.LabelNoReview, model.ChipForLabel[model.LabelNoReview])...)
+	review = append(review, sp)
+	review = append(review, scenes.Chip("auto-merge armed", "chip.approved")...)
+	review = append(review, sp)
+	review = append(review, scenes.Chip("auto-merge NOT armed", "chip.state")...)
+	if g := glyphs.G("marked"); g != "" {
+		review = append(review, sp, text.S(g, "icon.marked"), text.S(" marked (m)", "muted"))
+	}
+	rows = append(rows, nil, ci, status, review)
 	rows = append(rows, m.wf.LegendRows()...)
 	rows = append(rows,
 		[]text.Seg{label("age"), text.S("<1h ", "age.0"), text.S("<1d ", "age.1"), text.S("<1w ", "age.2"), text.S("older", "age.3")},

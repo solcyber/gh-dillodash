@@ -336,7 +336,8 @@ steps.
 ## The whole release in one approval
 
 With `set_approve = true`, `A` on a release can offer the whole release
-when two or more releases are ready. Each entry has its own condition,
+when two or more releases are ready. (Marks, `m` then `A` on PRs, are
+another thing and need no setting: see [the list](../display.md).) Each entry has its own condition,
 and with neither met `set_approve` changes nothing:
 
 - **`approve the whole release (N): queue every one for <night> window`:**

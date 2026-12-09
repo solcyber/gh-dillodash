@@ -86,7 +86,7 @@ symptoms.
 
 ![When a release lands: a kaleidoscope tunnel, spiral-galaxy fireworks, Amos tumbling through every hue and RELEASED! swinging in rainbow block letters](docs/shots/release-launch.png)
 
-![The help overlay: every key of the current view by group, the workflows' keys, and the legend of chips](docs/shots/help.png)
+![The help overlay: every key by group, the workflows' keys, and the legend of chips](docs/shots/help.png)
 
 More in [docs/keys.md](docs/keys.md) and each workflow's page.
 

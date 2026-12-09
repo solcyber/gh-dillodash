@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-// TestWhatsNewOnce: a machine that never ran 2.x sees the 2.0 keys once
-// (and not the 2.7 card after them); one that knows 2.0 sees the 2.7 card
-// once; then nothing.
+// TestWhatsNewOnce: a machine that never ran dillodash sees the start
+// card once (and no card after it); one that knows 2.0 sees the 2.7 card
+// once, then the 2.21 card; then nothing.
 func TestWhatsNewOnce(t *testing.T) {
 	fresh := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", fresh)
-	if got := whatsNewOnce(); got != whatsNew20 {
+	if got := whatsNewOnce(); got != whatsNewStart {
 		t.Fatalf("a fresh machine: %.30q", got)
 	}
 	if got := whatsNewOnce(); got != "" {

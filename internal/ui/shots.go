@@ -12,7 +12,7 @@ var ShotCaptions = map[string]string{
 	"pr-files":               "The changed files of a pull request, with their status and diffstat; enter opens a file's diff",
 	"pr-diff":                "One file's diff in-app, hunks colored; / searches it",
 	"issue-detail":           "An issue's detail: labels, assignees, the body and the comments",
-	"help":                   "The help overlay: every key of the current view by group, the workflows' keys, and the legend of chips",
+	"help":                   "The help overlay: every key by group, the workflows' keys, and the legend of chips",
 	"subdued":                "Subdued mode (z): the same dashboard still and in grays, the clock and the countdown to the minute",
 	"filter":                 "The filter, live as you type: the rows narrow to the words",
 	"goto":                   "Go to a number: #N, or repo#N when the repos share numbers",

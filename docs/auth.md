@@ -33,7 +33,7 @@ with one), create it with:
 | Pull requests | **Read and write**: the dashboard, reviews, approval comments |
 | Issues | **Read and write**: the issues section, issue comments, tagging, labels (`L`), assignees (`S`), close and reopen (`Z`), the handoff to an agent (`H`), and the window and release commands, which are comments. Without it the dashboard shows PRs only and says so on the warn line |
 | Actions | **Read**: the CI column, see below; the deploy state of merged releases; the waiting runs |
-| Contents | **Read**: commit data and the diff viewers |
+| Contents | **Read**: commit data, the diff viewers, and each `[reviews] repos` repo's `CODEOWNERS` on its base branches (for the `no review needed` section, read with the branch's rules) |
 | Metadata | Read (added automatically); `release_pr` discovery reads the org's repos and rulesets with it |
 | Environments | **Read**, for `waiting_runs` with `repos = "auto"`: it finds the repos whose environments need a reviewer. A repo whose environments the token cannot read is skipped |
 | Commit statuses | Read, only if some CI posts classic statuses; harmless to include |

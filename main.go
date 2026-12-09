@@ -1135,14 +1135,15 @@ func pullConfig(ctx context.Context, gh ghapi.Client, spec, path string, force b
 	return nil
 }
 
-// whatsNew20 is the card the first 2.x start shows: the keys moved.
-const whatsNew20 = `dillodash 2.0: Shift acts, lowercase looks.
+// whatsNewStart is the card a machine's first start shows: how to read
+// the dashboard, not what moved since 1.x (no 1.x install is left).
+const whatsNewStart = `dillodash: what waits on you, and the key that moves it.
 
-Every key that changes something (on GitHub, your install or your config) is now a capital and asks first; lowercase keys only move, open and show. The key bar leads with what you can do to the selected row, in gold, labeled with what it will do there, and the line above it says what the row waits on.
+"your turn", pinned at the top, is what waits on you: a deploy to approve, a release or a review to approve, your own PR stuck on something only you can clear. Each row ends with the key that moves it on; n and N walk them. Everything else says who it waits on, or that it is running.
 
-Moved:  a → A approve (release NOW, /approve)   c → C comment (Enter on an empty line: $EDITOR)   t → T tag   s → S assign   p → P promote   w → W window (/attend, /release)   W → w the room   A → s show PRs others approved   R and P → U update (restart, newer config)   x reads a run's log, X re-runs, cancels or rejects (and runs a listed workflow).
+Shift acts, lowercase looks: every key that changes something (A approve, M merge, C comment, D approve a deploy) is a capital and asks first; lowercase keys only move, open and show. enter opens a row, m marks PRs you have read so A approves them together, and ? lists every key.
 
-? lists every key. Any key closes this.`
+Any key closes this.`
 
 const whatsNew27 = `dillodash 2.7: whose move is it.
 
@@ -1154,14 +1155,14 @@ It also spends GitHub's budget only on a screen someone is reading: slower while
 
 const whatsNew221 = `dillodash 2.21: approve a set; see what needs no review.
 
-m marks a PR you opened, at the head you read. With marks, A in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain /approve before it. A PR that would need a question (a destroy count, a reason, a choice of plans), or moved since you marked it, is left out with why. Esc twice clears the marks.
+m marks a PR you have read: one you opened, at the head and base you read (not one you wrote). With marks, A in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain /approve before it. A PR that would need a question (a destroy count, a reason, a choice of plans), needs no review, or moved or was retargeted since you marked it, is left out with why. Esc twice clears the marks.
 
 A PR that nothing on its branch asks a review of (no code owner for any file it changes) sits apart under "no review needed", with whether auto-merge is armed. It is not your turn; A on it asks whether to approve anyway. Any key closes this.`
 
 // whatsNewOnce is a card the first time this machine starts a release
-// that changes how it is used, a restart into it included: the 2.0 keys
-// for a machine that never saw them, else the 2.7 "your turn", else the
-// 2.21 set approve. A marker in the cache directory remembers each was
+// that changes how it is used, a restart into it included: the start
+// card for a machine that never ran dillodash, else the 2.7 "your turn",
+// else the 2.21 set approve. A marker in the cache directory remembers each was
 // shown.
 func whatsNewOnce() string {
 	home, _ := os.UserHomeDir()
@@ -1180,10 +1181,10 @@ func whatsNewOnce() string {
 	}
 	switch {
 	case !seen("seen-2.0"):
-		mark("seen-2.0")
-		mark("seen-2.7") // a first 2.x start learns the keys; the list explains itself
+		mark("seen-2.0") // a first start: the start card covers every card after it
+		mark("seen-2.7")
 		mark("seen-2.21")
-		return whatsNew20
+		return whatsNewStart
 	case !seen("seen-2.7"):
 		mark("seen-2.7")
 		return whatsNew27

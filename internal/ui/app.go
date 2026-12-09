@@ -518,6 +518,10 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 		m.runAction(func() { wk.Handler(app) })
 		return nil
 	}
+	if view == ViewList && k.Rune == keymap.Approve {
+		// nothing in the list takes A here: say where it does
+		m.notice(keymap.S(keymap.Approve) + " approves in a PR's detail (enter opens it), or " + keymap.S(keymap.Mark) + " marks PRs you have read so " + keymap.S(keymap.Approve) + " approves them together")
+	}
 	return nil
 }
 

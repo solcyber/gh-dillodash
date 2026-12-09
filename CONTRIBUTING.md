@@ -23,6 +23,7 @@ internal/markdown           the markdown renderer with workflow hooks
 internal/widgets            prompts, confirms, menus
 internal/scenes, fx, amos   splash, wipes, confetti, the launch, Amos
 internal/fortress           fortress mode
+internal/codeowners         CODEOWNERS: GitHub's pattern subset, for the no review needed section
 internal/clock              the clock (clock.Now, the one test patch point; clocktest) and age formatting
 internal/deploys            the deploy state of a merged PR's Actions runs
 internal/external           $EDITOR, $PAGER, the clipboard, the browser

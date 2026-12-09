@@ -90,7 +90,7 @@ it runs whatever it wraps.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `logins` | `["github-actions", "dependabot"]` | Authors drawn as bots (dimmed, blue) in the list and the timeline. The match is exact (case-insensitive), with or without a `[bot]` suffix, and a login ending in `[bot]` always counts. Add your own automation account. The signed-in login may not be one of these: dillodash refuses to post as a bot, and `config check` fails. |
+| `logins` | `["github-actions", "dependabot"]` | Authors drawn as bots (dimmed, blue) in the list and the timeline. The match is exact (case-insensitive), with or without a `[bot]` suffix, and a login ending in `[bot]` always counts. Add your own automation account. The signed-in login may not be one of these: dillodash refuses to start signed in as a bot, and `config check` fails. |
 
 ## `[merge]`
 
