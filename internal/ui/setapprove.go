@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -348,15 +347,7 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		app.Notice(fmt.Sprintf("%d marked PRs don't fit on one screen to confirm (%d rows, %d free) — unmark some, or make the window taller", len(members)+len(left), rows, room))
 		return
 	}
-	for _, s := range members {
-		if s.item.Command == "" {
-			workflow.PrimeHead(app, s.pr) // pinned: its head is read while the question is
-		}
-	}
 	if yes, withdrawn := app.ConfirmWhole(q.String()); !yes {
-		for _, s := range members {
-			workflow.ForgetHead(s.pr)
-		}
 		if withdrawn {
 			app.Notice(fmt.Sprintf("set approve withdrawn: the window got too small to show every marked PR — nothing was posted; make it taller, then %s asks again", keymap.S(keymap.Approve)))
 		} else {
@@ -364,17 +355,13 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		}
 		return
 	}
-	// a review is pinned to its head, not its base: read every member's
-	// base again now that y is in, and leave out one retargeted meanwhile
-	bases := m.readBases(members)
 	// done: approved whole; notes: a member posted half (its command,
-	// not its review) or not at all, and why
+	// not its review), and why
 	var done, notes []string
 	stop := func(i int, what string) {
 		var rest []string
 		for _, s := range members[i+1:] {
 			rest = append(rest, s.where)
-			workflow.ForgetHead(s.pr)
 		}
 		msg := fmt.Sprintf("approved %d of %d", len(done), len(members))
 		if len(done) > 0 {
@@ -391,23 +378,15 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		app.Refresh(true)
 	}
 	for i, s := range members {
-		if b := bases[i]; b != "" && s.pr.BaseRefName != "" && b != s.pr.BaseRefName {
-			workflow.ForgetHead(s.pr)
-			notes = append(notes, fmt.Sprintf("%s not posted: retargeted from %s to %s while you confirmed — still marked; read it, then m it again", s.where, s.pr.BaseRefName, b))
-			continue
-		}
 		what := "approval"
 		if s.item.Command != "" {
 			what = s.item.What
 		}
-		// a command is not pinned to a commit: its head is read after the
-		// answer, and a read that fails refuses (as for /release-now)
-		still := workflow.HeadStill
-		if s.item.Command != "" {
-			still = workflow.HeadStillForCommand
-		}
-		if !still(app, s.pr, what) {
-			stop(i, s.where+"'s head moved or couldn't be read, nothing posted on it")
+		// each member's head, state and base are read again after the
+		// answer, just before its post: a retarget is not pinned by a
+		// review, and a command is pinned to nothing
+		if why := workflow.HeadCheck(app, s.pr, s.item.Command != ""); why != "" {
+			stop(i, s.where+" not posted: "+why)
 			return
 		}
 		if s.item.Command != "" {
@@ -461,24 +440,6 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		app.Celebrate(len(done) > 1) // only for whole approvals
 	}
 	app.Refresh(true)
-}
-
-// readBases reads each member's base again, all at once ("" where the
-// read failed: a base that can't be read can't be told moved).
-func (m *Model) readBases(members []setMember) []string {
-	out := make([]string, len(members))
-	var wg sync.WaitGroup
-	for i, s := range members {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if pr, err := m.gh.PRDetail(m.ctx, s.pr.Repo, s.pr.Number); err == nil && pr != nil {
-				out[i] = pr.BaseRefName
-			}
-		}()
-	}
-	wg.Wait()
-	return out
 }
 
 // withdrawClipped withdraws a set's confirm that the layout no longer

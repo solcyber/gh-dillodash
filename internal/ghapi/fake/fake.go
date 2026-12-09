@@ -514,10 +514,11 @@ func (f *Client) PRDetail(ctx context.Context, repo model.Repo, number int) (*mo
 	return &c, nil
 }
 
-// PRHead serves the head and state of PRs.
-func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (string, string, error) {
+// PRHead serves the head, state and base of PRs (no base for a PR not
+// in PRs).
+func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (string, string, string, error) {
 	if err := f.fail("pr_head"); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -525,14 +526,14 @@ func (f *Client) PRHead(ctx context.Context, repo model.Repo, number int) (strin
 	p, ok := f.PRs[id]
 	if !ok {
 		if h, ok := f.HeadReads[id]; ok {
-			return h, "OPEN", nil
+			return h, "OPEN", "", nil
 		}
 		if f.AnyHead != "" {
-			return f.AnyHead, "OPEN", nil
+			return f.AnyHead, "OPEN", "", nil
 		}
-		return "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
+		return "", "", "", &ghapi.Error{Message: fmt.Sprintf("#%d is not a pull request in %s", number, repo), NotFound: true}
 	}
-	return p.HeadRefOid, p.State, nil
+	return p.HeadRefOid, p.State, p.BaseRefName, nil
 }
 
 // IssueDetail serves Issues.

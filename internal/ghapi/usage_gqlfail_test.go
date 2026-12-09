@@ -34,7 +34,7 @@ func TestTraceKeepsFailedGraphQL(t *testing.T) {
 	c.usage = u
 	ctx := WithSource(context.Background(), "detail")
 	for range 2 {
-		if _, _, err := c.PRHead(ctx, model.Repo{Owner: "o", Name: "r"}, 7); err == nil {
+		if _, _, _, err := c.PRHead(ctx, model.Repo{Owner: "o", Name: "r"}, 7); err == nil {
 			t.Fatal("want an error")
 		}
 	}

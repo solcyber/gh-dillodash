@@ -22,8 +22,8 @@ func TestARetargetWhileTheConfirmIsUpIsNotPosted(t *testing.T) {
 	if calls := h.gh.CallsFor("approve"); len(calls) != 1 || calls[0].Number != 101 {
 		t.Fatalf("only #101 is approved: %+v", calls)
 	}
-	if !strings.Contains(h.m.status, "#103 not posted: retargeted from main to release/2026-12") {
-		t.Errorf("the status says why #103 wasn't posted: %q", h.m.status)
+	if !strings.Contains(h.m.errText, "#103 not posted: retargeted from main to release/2026-12") {
+		t.Errorf("the stop says why #103 wasn't posted: %q", h.m.errText)
 	}
 	if got := markedNumbers(h); !got[103] || len(got) != 1 {
 		t.Errorf("#103 keeps its mark: %v", got)
