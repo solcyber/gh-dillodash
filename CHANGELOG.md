@@ -1,5 +1,54 @@
 # Changelog
 
+## [2.22.0] — 2026-12-09
+
+A polish pass on what 2.21 added and on every write path: what a key
+acts on is the row and the head you saw, a set approve approves only
+what is on screen, and "no review needed" errs toward a review.
+
+### Fixed
+
+- **Every write acts on the row and head you saw.** An action's first
+  read is the row as it was when you pressed the key: a row that left
+  the list, or whose head moved, refuses with a notice instead of acting
+  on its neighbor or on the new head (a release's stage row too). P
+  merges a promotion only at the head its row listed, and its confirm
+  names the SHA. Firing release-now again for a posted comment re-reads
+  the head first, and a terraform `/approve` needs its head read again
+  after the confirm, as release-now always did.
+- **A set approve reads every mark and approves only what is on
+  screen.** A mark on a PR that left the list is read at `A`: merged or
+  closed, it is named and dropped; open, it is left out and named.
+  A mark is of a head against its base, so a PR retargeted since you
+  read it is left out, also when that happens while the confirm is up
+  or while the set posts. A confirm that no longer fits (a resize, the
+  room opening) is withdrawn with nothing posted, and the key that meets
+  it does nothing else. Only whole approvals count as approved; a member
+  whose `/approve` posted and whose review failed is named as such. A
+  set of one names its PR.
+- **"no review needed" errs toward a review.** A pending review
+  request, or requests that weren't read, keep a PR among the reviews.
+  A PR GitHub blocks no longer reads "no review needed" for part of a
+  refresh, nor in a detail or set approve read made since the refresh.
+- **A write that never left is a clean failure,** not "may have
+  posted": a body that didn't encode, or a context that ended before
+  the request went out.
+- **A window manifest read in part says so** (more than the last 100
+  comments): an early `/attend` may not count.
+- **The your-turn table lines up** when a row's title is long: a title
+  its row cut joins its section's columns, cut a little more; a title
+  shown whole stays whole.
+
+### Changed
+
+- The demo shows the `no review needed` section and a set approve,
+  with two new gallery shots.
+- A first start shows a start card on reading the dashboard instead of
+  the 2.0 key-migration note.
+- Docs: the chip table, the help caption, the `[bots]` refusal, the
+  CODEOWNERS read in auth.md, CONTRIBUTING's layout.
+- CI's staticcheck also fails on code only tests use in a shipped file.
+
 ## [2.21.0] — 2026-12-09
 
 Fewer approvals: a pull request that needs no review says so and stays
@@ -2307,6 +2356,7 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.22.0]: https://github.com/solcyber/gh-dillodash/compare/v2.21.0...v2.22.0
 [2.21.0]: https://github.com/solcyber/gh-dillodash/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/solcyber/gh-dillodash/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/solcyber/gh-dillodash/compare/v2.18.0...v2.19.0
