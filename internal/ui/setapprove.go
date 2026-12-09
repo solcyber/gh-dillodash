@@ -374,6 +374,9 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		if len(rest) > 0 {
 			msg += "; not posted: " + strings.Join(rest, ", ") + " — still marked, " + keymap.S(keymap.Approve) + " tries them again"
 		}
+		if len(kept) > 0 {
+			msg += "; left out, still marked: " + strings.Join(kept, ", ")
+		}
 		app.Fail(msg)
 		app.Refresh(true)
 	}
