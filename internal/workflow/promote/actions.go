@@ -279,6 +279,19 @@ func (w *Workflow) mergePromotion(app workflow.App, c *Change) {
 		app.Refresh(true)
 		return
 	}
+	if model.ShaMoved(c.Promo.HeadRefOid, pr.HeadRefOid) {
+		// pushed since the list read it: the row showed other commits
+		app.Notice(fmt.Sprintf("#%d moved from %s to %s since you read it — nothing merged; r refreshes, then look again",
+			n, model.ShortSHA(c.Promo.HeadRefOid), model.ShortSHA(pr.HeadRefOid)))
+		app.Refresh(true)
+		return
+	}
+	// the merge is pinned to the head the row showed: a push between the
+	// confirm and the merge makes GitHub refuse it
+	head := c.Promo.HeadRefOid
+	if head == "" {
+		head = pr.HeadRefOid
+	}
 	if pr.BaseRefName != w.cfg.Stage() {
 		// retargeted since the list read it: a merge now lands elsewhere
 		app.Notice(fmt.Sprintf("#%d merges into %s now, not %s — nothing merged; r refreshes", n, text.OrQ(pr.BaseRefName), w.cfg.Stage()))
@@ -333,12 +346,12 @@ func (w *Workflow) mergePromotion(app workflow.App, c *Change) {
 		// someone is cutting a release from this branch: say so first
 		lead = fmt.Sprintf("%s holds the release lease on %s: a merge now lands after their sweep — ask first.\n", h, c.Repo.Name)
 	}
-	if !app.Confirm(fmt.Sprintf("%smerge #%d %q into %s (%s) as %s? Its push deploys %s.%s", lead, n, text.Ellip(pr.Title, 80), w.cfg.Stage(), how, app.Me(), w.cfg.Stage(), extra)) {
+	if !app.Confirm(fmt.Sprintf("%smerge #%d %q at %s into %s (%s) as %s? Its push deploys %s.%s", lead, n, text.Ellip(pr.Title, 80), model.ShortSHA(head), w.cfg.Stage(), how, app.Me(), w.cfg.Stage(), extra)) {
 		app.Notice("merge canceled")
 		return
 	}
 	app.Flash(fmt.Sprintf("merging #%d into %s...", n, w.cfg.Stage()))
-	res, err := gh.MergePR(ctx, c.Repo, n, pr.HeadRefOid, title, method)
+	res, err := gh.MergePR(ctx, c.Repo, n, head, title, method)
 	if err != nil {
 		app.Fail(fmt.Sprintf("merging #%d failed: %s", n, err))
 		return
