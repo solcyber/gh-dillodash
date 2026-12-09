@@ -57,12 +57,15 @@ func noReviewKey(pr *model.PR) string {
 	return noReviewPRKey(pr) + "@" + pr.BaseRefName + "@" + pr.HeadRefOid
 }
 
-// noReviewCandidate: an open, ready PR GitHub gives no verdict on and
-// nobody asked to change. Only these are worked out.
+// noReviewCandidate: an open, ready PR GitHub gives no verdict on,
+// nobody asked to change and nobody has a review request pending on
+// (whoever asked wants that review, whatever CODEOWNERS says). Only
+// these are worked out.
 func noReviewCandidate(pr *model.PR) bool {
 	return pr != nil && (pr.State == "" || pr.State == "OPEN") && !pr.IsDraft &&
 		pr.ReviewDecision == "" && pr.BaseRefName != "" && pr.HeadRefOid != "" &&
-		pr.ReadInPart == "" && changesRequestedBy(pr) == ""
+		pr.ReadInPart == "" && changesRequestedBy(pr) == "" &&
+		pr.ReviewRequests.TotalCount == 0
 }
 
 type noReviewBranch struct {
