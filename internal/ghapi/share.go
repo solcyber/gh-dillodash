@@ -81,13 +81,6 @@ func (c *etagCache) put(key, etag string, body []byte) {
 	c.bytes += len(body)
 }
 
-// size is the entries held and the bytes of their bodies.
-func (c *etagCache) size() (entries, bytes int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.m), c.bytes
-}
-
 // remove drops one entry; c.mu is held.
 func (c *etagCache) remove(el *list.Element) {
 	e := c.order.Remove(el).(etagEntry)

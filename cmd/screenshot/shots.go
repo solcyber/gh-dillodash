@@ -102,14 +102,11 @@ var shots = []shot{
 
 // heroScripts are the README's picture: the list with the cursor where
 // it starts, on the head of "your turn", then (the keys continue from there) the release
-// web-portal#91's detail. heroExpect is what the second frame must show.
-var (
-	heroScripts = [][]string{
-		{},
-		{"j", "j", "enter"},
-	}
-	heroExpect = "web-portal#91"
-)
+// web-portal#91's detail (hero_test.go pins what that frame shows).
+var heroScripts = [][]string{
+	{},
+	{"j", "j", "enter"},
+}
 
 func (s shot) size() (int, int) {
 	c, r := s.Cols, s.Rows
