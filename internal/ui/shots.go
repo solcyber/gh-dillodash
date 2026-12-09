@@ -30,6 +30,8 @@ var ShotCaptions = map[string]string{
 	"waiting-runs-approve":   "D on a waiting run: the environments you review, confirmed before they are approved",
 	"failed-runs":            "The failed runs section: a branch whose newest lander run failed stays on your turn until the branch is deleted or a newer run on it passes",
 	"deployments":            "The deployments section: the newest deployment of each followed environment, its state, ref and newest status, flagged stale · 3d once it has said nothing for too long",
+	"no-review":              "A PR that needs no review: nothing it changes has a code owner, so it sits under no review needed, nobody's turn, with whether auto-merge is armed",
+	"set-approve":            "m marks PRs, then A approves the set in one confirm: each review pinned to the head shown, and a PR that needs a choice left out with why",
 	"window-card":            "A PR queued for the maintenance window, opened: its plan card, disruptive and revertible",
 	"fortress-chicago":       "Fortress mode over Chicago: Madison is today and older work lies south toward Indiana, Lake Michigan to the east",
 	"fortress-kowloon":       "Fortress mode over the Kowloon Walled City: the south wall is today, older work lies north toward Lion Rock",

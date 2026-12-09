@@ -558,6 +558,7 @@ var docScreens = []struct{ name, title string }{
 	{"issue-detail", "An issue's detail"},
 	{"pr-files", "`f`: the changed files"},
 	{"pr-diff", "enter on a file: its diff"},
+	{"set-approve", "`m` marks, `A` approves the set"},
 	{"help", "`?`: the help overlay"},
 	{"fortress", "`d`: fortress mode"},
 }

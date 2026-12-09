@@ -107,6 +107,10 @@ Rendered from the offline demo fixture by `go run ./cmd/screenshot`.
 
 ![One file's diff in-app, hunks colored; / searches it](shots/pr-diff.png)
 
+**`m` marks, `A` approves the set**
+
+![m marks PRs, then A approves the set in one confirm: each review pinned to the head shown, and a PR that needs a choice left out with why](shots/set-approve.png)
+
 **`?`: the help overlay**
 
 ![The help overlay: every key of the current view by group, the workflows' keys, and the legend of chips](shots/help.png)

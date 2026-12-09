@@ -248,7 +248,11 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		}
 	}
 	var q strings.Builder
-	fmt.Fprintf(&q, "approve these %d as %s?\n", len(members), m.me)
+	if len(members) == 1 {
+		fmt.Fprintf(&q, "approve %s as %s?\n", members[0].where, m.me)
+	} else {
+		fmt.Fprintf(&q, "approve these %d as %s?\n", len(members), m.me)
+	}
 	for i, s := range members {
 		fmt.Fprintf(&q, "  %d. %s at %s — %s\n", i+1, s.where, model.ShortSHA(s.pr.HeadRefOid), s.desc())
 	}
