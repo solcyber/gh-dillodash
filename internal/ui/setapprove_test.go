@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 )
@@ -38,9 +40,14 @@ func (h *harness) selectPR(n int) {
 	h.t.Fatalf("#%d is not listed", n)
 }
 
+// mark opens each PR (a mark takes only a head the viewer opened), goes
+// back to the list and marks it.
 func (h *harness) mark(ns ...int) {
 	h.t.Helper()
 	for _, n := range ns {
+		h.selectPR(n)
+		h.named("enter")
+		h.key('q')
 		h.selectPR(n)
 		h.key('m')
 	}
@@ -124,8 +131,8 @@ func TestASetStopsAtTheFirstFailure(t *testing.T) {
 	h.gh.Fail["approve"] = &ghapi.Error{Status: 422, Message: "Unprocessable"}
 	h.m.tp.Confirm = func(string) bool { return true }
 	h.key('A')
-	if n := len(h.gh.CallsFor("approve")); n > 1 {
-		t.Errorf("it stops at the first failure: %d tries", n)
+	if n := len(h.gh.CallsFor("approve")); n != 0 || !strings.Contains(h.m.errText, "review approval of #101 failed") {
+		t.Errorf("the first fails and nothing after it is tried: %d posted, %q", n, h.m.errText)
 	}
 	if !strings.Contains(h.m.errText, "approved 0 of 3") || !strings.Contains(h.m.errText, "not posted: #103, #104 — still marked") {
 		t.Errorf("the failure says what was and wasn't posted: %q", h.m.errText)
@@ -135,22 +142,73 @@ func TestASetStopsAtTheFirstFailure(t *testing.T) {
 	}
 }
 
-func TestEscClearsTheMarks(t *testing.T) {
+func TestEscTwiceClearsTheMarks(t *testing.T) {
 	h := setWorld(t)
 	h.mark(101, 103)
 	h.named("esc")
+	if len(h.m.marks) != 2 || !strings.Contains(h.m.status, "Esc again clears the 2 mark(s)") {
+		t.Fatalf("one Esc only asks: %d, %q", len(h.m.marks), h.m.status)
+	}
+	h.named("esc")
 	if len(h.m.marks) != 0 || !strings.Contains(h.m.status, "cleared 2 mark(s)") {
-		t.Errorf("Esc with no filter clears the marks: %d, %q", len(h.m.marks), h.m.status)
+		t.Errorf("the second clears: %d, %q", len(h.m.marks), h.m.status)
 	}
 }
 
-func TestAWithNoMarksIsUnchanged(t *testing.T) {
+// TestAInTheDetailIsTheOpenPR: marks change A in the list only; in a
+// PR's detail A approves that PR, as always.
+func TestAInTheDetailIsTheOpenPR(t *testing.T) {
+	h := setWorld(t)
+	h.mark(101, 104)
+	h.selectPR(103)
+	h.named("enter")
+	var asked []string
+	h.m.tp.Confirm = func(q string) bool { asked = append(asked, q); return true }
+	h.key('A')
+	if len(asked) != 1 || !strings.Contains(asked[0], "approval of #103") {
+		t.Fatalf("the detail's A asks about #103 alone: %q", asked)
+	}
+	if calls := h.gh.CallsFor("approve"); len(calls) != 1 || calls[0].Number != 103 || len(h.m.marks) != 2 {
+		t.Errorf("#103 approved, the marks untouched: %+v, %d marks", calls, len(h.m.marks))
+	}
+}
+
+func TestAMarkTakesOnlyAHeadYouOpened(t *testing.T) {
 	h := setWorld(t)
 	h.selectPR(101)
+	h.key('m')
+	if len(h.m.marks) != 0 || !strings.Contains(h.m.status, "you haven't opened it") {
+		t.Fatalf("unopened: no mark, %q", h.m.status)
+	}
+	h.mark(101)
+	if len(h.m.marks) != 1 {
+		t.Fatalf("opened, then marked: %d", len(h.m.marks))
+	}
+	// a push lands after the mark: m takes it again only once opened
+	moved := strings.Repeat("e", 40)
+	h.setOn101(func(p *model.PR) { p.HeadRefOid = moved })
+	h.refreshNow()
+	h.selectPR(101)
+	h.key('m')
+	if got := h.m.marks[model.Ident{Repo: infra, Number: 101}]; got != strings.Repeat("a", 40) || !strings.Contains(h.m.status, "moved from aaaaaaa since you opened it") {
+		t.Fatalf("the moved head isn't taken unread: mark %q, %q", got, h.m.status)
+	}
+	h.mark(101)
+	if got := h.m.marks[model.Ident{Repo: infra, Number: 101}]; got != moved {
+		t.Errorf("opened at the new head, m moves the mark there: %q (%q)", got, h.m.status)
+	}
+}
+
+// TestASetThatDoesntFitIsRefused: y must never approve a member that is
+// off screen.
+func TestASetThatDoesntFitIsRefused(t *testing.T) {
+	h := setWorld(t)
+	h.mark(101, 103, 104)
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
 	asked := 0
 	h.m.tp.Confirm = func(string) bool { asked++; return true }
 	h.key('A')
-	if asked != 0 || len(h.gh.CallsFor("approve")) != 0 {
-		t.Errorf("A in the list with no marks approves nothing here: %d questions", asked)
+	if asked != 0 || len(h.gh.CallsFor("approve")) != 0 || !strings.Contains(h.m.status, "don't fit on one screen") {
+		t.Errorf("refused before any question: %d questions, %q", asked, h.m.status)
 	}
 }

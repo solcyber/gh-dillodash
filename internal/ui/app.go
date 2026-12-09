@@ -476,10 +476,6 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 			m.notice(m.workflowsHeld())
 			return nil
 		}
-		if why := m.heldForRead(); why != "" {
-			m.notice(why)
-			return nil
-		}
 		marks := m.markSnapshot()
 		m.runAction(func() { m.doSetApprove(app, marks) })
 		return nil
@@ -673,8 +669,15 @@ func doClearFilter(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 		return nil
 	}
 	if n := len(m.marks); n > 0 {
-		m.marks = nil
-		m.setStatus(fmt.Sprintf("cleared %d mark(s)", n))
+		// a stray escape (an Alt chord) must not wipe a set: the second
+		// Esc within a few seconds clears it
+		if now := fx.Now(); m.marksEscAt > 0 && now-m.marksEscAt <= marksEscWindow {
+			m.marks, m.marksEscAt = nil, 0
+			m.setStatus(fmt.Sprintf("cleared %d mark(s)", n))
+		} else {
+			m.marksEscAt = max(now, 1e-6) // 0 means not asked
+			m.setStatus(fmt.Sprintf("Esc again clears the %d mark(s)", n))
+		}
 	}
 	return nil
 }

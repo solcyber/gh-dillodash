@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/solcyber/gh-dillodash/internal/clock/clocktest"
-	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
 	"github.com/solcyber/gh-dillodash/internal/workflow/wftest"
@@ -105,13 +104,13 @@ func TestSetPostedRemembersAFailedReview(t *testing.T) {
 	app := wftest.New(cfg, "alice")
 	w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
 	pr := simple("prod/07-warehouse", idA, 0)
-	w.SetPosted(app, pr, workflow.SetItem{}, errors.New("plain failure"))
+	w.SetPosted(app, pr, workflow.SetItem{}, nil)
 	if w.owesReview(pr, "alice") {
-		t.Error("a plain failure is not remembered")
+		t.Error("a review that went through owes nothing")
 	}
-	w.SetPosted(app, pr, workflow.SetItem{}, &ghapi.Error{Message: "network error: reset"})
+	w.SetPosted(app, pr, workflow.SetItem{}, errors.New("422 Unprocessable"))
 	if !w.owesReview(pr, "alice") {
-		t.Error("an ambiguous failure is remembered")
+		t.Error("any failed review after a set's /approve is remembered")
 	}
 	if _, _, why := w.SetItem(app, pr, nil); !strings.Contains(why, "approve it alone") {
 		t.Errorf("an owed review keeps it out of the next set: %q", why)

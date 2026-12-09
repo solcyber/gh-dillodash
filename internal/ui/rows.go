@@ -136,7 +136,6 @@ func (m *Model) rowMatches(row workflow.Row, terms []string) bool {
 // refilter rebuilds the unified row list; placeCursor (cursor.go) puts
 // the cursor back by its one rule.
 func (m *Model) refilter() {
-	m.pruneMarks()
 	anchor, had := m.anchor()
 	terms := strings.Fields(strings.ToLower(m.filter))
 	var rest, agentPRs []*model.PR

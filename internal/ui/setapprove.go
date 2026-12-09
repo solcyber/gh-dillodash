@@ -40,10 +40,34 @@ func (m *Model) markRefusal(pr *model.PR) string {
 		return "its head isn't read yet"
 	case m.wf.ReleaseShaped(pr):
 		return "a release — its own " + keymap.S(keymap.Approve) + " approves it with its set"
-	case m.noReview.is(pr):
+	}
+	if label, _, _, _ := m.decision(pr, nil); label == model.LabelNoReview {
 		return "it needs no review"
 	}
 	return ""
+}
+
+// marksEscWindow is how soon a second Esc must follow the first to clear
+// the marks, in seconds.
+const marksEscWindow = 3.0
+
+// sawDetail records the head the open detail shows (lock held): m takes
+// only a head the viewer opened.
+func (m *Model) sawDetail() {
+	pr, ok := m.detail.(*model.PR)
+	if !ok || pr == nil || m.view != ViewDetail || pr.HeadRefOid == "" {
+		return
+	}
+	if m.opened == nil {
+		m.opened = map[model.Ident]string{}
+	}
+	m.opened[pr.Ident()] = pr.HeadRefOid
+}
+
+// markRefusal under the lock, for the action goroutine.
+func (a *lockedApp) markRefusal(pr *model.PR) string {
+	defer a.lock()()
+	return a.m.markRefusal(pr)
 }
 
 // doMark is m in the list: mark the selected PR at its head, or unmark it.
@@ -56,13 +80,23 @@ func doMark(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	}
 	where := m.where(m.repoOf(pr), pr.Number)
 	id := pr.Ident()
-	if _, on := m.marks[id]; on {
+	if sha, on := m.marks[id]; on && !model.ShaMoved(sha, pr.HeadRefOid) {
 		delete(m.marks, id)
 		m.setStatus(fmt.Sprintf("unmarked %s — %s", where, m.markCount()))
 		return nil
 	}
+	// a moved mark is taken again on the new head, like a new one
 	if why := m.markRefusal(pr); why != "" {
 		m.notice(fmt.Sprintf("%s can't be marked: %s", where, why))
+		return nil
+	}
+	if seen := m.opened[id]; seen == "" || model.ShaMoved(seen, pr.HeadRefOid) {
+		// a mark approves a head: the one the viewer read
+		what := "you haven't opened it"
+		if seen != "" {
+			what = fmt.Sprintf("it moved from %s since you opened it", model.ShortSHA(seen))
+		}
+		m.notice(fmt.Sprintf("%s can't be marked yet: %s — enter opens it at %s, then m", where, what, model.ShortSHA(pr.HeadRefOid)))
 		return nil
 	}
 	if m.marks == nil {
@@ -104,25 +138,6 @@ func (m *Model) markOf(pr *model.PR) string {
 	return m.marks[pr.Ident()]
 }
 
-// pruneMarks drops the marks of PRs no longer listed (merged, closed, or
-// out of the list): it runs once a refresh landed whole.
-func (m *Model) pruneMarks() {
-	if len(m.marks) == 0 || !m.fullyLoaded {
-		return
-	}
-	open := make(map[model.Ident]bool, len(m.allPRs))
-	for _, p := range m.allPRs {
-		if p.State == "" || p.State == "OPEN" {
-			open[p.Ident()] = true
-		}
-	}
-	for id := range m.marks {
-		if !open[id] {
-			delete(m.marks, id)
-		}
-	}
-}
-
 // markSnapshot is the marks in list order, each with a copy of its row,
 // for the action goroutine.
 func (m *Model) markSnapshot() []marked {
@@ -159,11 +174,15 @@ type setMember struct {
 
 // desc is the member's line in the confirm.
 func (s setMember) desc() string {
+	cmd := s.item.Command
+	if f := strings.Fields(cmd); len(f) == 2 && len(f[1]) > 12 {
+		cmd = f[0] + " " + f[1][:12] + "…" // the id's head names it; A alone shows it whole
+	}
 	switch {
 	case s.item.Command != "" && s.item.Reviewed:
-		return fmt.Sprintf("%s (your review stands) · %s", s.item.Command, s.item.Note)
+		return fmt.Sprintf("%s (your review stands) · %s", cmd, s.item.Note)
 	case s.item.Command != "":
-		return fmt.Sprintf("%s + review · %s", s.item.Command, s.item.Note)
+		return fmt.Sprintf("%s + review · %s", cmd, s.item.Note)
 	case s.item.Note != "":
 		return "review · " + s.item.Note
 	}
@@ -191,11 +210,16 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			out("couldn't read it: " + err.Error())
 			continue
 		}
+		if pr.State != "" && pr.State != "OPEN" {
+			out("it is " + strings.ToLower(pr.State))
+			app.unmark(mk.id)
+			continue
+		}
 		if model.ShaMoved(mk.sha, pr.HeadRefOid) {
 			out(fmt.Sprintf("moved from %s to %s since you marked it — read it, then m it again", model.ShortSHA(mk.sha), model.ShortSHA(pr.HeadRefOid)))
 			continue
 		}
-		if why := m.markRefusal(pr); why != "" {
+		if why := app.markRefusal(pr); why != "" {
 			out(why)
 			continue
 		}
@@ -232,6 +256,12 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		fmt.Fprintf(&q, "  left out: %s\n", l)
 	}
 	q.WriteString("Each review is pinned to the head shown.")
+	// every member must be on screen when y is pressed: the confirm
+	// keeps the question's last lines when it is too tall
+	if rows, room := setQuestionRows(q.String(), app.Width()), app.Height()-4; rows > room {
+		app.Notice(fmt.Sprintf("%d marked PRs don't fit on one screen to confirm (%d rows, %d free) — unmark some, or make the window taller", len(members)+len(left), rows, room))
+		return
+	}
 	for _, s := range members {
 		if s.item.Command == "" {
 			workflow.PrimeHead(app, s.pr) // pinned: its head is read while the question is
@@ -249,6 +279,7 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		var rest []string
 		for _, s := range members[i+1:] {
 			rest = append(rest, s.where)
+			workflow.ForgetHead(s.pr)
 		}
 		msg := fmt.Sprintf("approved %d of %d", len(done), len(members))
 		if len(done) > 0 {
@@ -266,8 +297,14 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		if s.item.Command != "" {
 			what = s.item.What
 		}
-		if !workflow.HeadStill(app, s.pr, what) {
-			stop(i, s.where+" moved since you marked it, nothing posted on it")
+		// a command is not pinned to a commit: its head is read after the
+		// answer, and a read that fails refuses (as for /release-now)
+		still := workflow.HeadStill
+		if s.item.Command != "" {
+			still = workflow.HeadStillForCommand
+		}
+		if !still(app, s.pr, what) {
+			stop(i, s.where+"'s head moved or couldn't be read, nothing posted on it")
 			return
 		}
 		if s.item.Command != "" {
@@ -312,4 +349,15 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	app.Celebrate(len(done) > 1)
 	app.Refresh(true)
+}
+
+// setQuestionRows is how many rows the confirm draws q in at width w
+// (widgets.BlockTop's wrap), plus its answer line.
+func setQuestionRows(q string, w int) int {
+	width := max(10, w-3)
+	rows := 1
+	for _, para := range strings.Split(q, "\n") {
+		rows += max(1, len(widgets.Wrap(para, width)))
+	}
+	return rows
 }

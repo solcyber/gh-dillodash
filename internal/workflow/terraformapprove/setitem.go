@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/solcyber/gh-dillodash/internal/ghapi"
 	"github.com/solcyber/gh-dillodash/internal/model"
 	"github.com/solcyber/gh-dillodash/internal/workflow"
 )
@@ -91,7 +90,7 @@ func (w *Workflow) SetItem(app workflow.App, pr, listed *model.PR) (workflow.Set
 	var note string
 	switch {
 	case cand.Ceremony && disruptive && cfg.CeremonyWindow == nil:
-		note = "applies at once: " + appliesWhat(cand)
+		note = "disruptive ceremony — the dispatcher decides when it runs"
 	case cand.Ceremony && disruptive && w.inCeremonyWindow(now):
 		note = "disruptive ceremony, inside its window: runs now"
 	case cand.Ceremony && disruptive:
@@ -120,9 +119,11 @@ func (w *Workflow) SetItem(app workflow.App, pr, listed *model.PR) (workflow.Set
 }
 
 // SetPosted keeps A's bookkeeping after a set posted pr's command: a
-// review that failed in passing is offered again by A.
+// review that failed after it, for any reason, is offered again by A
+// (the set's status says so, and the approver is not watching each
+// post the way A's own status is read).
 func (w *Workflow) SetPosted(app workflow.App, pr *model.PR, item workflow.SetItem, reviewErr error) {
-	if reviewErr != nil && (ghapi.Ambiguous(reviewErr) || ghapi.IsRateLimit(reviewErr)) {
+	if reviewErr != nil {
 		w.noteReviewOwed(pr)
 	}
 }

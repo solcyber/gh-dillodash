@@ -197,6 +197,12 @@ type Model struct {
 	// marks are the PRs m marked for a set approve: ident -> the head
 	// on screen when it was marked (setapprove.go)
 	marks map[model.Ident]string
+	// opened is the head each PR's detail showed when last open: a mark
+	// takes only a head the viewer opened
+	opened map[model.Ident]string
+	// marksEscAt is when Esc last asked to clear the marks (a second
+	// Esc soon after clears them)
+	marksEscAt float64
 	// orgShort: the last refresh's org search fell short (cut short or
 	// failed), so this one reads the requested repos beside it
 	orgShort bool
