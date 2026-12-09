@@ -85,8 +85,10 @@ under is withdrawn with nothing posted.
   except one closed or merged since, or one your review already stands
   on with nothing to post: those are named and unmarked.
 
-Posting goes member by member: each head is read again just before its
-post (for an `/approve`, after you answer, and a read that fails refuses),
+Posting goes member by member: each member's base is read again after
+you answer, and one retargeted meanwhile is left out, still marked; each
+head is read again just before its post (for an `/approve`, after you
+answer, and a read that fails refuses),
 and the first failure stops the rest and names what was and was not
 posted. Those still marked are tried again by the next `A`. A review that
 fails after its `/approve` posted does not stop the set; `A` on that PR

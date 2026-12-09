@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -355,6 +356,9 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		}
 		return
 	}
+	// a review is pinned to its head, not its base: read every member's
+	// base again now that y is in, and leave out one retargeted meanwhile
+	bases := m.readBases(members)
 	var done, notes []string
 	halfway := map[string]bool{} // of done: the command posted, its review failed
 	stop := func(i int, what string) {
@@ -384,6 +388,11 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		app.Refresh(true)
 	}
 	for i, s := range members {
+		if b := bases[i]; b != "" && s.pr.BaseRefName != "" && b != s.pr.BaseRefName {
+			workflow.ForgetHead(s.pr)
+			notes = append(notes, fmt.Sprintf("%s not posted: retargeted from %s to %s while you confirmed — still marked; read it, then m it again", s.where, s.pr.BaseRefName, b))
+			continue
+		}
 		what := "approval"
 		if s.item.Command != "" {
 			what = s.item.What
@@ -441,6 +450,24 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	app.Celebrate(len(done) > 1)
 	app.Refresh(true)
+}
+
+// readBases reads each member's base again, all at once ("" where the
+// read failed: a base that can't be read can't be told moved).
+func (m *Model) readBases(members []setMember) []string {
+	out := make([]string, len(members))
+	var wg sync.WaitGroup
+	for i, s := range members {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if pr, err := m.gh.PRDetail(m.ctx, s.pr.Repo, s.pr.Number); err == nil && pr != nil {
+				out[i] = pr.BaseRefName
+			}
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 // withdrawClipped withdraws a set's confirm that a resize no longer fits
