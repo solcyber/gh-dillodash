@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/solcyber/gh-dillodash/internal/clock"
@@ -151,15 +152,29 @@ func (a *lockedApp) lock() func() {
 	return a.m.mu.Unlock
 }
 
-func (a *lockedApp) OK(msg string)      { defer a.lock()(); a.m.ok(msg) }
-func (a *lockedApp) Notice(msg string)  { defer a.lock()(); a.m.notice(msg) }
-func (a *lockedApp) Next(msg string)    { defer a.lock()(); a.m.next(msg) }
-func (a *lockedApp) Fail(msg string)    { defer a.lock()(); a.m.fail(msg) }
-func (a *lockedApp) Status(msg string)  { defer a.lock()(); a.m.setStatus(msg) }
+// An action refused because its row left the list (actionSelected) says
+// only that: its own words after it ("select a row", "canceled") would
+// hide why nothing was done, and it asks nothing.
+func (a *lockedApp) say(fn func(string), msg string) {
+	defer a.lock()()
+	if !a.m.refused() {
+		fn(msg)
+	}
+}
+
+func (a *lockedApp) OK(msg string)      { a.say(a.m.ok, msg) }
+func (a *lockedApp) Notice(msg string)  { a.say(a.m.notice, msg) }
+func (a *lockedApp) Next(msg string)    { a.say(a.m.next, msg) }
+func (a *lockedApp) Fail(msg string)    { a.say(a.m.fail, msg) }
+func (a *lockedApp) Status(msg string)  { a.say(a.m.setStatus, msg) }
 func (a *lockedApp) Celebrate(big bool) { defer a.lock()(); a.m.celebrate(big) }
 func (a *lockedApp) Launch()            { defer a.lock()(); a.m.launch() }
 func (a *lockedApp) Flash(msg string) {
 	a.m.mu.Lock()
+	if a.m.refused() {
+		a.m.mu.Unlock()
+		return
+	}
 	a.m.status = msg
 	a.m.statusKind = "spin"
 	a.m.statusAt = fx.Now()
@@ -204,18 +219,65 @@ func (a *lockedApp) Selected() (workflow.Row, bool) {
 		return a.pin.row, a.pin.ok
 	}
 	defer a.lock()()
-	return a.m.Selected()
+	return a.m.actionSelected()
+}
+
+// refused: the action in flight found its row gone (lock held).
+func (m *Model) refused() bool { return m.action && m.actionLeft }
+
+// actionSelected is the selection as an action reads it (lock held): the
+// row its key was pressed on. While the action runs the cursor holds to
+// that item (held), so it is under the cursor, or listed as another kind
+// or in another section. When a refresh dropped it, placeCursor showed a
+// neighbor instead, and the neighbor is never the action's row: the first
+// read refuses the action, a later one (after the action's own write
+// took the row away) reads no row.
+func (m *Model) actionSelected() (workflow.Row, bool) {
+	row, ok := m.Selected()
+	if !m.action || !m.actionHeld {
+		return row, ok
+	}
+	first := !m.actionRead
+	m.actionRead = true
+	if ok && row.Ident() == m.actionAt.key.id {
+		return row, true
+	}
+	if i := m.resolve(m.actionAt, true); i >= 0 {
+		return m.rows[i], true
+	}
+	if first {
+		id := m.actionAt.key.id
+		m.notice(fmt.Sprintf("%s#%d left the list — nothing done", id.Repo.Name, id.Number))
+		m.actionLeft = true
+	}
+	return workflow.Row{}, false
 }
 func (a *lockedApp) Refresh(again bool)          { defer a.lock()(); a.m.refresh(again) }
 func (a *lockedApp) RefreshSoon(d time.Duration) { defer a.lock()(); a.m.RefreshSoon(d) }
 func (a *lockedApp) BumpDetail()                 { defer a.lock()(); a.m.detailVer++ }
 func (a *lockedApp) ReloadDetail()               { defer a.lock()(); a.m.reloadDetail() }
-func (a *lockedApp) Confirm(q string) bool       { return a.m.Confirm(q) }
+func (a *lockedApp) Confirm(q string) bool {
+	if a.left() {
+		return false
+	}
+	return a.m.Confirm(q)
+}
 func (a *lockedApp) Prompt(p string, o workflow.PromptOpts) (string, bool) {
+	if a.left() {
+		return "", false
+	}
 	return a.m.Prompt(p, o)
 }
-func (a *lockedApp) Pick(title string, labels []string) int { return a.m.Pick(title, labels) }
-func (a *lockedApp) RunExternal(argv []string) error        { return a.m.RunExternal(argv) }
+func (a *lockedApp) Pick(title string, labels []string) int {
+	if a.left() {
+		return -1
+	}
+	return a.m.Pick(title, labels)
+}
+
+// left: the action was refused, its row gone; it asks nothing more.
+func (a *lockedApp) left() bool                      { defer a.lock()(); return a.m.refused() }
+func (a *lockedApp) RunExternal(argv []string) error { return a.m.RunExternal(argv) }
 func (a *lockedApp) EditInEditor(seed string) (string, bool, error) {
 	return external.EditInTemp(seed, a.m.RunExternal)
 }

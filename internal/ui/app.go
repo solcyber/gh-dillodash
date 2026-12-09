@@ -283,6 +283,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		msg.done <- msg.err
 	case actionDoneMsg:
 		m.action = false
+		m.actionHeld, m.actionLeft = false, false
 		m.clearAck()
 		// an action may set off runs that wait: the polls that watch
 		// for them quicken, now rather than at their quiet cadence

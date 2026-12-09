@@ -140,7 +140,15 @@ type Model struct {
 	statusRow string
 	// actionRow is the list row the action in flight was started on.
 	actionRow string
-	msgSeq    int // bumped by every status or error message, so a pass can tell a workflow spoke
+	// actionAt is that row's place, which the action's reads of the
+	// selection resolve (actionSelected); actionHeld says there is one.
+	// actionRead is set by the action's first read, and actionLeft when
+	// that read found the row gone: the action is refused.
+	actionAt   cursorAnchor
+	actionHeld bool
+	actionRead bool
+	actionLeft bool
+	msgSeq     int // bumped by every status or error message, so a pass can tell a workflow spoke
 	// holdSeq is msgSeq when GitHub's wall last went up: a message since
 	// outranks the hold on the status line (actions are never held)
 	holdSeq int
