@@ -359,26 +359,21 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	// a review is pinned to its head, not its base: read every member's
 	// base again now that y is in, and leave out one retargeted meanwhile
 	bases := m.readBases(members)
+	// done: approved whole; notes: a member posted half (its command,
+	// not its review) or not at all, and why
 	var done, notes []string
-	halfway := map[string]bool{} // of done: the command posted, its review failed
 	stop := func(i int, what string) {
-		var rest, whole []string
+		var rest []string
 		for _, s := range members[i+1:] {
 			rest = append(rest, s.where)
 			workflow.ForgetHead(s.pr)
 		}
-		for _, w := range done {
-			if !halfway[w] {
-				whole = append(whole, w)
-			}
-		}
-		msg := fmt.Sprintf("approved %d of %d", len(whole), len(members))
-		if len(whole) > 0 {
-			msg += " (" + strings.Join(whole, ", ") + ")"
+		msg := fmt.Sprintf("approved %d of %d", len(done), len(members))
+		if len(done) > 0 {
+			msg += " (" + strings.Join(done, ", ") + ")"
 		}
 		msg += "; " + what
 		if len(notes) > 0 {
-			// what posted before the stop, half done
 			msg += "; " + strings.Join(notes, "; ")
 		}
 		if len(rest) > 0 {
@@ -425,7 +420,7 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			s.owner.SetPosted(app, s.pr, s.item, rerr)
 			if rerr != nil {
 				notes = append(notes, fmt.Sprintf("%s: %s posted, but its review approval failed (%s) — %s on it offers the review again", s.where, what, rerr, keymap.S(keymap.Approve)))
-				halfway[s.where] = true
+				continue
 			}
 			done = append(done, s.where)
 			continue
@@ -439,6 +434,12 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 		done = append(done, s.where)
 	}
 	msg := fmt.Sprintf("approved %d as %s: %s", len(done), m.me, strings.Join(done, ", "))
+	if len(done) < len(members) {
+		msg = fmt.Sprintf("approved %d of %d as %s", len(done), len(members), m.me)
+		if len(done) > 0 {
+			msg += ": " + strings.Join(done, ", ")
+		}
+	}
 	if kept := len(left) - dropped; kept > 0 {
 		msg += fmt.Sprintf("; %d left out, still marked", kept)
 	}
@@ -448,7 +449,9 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	} else {
 		app.OK(msg)
 	}
-	app.Celebrate(len(done) > 1)
+	if len(done) > 0 {
+		app.Celebrate(len(done) > 1) // only for whole approvals
+	}
 	app.Refresh(true)
 }
 
