@@ -357,7 +357,9 @@ func (m *Model) refresh(again bool) {
 		// after): the counts and reasons are set once everything is in
 		run(func() { aheadKey = ahead.read(ghapi.WithSource(ctx, "ahead"), gh, out.allPRs, me) }, nil)
 		run(func() { rules = readBlocked(ghapi.WithSource(ctx, "blocked"), gh, out.allPRs) }, nil)
-		run(func() { noRev.read(ghapi.WithSource(ctx, "noreview"), gh, out.allPRs, repos) }, nil)
+		// read's verdicts wait for veto: the screen keeps the last ones
+		var noRevVerdict map[string]bool
+		run(func() { noRevVerdict = noRev.read(ghapi.WithSource(ctx, "noreview"), gh, out.allPRs, repos) }, nil)
 		// the list's CI, and each workflow's own PRs' (the releases) as
 		// soon as that workflow is done
 		run(func() { parts[0].read(ciCtx, ci, now, fetch) }, &parts[0].err)
@@ -397,7 +399,7 @@ func (m *Model) refresh(again bool) {
 		}
 		ahead.apply(out.allPRs, aheadKey)
 		applyBlocked(out.allPRs, rules)
-		noRev.veto(out.allPRs) // GitHub's blocks have the last word
+		noRev.veto(out.allPRs, noRevVerdict) // GitHub's blocks have the last word
 		// one CI cache for the review PRs and the PRs the workflows
 		// contribute (releases), pruned to the shas read this refresh
 		ciWarn, err := ciLand(ci, parts, out)
