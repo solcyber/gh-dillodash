@@ -14,7 +14,8 @@
 | files | enter / `l` | that file's diff in-app (`l` and → too) |
 | list | `n` / `N` | the cursor to the next (`N`: previous) row that is your move, in its own section: a deploy that waits on you, a release or a review to approve, a promotion of yours to merge (the bar shows it while one is; the hint line names where it goes) |
 | list | `/` | filter, live as you type: words match the number, title, author, labels and a workflow's own text (a stack, a repo); the cursor keeps its row while it matches, else goes to the first match, and Esc in the prompt puts it back where it was |
-| list | esc | clear the filter (Esc never quits: a stray escape from an Alt chord must not close the dashboard) |
+| list | esc | clear the filter; with no filter, a second Esc within three seconds clears the marks (Esc never quits: a stray escape from an Alt chord must not close the dashboard) |
+| list | `m` | mark the selected PR at its head, only a head you opened (`m` again unmarks it, or takes a moved mark again once you opened the new head; Esc twice clears them all); with marks, `A` in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain `/approve` before it. A PR that needs a question (a destroy count, a reason, a choice of plans), moved since it was marked, or needs no review is left out with why and stays marked; a release can't be marked (its own `A` approves its set) |
 | list | `s` | show / hide PRs others approved (issues are always all shown) |
 | list | `D` | approve the deployments waiting on the selected merged PR, or on the selected waiting run (the bar shows it while `release_pr`, `waiting_runs` or `promote` is on) |
 | list | `x` | the Actions runs of the selected row (a release's run, a waiting run, the runs on a PR's commit): read a job's log in `$PAGER` (`X` re-runs, cancels or rejects) |
@@ -64,7 +65,7 @@
 | any | `e` | the last status or error message in full (the status line cuts a long one with an ellipsis) |
 | any | `z` | subdued mode on or off: nothing moves (no effects, no animation, spinners hold still), every color turns to the gray of the same lightness, and the clock, every countdown and every age show minutes, so an idle dashboard redraws once a minute. It works over the help and while an action runs; a prompt types it. Off restores the motion mode it replaced. `--subdued` or `[display] subdued = true` starts in it |
 | any | Ctrl-C | quit (interrupt); inside a prompt it cancels the prompt |
-| list | `A` | with `release_pr`, on a release's row: what `A` does in its detail — release NOW alone on a release you approved (or one the window bumped), else approve with the queue-or-now choice |
+| list | `A` | with marks (`m`): approve exactly the marked PRs in one confirm, wherever the cursor is. Without marks, with `release_pr`, on a release's row: what `A` does in its detail — release NOW alone on a release you approved (or one the window bumped), else approve with the queue-or-now choice |
 | list, detail | `W` | with `maintenance_window`: `/attend`, `/release` or `/window-cancel` on the night's manifest issue, or open it |
 | list | `P` | with `promote`, on a change's row: move it one tier on — open its promotion PR from the first tier, merge the open promotion PR, or flip the staging unit's go or hold tag (tagging is automatic unless `tag_by_hand`) |
 | prompts | enter / esc | submit / cancel (Ctrl-C and Ctrl-G cancel too). Ctrl-U, Ctrl-W, Ctrl-K, Ctrl-A/E, arrows, Home/End edit the line; a paste inserts as one edit. A prompt with a minimum length (a reason) counts down and refuses enter until it is met |

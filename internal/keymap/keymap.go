@@ -32,6 +32,8 @@ const (
 	ShowApproved = 's' // show / hide PRs others approved
 	Room         = 'w' // step into or out of the room
 	Subdued      = 'z' // subdued mode: still, gray, the clock to the minute
+	// Mark marks a PR row for a set approve; it posts nothing (A does).
+	Mark = 'm'
 )
 
 // S is a key as text, for a message: S(Approve) is "A".

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -77,7 +78,9 @@ var bindings = []binding{
 		Help: "/  filter (live)", Doc: "filter, live as you type: words match the number, title, author, labels and a workflow's own text (a stack, a repo); the cursor keeps its row while it matches, else goes to the first match, and Esc in the prompt puts it back where it was", Do: doFilter},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(':')}, Bar: ":", Label: "go to #", Group: "any", Prio: 20, Do: doGoto}, // the chip; the "any" row below documents it
 	{Views: []string{ViewList}, Keys: []widgets.Key{K("esc")}, Group: "list",
-		Help: "esc  clear the filter", Doc: "clear the filter (Esc never quits: a stray escape from an Alt chord must not close the dashboard)", Do: doClearFilter},
+		Help: "esc  clear the filter; twice, the marks", Doc: "clear the filter; with no filter, a second Esc within three seconds clears the marks (Esc never quits: a stray escape from an Alt chord must not close the dashboard)", Do: doClearFilter},
+	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.Mark)}, Bar: keymap.S(keymap.Mark), Label: "mark", Group: "list", Prio: 88, offer: (*Model).offerMark,
+		Help: "m  mark a PR you opened for a set approve", Doc: "mark the selected PR at its head, only a head you opened (`m` again unmarks it, or takes a moved mark again once you opened the new head; Esc twice clears them all); with marks, `A` in the list approves exactly the marked PRs in one confirm: a review pinned to each marked head, and on a terraform PR the plain `/approve` before it. A PR that needs a question (a destroy count, a reason, a choice of plans), moved since it was marked, or needs no review is left out with why and stays marked; a release can't be marked (its own `A` approves its set)", Do: doMark},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.ShowApproved)}, Bar: keymap.S(keymap.ShowApproved), Label: "approved", Group: "list", Prio: 65,
 		Help: "s  show PRs approved by others", Doc: "show / hide PRs others approved (issues are always all shown)", Do: doShowAll},
 	{Views: []string{ViewList}, Keys: []widgets.Key{R(keymap.Deploys)}, Bar: keymap.S(keymap.Deploys), Label: "approve deploys", Group: "list", Prio: 30, Acts: true, when: (*Model).providesDeploys, offer: (*Model).offerDeploysList,
@@ -277,7 +280,15 @@ func (m *Model) barFor(view string) []barItem {
 		}
 		wf = own
 	}
+	marked := view == ViewList && len(m.marks) > 0
+	if marked {
+		// A with marks approves the marked set, whatever the row offers
+		add(barItem{keymap.S(keymap.Approve), fmt.Sprintf("approve %d marked", len(m.marks)), 1, true})
+	}
 	for _, k := range wf {
+		if marked && k.Ch == keymap.S(keymap.Approve) {
+			continue
+		}
 		label := k.Label
 		if k.Offer != nil {
 			l, ok := k.Offer(f)
@@ -522,7 +533,7 @@ func KeysDoc() string {
 		}
 		b.WriteString("| " + docViews(bd) + " | " + docKey(bd) + " | " + doc + " |\n")
 	}
-	b.WriteString("| list | `A` | with `release_pr`, on a release's row: what `A` does in its detail — release NOW alone on a release you approved (or one the window bumped), else approve with the queue-or-now choice |\n")
+	b.WriteString("| list | `A` | with marks (`m`): approve exactly the marked PRs in one confirm, wherever the cursor is. Without marks, with `release_pr`, on a release's row: what `A` does in its detail — release NOW alone on a release you approved (or one the window bumped), else approve with the queue-or-now choice |\n")
 	b.WriteString("| list, detail | `W` | with `maintenance_window`: `/attend`, `/release` or `/window-cancel` on the night's manifest issue, or open it |\n")
 	b.WriteString("| list | `P` | with `promote`, on a change's row: move it one tier on — open its promotion PR from the first tier, merge the open promotion PR, or flip the staging unit's go or hold tag (tagging is automatic unless `tag_by_hand`) |\n")
 	b.WriteString("| prompts | enter / esc | submit / cancel (Ctrl-C and Ctrl-G cancel too). Ctrl-U, Ctrl-W, Ctrl-K, Ctrl-A/E, arrows, Home/End edit the line; a paste inserts as one edit. A prompt with a minimum length (a reason) counts down and refuses enter until it is met |\n")

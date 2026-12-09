@@ -652,9 +652,17 @@ func (m *Model) rowSegs(row workflow.Row, L workflow.Layout, w, pos int) []text.
 		if item.IsDraft {
 			icon = "draft"
 		}
+		istyle := "icon." + icon
+		if sha := m.markOf(item); sha != "" {
+			// marked for a set approve; dim once the head moved past it
+			icon, istyle = "marked", "icon.marked"
+			if model.ShaMoved(sha, item.HeadRefOid) {
+				istyle = "icon.marked.moved"
+			}
+		}
 		var segs []text.Seg
 		if g := glyphs.G(icon); g != "" {
-			segs = append(segs, text.S(g+" ", "icon."+icon))
+			segs = append(segs, text.S(g+" ", istyle))
 		}
 		segs = append(segs, text.S(text.Pad(text.EllipRef(m.numText(row), L["num"]), L["num"])+" ", scenes.NumStyle(m.fx, identKey(item.Ident()), "num")))
 		if cw, ok := L["chip"]; ok {

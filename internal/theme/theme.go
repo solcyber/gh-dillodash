@@ -218,6 +218,7 @@ var Styles = map[string]Spec{
 	"num": sp(Blue2, None, 0), "num.issue": sp(G5, None, 0),
 	"num.pulse": sp(White, None, b), "num.new": sp(GoldHi, None, b),
 	"icon.pr": sp(Blue, None, 0), "icon.draft": sp(G4, None, 0),
+	"icon.marked": sp(GoldHi, None, b), "icon.marked.moved": sp(G4, None, 0),
 	"icon.issue": sp(G6, None, 0), "icon.queued": sp(Blue3, None, 0),
 	"author": sp(G6, None, 0), "author.me": sp(Gold2, None, 0),
 	"author.bot": sp(Blue3, None, 0), "author.agent": sp(Sky, None, b),

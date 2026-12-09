@@ -171,7 +171,8 @@ can do to the selected row, in gold and labeled with what it does there
 (`A release NOW`, `A /approve plan-set`, `P open the promotion PR`), and
 the line above it says what the row is waiting on.
 
-The essentials: `enter` opens, `A` approves, `C` comments, `M` merges,
+The essentials: `enter` opens, `A` approves (`m` marks PRs in the list
+and `A` then approves the marked set in one confirm), `C` comments, `M` merges,
 `D` approves deployments, `X` re-runs or cancels a run, `W` posts
 `/attend`, `/release` or `/window-cancel` for a maintenance window, `U` restarts into an
 update, `/` filters or searches, `d` is fortress mode, `w` steps out of

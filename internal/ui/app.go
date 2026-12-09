@@ -469,6 +469,17 @@ func (m *Model) handleKey(k widgets.Key) tea.Cmd {
 	}
 	page := max(1, m.layoutH()-4)
 	app := &lockedApp{m: m}
+	if view == ViewList && k.Rune == keymap.Approve && len(m.marks) > 0 {
+		// A with marks approves the marked PRs, wherever the cursor is
+		// (before the list's own A, a release row's)
+		if m.listOnly {
+			m.notice(m.workflowsHeld())
+			return nil
+		}
+		marks := m.markSnapshot()
+		m.runAction(func() { m.doSetApprove(app, marks) })
+		return nil
+	}
 	if b := lookup(view, k); b != nil && b.Do != nil {
 		if b.Acts && m.listOnly && k.Rune != 'U' {
 			m.notice(m.workflowsHeld())
@@ -655,6 +666,18 @@ func doClearFilter(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	if m.filter != "" {
 		m.filter = ""
 		m.refilter()
+		return nil
+	}
+	if n := len(m.marks); n > 0 {
+		// a stray escape (an Alt chord) must not wipe a set: the second
+		// Esc within a few seconds clears it
+		if now := fx.Now(); m.marksEscAt > 0 && now-m.marksEscAt <= marksEscWindow {
+			m.marks, m.marksEscAt = nil, 0
+			m.setStatus(fmt.Sprintf("cleared %d mark(s)", n))
+		} else {
+			m.marksEscAt = max(now, 1e-6) // 0 means not asked
+			m.setStatus(fmt.Sprintf("Esc again clears the %d mark(s)", n))
+		}
 	}
 	return nil
 }

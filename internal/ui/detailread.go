@@ -325,6 +325,7 @@ func (m *Model) applyDetailLoaded(msg detailLoadedMsg) {
 	if m.detail != nil && sameItem(msg.detail, m.detail) && msg.started >= m.detailLoadedAt {
 		// the scroll stays where the reader took it
 		m.detail = msg.detail
+		m.sawDetail()
 		m.detailLoadedAt = msg.started
 		m.detailPartial = false
 		m.detailHeld = false

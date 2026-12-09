@@ -652,6 +652,7 @@ func (m *Model) applyRefresh(out *refreshResult) {
 		}
 		if out.detail != nil && m.detail != nil && sameItem(out.detail, m.detail) && out.started >= m.detailLoadedAt {
 			m.detail = out.detail
+			m.sawDetail()
 			m.detailLoadedAt = out.started
 			m.detailPartial = false
 			m.detailHeld = false

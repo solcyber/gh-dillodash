@@ -97,6 +97,7 @@ func (m *Model) showDetail(detail any, kind string, started float64, listed *mod
 	m.detailLoadedAt = started
 	m.detailVer++
 	m.view = ViewDetail
+	m.sawDetail()
 	m.scroll = 0
 	m.searchQ = ""
 	m.raw = false             // rendered markdown, whatever the last PR was shown as
@@ -471,6 +472,7 @@ func (m *Model) doDeployApprove(app *lockedApp) {
 		m.mu.Lock()
 		if m.detail != nil && sameItem(fresh, m.detail) {
 			m.detail = fresh
+			m.sawDetail()
 			m.detailLoadedAt = fx.Now()
 			m.detailVer++
 		}
