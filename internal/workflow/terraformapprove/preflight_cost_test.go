@@ -80,6 +80,7 @@ func TestApproveReadsPastALaggingIndex(t *testing.T) {
 		app := wftest.New(cfg, "alice")
 		pr := pfPR()
 		app.DetailItm = pr
+		app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 		app.Confirms = []bool{true}
 		app.Fake.HeadIndexLag = true
 		app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": runs}

@@ -29,6 +29,7 @@ type script struct {
 func approve(t *testing.T, cfg *config.Config, pr *model.PR, s script) (*wftest.App, bool) {
 	t.Helper()
 	app := wftest.New(cfg, "alice")
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.DetailItm = pr
 	app.Confirms, app.Prompts, app.Picks = s.confirms, s.prompts, s.picks
 	w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
@@ -160,12 +161,14 @@ func TestApproveReviewOnly(t *testing.T) {
 	app = wftest.New(cfg, "alice")
 	pr := simple("s/x", idA, 0)
 	app.DetailItm, app.Confirms = pr, []bool{true}
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Fake.Fail["comment"] = errors.New("POST -> 500: boom")
 	New(cfg.TerraformApprove, cfg.MaintenanceWindow).Approve(app, pr, nil)
 	check(t, "failed /approve: error says NOT posted, nothing marked", hasLog(app, "fail:", "NOT posted") && len(app.Approved) == 0 && len(app.Fake.Approvals) == 0)
 	// a failed review after a posted approve: still marked, noted
 	app = wftest.New(cfg, "alice")
 	app.DetailItm, app.Confirms = pr, []bool{true}
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Fake.Fail["approve"] = errors.New("POST -> 500: boom")
 	New(cfg.TerraformApprove, cfg.MaintenanceWindow).Approve(app, pr, nil)
 	check(t, "failed review after the post: marked, the note says so", len(app.Approved) == 1 && hasLog(app, "ok:", "review approval failed"))

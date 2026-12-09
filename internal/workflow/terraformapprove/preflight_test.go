@@ -83,6 +83,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 		app := wftest.New(cfg, "alice")
 		pr := pfPR()
 		app.DetailItm = pr
+		app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 		app.Confirms = []bool{true}
 		app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": c.runs}
 		w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
@@ -104,6 +105,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	app := wftest.New(cfg, "alice")
 	pr := pfPR()
 	app.DetailItm = pr
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Confirms = []bool{true}
 	app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": {pfRun(1, "completed", "success", t0)}}
 	w := New(cfg.TerraformApprove, cfg.MaintenanceWindow)
@@ -117,6 +119,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	pr = pfPR()
 	pr.Set(ExtPreflight, Preflight{SHA: pfHead, State: PreflightRunning})
 	app.DetailItm = pr
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Confirms = []bool{true}
 	app.Fake.FileRuns = map[string][]model.WorkflowRun{"acme/infra:preflight.yml": {pfRun(1, "completed", "success", t0)}}
 	New(cfg.TerraformApprove, cfg.MaintenanceWindow).Approve(app, pr, nil)
@@ -130,6 +133,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	listed := pfPR()
 	listed.Set(ExtPreflight, Preflight{SHA: pfHead, State: PreflightPassed})
 	app.DetailItm = pr
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Confirms = []bool{true}
 	w.Approve(app, pr, listed)
 	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["head_runs"] != 0 {
@@ -147,6 +151,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	app = wftest.New(cfg, "alice")
 	pr = pfPR()
 	app.DetailItm = pr
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Confirms = []bool{true}
 	app.Fake.Fail["head_runs"] = &fakeErr{}
 	w.Approve(app, pr, nil)
@@ -159,6 +164,7 @@ func TestApproveWaitsForPreflight(t *testing.T) {
 	app = wftest.New(off, "alice")
 	pr = pfPR()
 	app.DetailItm = pr
+	app.Fake.AnyHead = pr.HeadRefOid // the head re-read before the command: unmoved
 	app.Confirms = []bool{true}
 	New(off.TerraformApprove, off.MaintenanceWindow).Approve(app, pr, nil)
 	if !eq(posted(app), one(3622, "/approve "+idA)) || app.Fake.Reads["head_runs"] != 0 {
