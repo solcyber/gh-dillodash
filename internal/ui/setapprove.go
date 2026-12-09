@@ -344,25 +344,39 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			workflow.PrimeHead(app, s.pr) // pinned: its head is read while the question is
 		}
 	}
-	if !app.Confirm(q.String()) {
+	if yes, withdrawn := app.ConfirmWhole(q.String()); !yes {
 		for _, s := range members {
 			workflow.ForgetHead(s.pr)
 		}
-		app.Notice("set approve canceled")
+		if withdrawn {
+			app.Notice(fmt.Sprintf("set approve withdrawn: the window got too small to show every marked PR — nothing was posted; make it taller, then %s asks again", keymap.S(keymap.Approve)))
+		} else {
+			app.Notice("set approve canceled")
+		}
 		return
 	}
 	var done, notes []string
+	halfway := map[string]bool{} // of done: the command posted, its review failed
 	stop := func(i int, what string) {
-		var rest []string
+		var rest, whole []string
 		for _, s := range members[i+1:] {
 			rest = append(rest, s.where)
 			workflow.ForgetHead(s.pr)
 		}
-		msg := fmt.Sprintf("approved %d of %d", len(done), len(members))
-		if len(done) > 0 {
-			msg += " (" + strings.Join(done, ", ") + ")"
+		for _, w := range done {
+			if !halfway[w] {
+				whole = append(whole, w)
+			}
+		}
+		msg := fmt.Sprintf("approved %d of %d", len(whole), len(members))
+		if len(whole) > 0 {
+			msg += " (" + strings.Join(whole, ", ") + ")"
 		}
 		msg += "; " + what
+		if len(notes) > 0 {
+			// what posted before the stop, half done
+			msg += "; " + strings.Join(notes, "; ")
+		}
 		if len(rest) > 0 {
 			msg += "; not posted: " + strings.Join(rest, ", ") + " — still marked, " + keymap.S(keymap.Approve) + " tries them again"
 		}
@@ -401,7 +415,8 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			}
 			s.owner.SetPosted(app, s.pr, s.item, rerr)
 			if rerr != nil {
-				notes = append(notes, fmt.Sprintf("%s: review approval failed (%s) — A on it offers it again", s.where, rerr))
+				notes = append(notes, fmt.Sprintf("%s: %s posted, but its review approval failed (%s) — %s on it offers the review again", s.where, what, rerr, keymap.S(keymap.Approve)))
+				halfway[s.where] = true
 			}
 			done = append(done, s.where)
 			continue
@@ -426,6 +441,21 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 	}
 	app.Celebrate(len(done) > 1)
 	app.Refresh(true)
+}
+
+// withdrawClipped withdraws a set's confirm that a resize no longer fits
+// (lock held): the confirm keeps the question's last lines, and y must
+// never approve a member scrolled off its top.
+func (m *Model) withdrawClipped() {
+	cf, ok := m.modal.(*widgets.Confirm)
+	if !ok || !cf.Whole || setQuestionRows(cf.Question, m.layoutW()) <= m.layoutH()-4 {
+		return
+	}
+	cf.Withdraw()
+	if m.modalDone != nil {
+		close(m.modalDone)
+	}
+	m.modal, m.modalDone = nil, nil
 }
 
 // setQuestionRows is how many rows the confirm draws q in at width w

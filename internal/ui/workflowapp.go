@@ -301,6 +301,14 @@ func (a *lockedApp) Confirm(q string) bool {
 	}
 	return a.m.Confirm(q)
 }
+
+// ConfirmWhole is Model.ConfirmWhole, for the action goroutine.
+func (a *lockedApp) ConfirmWhole(q string) (yes, withdrawn bool) {
+	if a.left() {
+		return false, false
+	}
+	return a.m.ConfirmWhole(q)
+}
 func (a *lockedApp) Prompt(p string, o workflow.PromptOpts) (string, bool) {
 	if a.left() {
 		return "", false

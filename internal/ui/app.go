@@ -232,6 +232,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		m.withdrawClipped()
 	case tickMsg:
 		if msg.gen != m.tickGen {
 			return nil // orphaned by a retick

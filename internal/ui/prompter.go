@@ -91,6 +91,19 @@ func (m *Model) Confirm(question string) bool {
 	return c.Result()
 }
 
+// ConfirmWhole asks a question y answers for every line of (a set's
+// members): a resize that no longer fits it withdraws it, and withdrawn
+// says so.
+func (m *Model) ConfirmWhole(question string) (yes, withdrawn bool) {
+	if m.tp != nil && m.tp.Confirm != nil {
+		return m.tp.Confirm(question), false
+	}
+	c := widgets.NewConfirm(question)
+	c.Whole = true
+	m.show(c)
+	return c.Result(), c.Withdrawn()
+}
+
 // Prompt reads a line; ok is false on Esc. OnChange runs on the UI
 // goroutine with the lock held (a live filter re-filters the rows).
 func (m *Model) Prompt(prompt string, opts workflow.PromptOpts) (string, bool) {
