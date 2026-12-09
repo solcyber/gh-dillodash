@@ -205,11 +205,11 @@ type Model struct {
 
 	approvedByMe map[model.Ident]string // ident -> head SHA at the time
 	// marks are the PRs m marked for a set approve: ident -> the head
-	// on screen when it was marked (setapprove.go)
-	marks map[model.Ident]string
-	// opened is the head each PR's detail showed when last open: a mark
-	// takes only a head the viewer opened
-	opened map[model.Ident]string
+	// and base on screen when it was marked (setapprove.go)
+	marks map[model.Ident]markedAt
+	// opened is the head and base each PR's detail showed when last
+	// open: a mark takes only a diff the viewer opened
+	opened map[model.Ident]markedAt
 	// marksEscAt is when Esc last asked to clear the marks (a second
 	// Esc soon after clears them)
 	marksEscAt float64

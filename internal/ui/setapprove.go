@@ -18,16 +18,36 @@ import (
 // Each member gets what A would post on it with nothing to ask: a review
 // pinned to the marked head, and on a terraform PR the plain /approve
 // before it. Anything that needs a question (a destroy count, a reason,
-// a choice) is left out with why, and so is a PR whose head moved since
-// it was marked: its mark stays, and m on the new head takes it again.
+// a choice) is left out with why, and so is a PR whose head moved or that
+// was retargeted since it was marked: its mark stays, and m once it is
+// opened again takes it again.
 // Every mark is read again at A, listed or not: one closed or merged
 // since is named and unmarked, and an open one off the list is left out.
 
-// marked is one mark: the PR as listed and the head it was marked at.
+// marked is one mark: the PR as listed and the diff it was marked at.
 type marked struct {
 	id     model.Ident
-	sha    string
+	at     markedAt
 	listed *model.PR
+}
+
+// markedAt is a PR's diff as the viewer read it: its head against its
+// base. A retarget keeps the head and changes the diff, so a mark and an
+// open record both.
+type markedAt struct{ sha, base string }
+
+// atOf is pr's diff now.
+func atOf(pr *model.PR) markedAt { return markedAt{pr.HeadRefOid, pr.BaseRefName} }
+
+// retargeted says pr's base is no longer the one read at at; either
+// side empty can't be told (false), as for a head.
+func (at markedAt) retargeted(pr *model.PR) bool {
+	return at.base != "" && pr.BaseRefName != "" && at.base != pr.BaseRefName
+}
+
+// same says pr's diff is still the one read at at: head and base.
+func (at markedAt) same(pr *model.PR) bool {
+	return !model.ShaMoved(at.sha, pr.HeadRefOid) && !at.retargeted(pr)
 }
 
 // markRefusal is why pr can't be marked, "" when it can.
@@ -54,17 +74,17 @@ func (m *Model) markRefusal(pr *model.PR) string {
 // the marks, in seconds.
 const marksEscWindow = 3.0
 
-// sawDetail records the head the open detail shows (lock held): m takes
-// only a head the viewer opened.
+// sawDetail records the head and base the open detail shows (lock
+// held): m takes only a diff the viewer opened.
 func (m *Model) sawDetail() {
 	pr, ok := m.detail.(*model.PR)
 	if !ok || pr == nil || m.view != ViewDetail || pr.HeadRefOid == "" {
 		return
 	}
 	if m.opened == nil {
-		m.opened = map[model.Ident]string{}
+		m.opened = map[model.Ident]markedAt{}
 	}
-	m.opened[pr.Ident()] = pr.HeadRefOid
+	m.opened[pr.Ident()] = atOf(pr)
 }
 
 // markRefusal under the lock, for the action goroutine.
@@ -83,29 +103,38 @@ func doMark(m *Model, _ widgets.Key, _ int, _ *lockedApp) tea.Cmd {
 	}
 	where := m.where(m.repoOf(pr), pr.Number)
 	id := pr.Ident()
-	if sha, on := m.marks[id]; on && !model.ShaMoved(sha, pr.HeadRefOid) {
+	if at, on := m.marks[id]; on && at.same(pr) {
 		delete(m.marks, id)
 		m.setStatus(fmt.Sprintf("unmarked %s — %s", where, m.markCount()))
 		return nil
 	}
-	// a moved mark is taken again on the new head, like a new one
+	// a moved or retargeted mark is taken again, like a new one
 	if why := m.markRefusal(pr); why != "" {
 		m.notice(fmt.Sprintf("%s can't be marked: %s", where, why))
 		return nil
 	}
-	if seen := m.opened[id]; seen == "" || model.ShaMoved(seen, pr.HeadRefOid) {
-		// a mark approves a head: the one the viewer read
-		what := "you haven't opened it"
-		if seen != "" {
-			what = fmt.Sprintf("it moved from %s since you opened it", model.ShortSHA(seen))
-		}
+	seen, opened := m.opened[id]
+	what := ""
+	switch {
+	case !opened || seen.sha == "":
+		what = "you haven't opened it"
+	case model.ShaMoved(seen.sha, pr.HeadRefOid):
+		what = fmt.Sprintf("it moved from %s since you opened it", model.ShortSHA(seen.sha))
+	case seen.retargeted(pr):
+		what = fmt.Sprintf("it was retargeted from %s to %s since you opened it", seen.base, pr.BaseRefName)
+	}
+	if what != "" {
+		// a mark approves a diff: the head the viewer read, on its base
 		m.notice(fmt.Sprintf("%s can't be marked yet: %s — enter opens it at %s, then m", where, what, model.ShortSHA(pr.HeadRefOid)))
 		return nil
 	}
 	if m.marks == nil {
-		m.marks = map[model.Ident]string{}
+		m.marks = map[model.Ident]markedAt{}
 	}
-	m.marks[id] = pr.HeadRefOid
+	if seen.base == "" {
+		seen.base = pr.BaseRefName
+	}
+	m.marks[id] = markedAt{pr.HeadRefOid, seen.base}
 	m.setStatus(fmt.Sprintf("marked %s at %s — %s", where, model.ShortSHA(pr.HeadRefOid), m.markCount()))
 	return nil
 }
@@ -133,12 +162,13 @@ func (m *Model) offerMark() (string, bool) {
 	return "", false
 }
 
-// markOf is the head pr was marked at: "" when it isn't marked.
-func (m *Model) markOf(pr *model.PR) string {
+// markOf is the diff pr was marked at, and whether it is marked.
+func (m *Model) markOf(pr *model.PR) (markedAt, bool) {
 	if pr == nil {
-		return ""
+		return markedAt{}, false
 	}
-	return m.marks[pr.Ident()]
+	at, on := m.marks[pr.Ident()]
+	return at, on
 }
 
 // markSnapshot is every mark for the action goroutine: the listed ones
@@ -150,9 +180,9 @@ func (m *Model) markSnapshot() []marked {
 	seen := map[model.Ident]bool{}
 	for _, p := range m.allPRs {
 		id := p.Ident()
-		if sha, on := m.marks[id]; on && !seen[id] {
+		if at, on := m.marks[id]; on && !seen[id] {
 			seen[id] = true
-			out = append(out, marked{id: id, sha: sha, listed: clonePRList([]*model.PR{p})[0]})
+			out = append(out, marked{id: id, at: at, listed: clonePRList([]*model.PR{p})[0]})
 		}
 	}
 	var gone []model.Ident
@@ -168,7 +198,7 @@ func (m *Model) markSnapshot() []marked {
 		return gone[i].Number < gone[j].Number
 	})
 	for _, id := range gone {
-		out = append(out, marked{id: id, sha: m.marks[id]})
+		out = append(out, marked{id: id, at: m.marks[id]})
 	}
 	return out
 }
@@ -245,8 +275,13 @@ func (m *Model) doSetApprove(app *lockedApp, marks []marked) {
 			out("not in the list")
 			continue
 		}
-		if model.ShaMoved(mk.sha, pr.HeadRefOid) {
-			out(fmt.Sprintf("moved from %s to %s since you marked it — read it, then m it again", model.ShortSHA(mk.sha), model.ShortSHA(pr.HeadRefOid)))
+		if model.ShaMoved(mk.at.sha, pr.HeadRefOid) {
+			out(fmt.Sprintf("moved from %s to %s since you marked it — read it, then m it again", model.ShortSHA(mk.at.sha), model.ShortSHA(pr.HeadRefOid)))
+			continue
+		}
+		if mk.at.retargeted(pr) {
+			// the same head on another base is another diff
+			out(fmt.Sprintf("retargeted from %s to %s since you marked it — read it, then m it again", mk.at.base, pr.BaseRefName))
 			continue
 		}
 		if why := app.markRefusal(pr); why != "" {
