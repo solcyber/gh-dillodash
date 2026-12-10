@@ -1,6 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [2.23.0] — 2026-12-10
+
+The promote section reads a tier by its files: a change staging already
+holds is no longer listed as waiting on the first tier, a bot's twin PR
+into staging carries its first-tier PR, and a staging PR's body that
+names a change it leaves out no longer marks that change promoted.
+
+### Security
+
+- **Built with Go 1.27.5**, which fixes GO-2026-7038, GO-2026-7049,
+  GO-2026-7051 and GO-2026-7052 in `encoding/json`, `net/http` and its
+  http2.
 
 ### Fixed
 
@@ -2381,6 +2392,7 @@ dashboard, as a GitHub CLI extension.
 - Fortress mode, the splash, wipes, confetti, the release launch, and Amos.
 - The bundled Hack Nerd Font Mono and `font install`.
 
+[2.23.0]: https://github.com/solcyber/gh-dillodash/compare/v2.22.0...v2.23.0
 [2.22.0]: https://github.com/solcyber/gh-dillodash/compare/v2.21.0...v2.22.0
 [2.21.0]: https://github.com/solcyber/gh-dillodash/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/solcyber/gh-dillodash/compare/v2.19.0...v2.20.0
