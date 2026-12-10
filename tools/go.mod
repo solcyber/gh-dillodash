@@ -2,7 +2,7 @@
 // with `go build -C tools -o <dir> <tool package>` (see ci.yml).
 module github.com/solcyber/gh-dillodash/tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/zricethezav/gitleaks/v8

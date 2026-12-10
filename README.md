@@ -41,7 +41,7 @@ gh dillodash
 `config init` never overwrites a config that is there; where it looks is
 at the top of [docs/configuration.md](docs/configuration.md).
 
-To build from source (Go 1.27.4 or newer):
+To build from source (Go 1.27.5 or newer):
 
 ```sh
 git clone https://github.com/solcyber/gh-dillodash && cd gh-dillodash
