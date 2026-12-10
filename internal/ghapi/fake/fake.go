@@ -379,9 +379,6 @@ func (f *Client) ChangedPaths(ctx context.Context, repo model.Repo, nums []int) 
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.Reads != nil {
-		f.Reads["changed_paths"]++
-	}
 	out := map[int]ghapi.ChangedPaths{}
 	for _, n := range nums {
 		if v, ok := f.Paths[fmt.Sprintf("%s#%d", repo, n)]; ok {
@@ -1373,6 +1370,21 @@ func (f *Client) BlobAt(ctx context.Context, repo model.Repo, path, ref string) 
 	defer f.mu.Unlock()
 	sha, ok := f.BlobSHAs[ref+":"+path]
 	return sha, ok, nil
+}
+
+// BlobOids serves BlobSHAs[expression] ("<rev>:<path>", the key BlobAt
+// reads); an expression not there names nothing ("").
+func (f *Client) BlobOids(ctx context.Context, repo model.Repo, exprs []string) (map[string]string, error) {
+	if err := f.fail("blob_oids"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make(map[string]string, len(exprs))
+	for _, e := range exprs {
+		out[e] = f.BlobSHAs[e]
+	}
+	return out, nil
 }
 
 // BlobBase64 serves BlobData[sha].

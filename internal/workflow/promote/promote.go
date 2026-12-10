@@ -45,6 +45,9 @@ type RepoState struct {
 	Repo     model.Repo
 	Changes  []*Change
 	Released int
+	// Carried counts first-tier changes staging already holds by their
+	// files though no staging PR names them (not listed).
+	Carried int
 }
 
 // State is one refresh's repos and warnings.
@@ -119,6 +122,11 @@ type Workflow struct {
 	// Flush
 	merged map[string]*keptMerged
 	fullAt map[model.Repo]time.Time
+	// content proof (content.go): a merged PR's changed paths never
+	// change; an expression at a full commit oid names one object for
+	// good. Both are pruned to what a refresh asked, as ancestry is.
+	paths map[string]ghapi.ChangedPaths
+	blobs map[string]string
 }
 
 var (
@@ -141,7 +149,8 @@ func init() {
 // New builds the workflow from its config.
 func New(cfg *config.PromoteConfig) *Workflow {
 	return &Workflow{cfg: cfg, last: map[model.Repo]RepoState{}, ancestry: map[string]bool{}, runs: map[string]runsCached{}, commits: map[string][]ghapi.CompareCommit{},
-		merged: map[string]*keptMerged{}, fullAt: map[model.Repo]time.Time{}, noRunnerAfter: deploys.NoRunnerAfter}
+		merged: map[string]*keptMerged{}, fullAt: map[model.Repo]time.Time{}, noRunnerAfter: deploys.NoRunnerAfter,
+		paths: map[string]ghapi.ChangedPaths{}, blobs: map[string]string{}}
 }
 
 // Name is "promote".
@@ -316,8 +325,12 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 		Set: set, Units: units, Ahead: ahead, AheadOK: ok,
 		Go: tagNumbers(goTags, w.cfg.GoTagPrefix), Hold: tagNumbers(holdTags, w.cfg.HoldTagPrefix),
 		BackmergeTitle: w.cfg.BackmergeTitle, BranchPrefix: w.cfg.BranchPrefix,
+		StageHead: cmp.HeadSHA(), ProdHead: cmp.BaseSHA,
 	}
-	if err := w.prefetchAncestry(ctx, gh, in); err != nil {
+	// the first tier's tip moves, so it is read again each refresh, and
+	// only when a content proof asks for it (prefetchAncestry)
+	tip := &tipRead{}
+	if err := w.prefetchAncestry(ctx, gh, in, tip); err != nil {
 		return rs, nil, err
 	}
 	var limit error
@@ -350,10 +363,22 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 		v, _ := w.commitsOf(repo, p)
 		return v
 	}
-	changes, released := Locate(in)
+	in.FirstTip = tip.get
+	askedPaths, askedBlobs := map[string]bool{}, map[string]bool{}
+	in.Paths = func(p *model.PR) ([]string, bool) {
+		askedPaths[pathsKey(repo, p)] = true
+		return w.pathsKept(repo, p)
+	}
+	in.Blob = func(expr string) (string, bool) {
+		askedBlobs[blobKey(repo, expr)] = true
+		return w.blobOf(repo, expr)
+	}
+	located := LocateAll(in)
+	changes, released := located.Changes, located.Released
 	if limit == nil {
 		w.pruneCommits(repo, asked)
 		w.pruneAncestry(repo, askedPairs)
+		w.pruneContent(repo, askedPaths, askedBlobs)
 	}
 	if limit != nil {
 		return rs, nil, limit
@@ -389,12 +414,12 @@ func (w *Workflow) readRepo(ctx context.Context, gh ghapi.Client, repo model.Rep
 		}
 	}
 	w.pruneRuns(repo, keep)
-	rs.Changes, rs.Released = changes, released
+	rs.Changes, rs.Released, rs.Carried = changes, released, located.Carried
 	return rs, set.Notes, nil
 }
 
 // ancestryRounds bounds the prefetch's dry runs of Locate.
-const ancestryRounds = 4 // commits, then the ancestry that proves a back-merge, then the linking it frees
+const ancestryRounds = 6 // commits, then the ancestry that proves a back-merge, then the linking it frees; paths, then blobs, then the tip's ancestry for the content proof
 
 // prefetchAncestry asks, side by side, every ancestry question Locate
 // will ask that the cache can't answer: a dry run of Locate records the
@@ -403,15 +428,41 @@ const ancestryRounds = 4 // commits, then the ancestry that proves a back-merge,
 // The answers are fixed points (two commits), so they are kept for good.
 // Only a rate limit is an error; any other failure leaves the pair to
 // Locate's own backstop.
-func (w *Workflow) prefetchAncestry(ctx context.Context, gh ghapi.Client, in Inputs) error {
+func (w *Workflow) prefetchAncestry(ctx context.Context, gh ghapi.Client, in Inputs, tip *tipRead) error {
 	type pair struct{ sha, head string }
 	var failedMu sync.Mutex
 	failed := map[int]bool{} // commit reads that failed: unknown this refresh
+	pathsFailed := map[int]bool{}
+	blobsFailed := map[string]bool{}
 	for round := 0; round < ancestryRounds; round++ {
 		var misses []pair
 		var prMisses []*model.PR
+		var pathMisses []*model.PR
+		var blobMisses []string
 		seen := map[pair]bool{}
 		seenPR := map[int]bool{}
+		seenPaths := map[int]bool{}
+		seenBlob := map[string]bool{}
+		in.Paths = func(p *model.PR) ([]string, bool) {
+			if v, ok, hit := w.pathsHit(in.Repo, p); hit {
+				return v, ok
+			}
+			if !seenPaths[p.Number] && !pathsFailed[p.Number] {
+				seenPaths[p.Number] = true
+				pathMisses = append(pathMisses, p)
+			}
+			return nil, false
+		}
+		in.Blob = func(expr string) (string, bool) {
+			if v, hit := w.blobOf(in.Repo, expr); hit {
+				return v, true
+			}
+			if !seenBlob[expr] && !blobsFailed[expr] {
+				seenBlob[expr] = true
+				blobMisses = append(blobMisses, expr)
+			}
+			return "", false
+		}
 		in.Commits = func(p *model.PR) []ghapi.CompareCommit {
 			if v, hit := w.commitsOf(in.Repo, p); hit {
 				return v
@@ -435,8 +486,16 @@ func (w *Workflow) prefetchAncestry(ctx context.Context, gh ghapi.Client, in Inp
 			}
 			return false
 		}
+		tipMiss := false
+		in.FirstTip = func() (string, bool) {
+			if tip.read {
+				return tip.get()
+			}
+			tipMiss = true
+			return "", false
+		}
 		Locate(in)
-		if len(misses) == 0 && len(prMisses) == 0 {
+		if len(misses) == 0 && len(prMisses) == 0 && len(pathMisses) == 0 && len(blobMisses) == 0 && !tipMiss {
 			return nil
 		}
 		g, gctx := errgroup.WithContext(ctx)
@@ -454,6 +513,58 @@ func (w *Workflow) prefetchAncestry(ctx context.Context, gh ghapi.Client, in Inp
 					return nil
 				}
 				w.noteCommits(in.Repo, p, v)
+				return nil
+			})
+		}
+		if tipMiss {
+			g.Go(func() error {
+				h, err := gh.BranchHead(gctx, in.Repo, in.First)
+				if err != nil && ghapi.IsRateLimit(err) {
+					return err
+				}
+				tip.read, tip.oid = true, h // a failed read: "" proves nothing
+				return nil
+			})
+		}
+		if len(pathMisses) > 0 {
+			g.Go(func() error {
+				nums := make([]int, len(pathMisses))
+				for i, p := range pathMisses {
+					nums[i] = p.Number
+				}
+				got, err := gh.ChangedPaths(gctx, in.Repo, nums)
+				if err != nil && ghapi.IsRateLimit(err) {
+					return err
+				}
+				for _, p := range pathMisses {
+					v, ok := got[p.Number]
+					if !ok {
+						failedMu.Lock()
+						pathsFailed[p.Number] = true // unknown: listed, asked again next refresh
+						failedMu.Unlock()
+						continue
+					}
+					w.notePaths(in.Repo, p, v)
+				}
+				return nil
+			})
+		}
+		if len(blobMisses) > 0 {
+			g.Go(func() error {
+				got, err := gh.BlobOids(gctx, in.Repo, blobMisses)
+				if err != nil && ghapi.IsRateLimit(err) {
+					return err
+				}
+				for _, e := range blobMisses {
+					v, ok := got[e]
+					if !ok {
+						failedMu.Lock()
+						blobsFailed[e] = true
+						failedMu.Unlock()
+						continue
+					}
+					w.noteBlob(in.Repo, e, v)
+				}
 				return nil
 			})
 		}
