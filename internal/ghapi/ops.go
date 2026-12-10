@@ -564,7 +564,13 @@ func (c *GitHub) compare(ctx context.Context, repo model.Repo, base, head string
 		AheadBy      int `json:"ahead_by"`
 		BehindBy     int `json:"behind_by"`
 		TotalCommits int `json:"total_commits"`
-		Commits      []struct {
+		BaseCommit   struct {
+			SHA string `json:"sha"`
+		} `json:"base_commit"`
+		MergeBaseCommit struct {
+			SHA string `json:"sha"`
+		} `json:"merge_base_commit"`
+		Commits []struct {
 			SHA    string `json:"sha"`
 			Commit struct {
 				Message string `json:"message"`
@@ -578,7 +584,8 @@ func (c *GitHub) compare(ctx context.Context, repo model.Repo, base, head string
 	if err := c.restJSON(ctx, http.MethodGet, path, nil, &raw); err != nil {
 		return CompareResult{}, err
 	}
-	res := CompareResult{AheadBy: raw.AheadBy, BehindBy: raw.BehindBy, TotalCommits: raw.TotalCommits}
+	res := CompareResult{AheadBy: raw.AheadBy, BehindBy: raw.BehindBy, TotalCommits: raw.TotalCommits,
+		BaseSHA: raw.BaseCommit.SHA, MergeBaseSHA: raw.MergeBaseCommit.SHA}
 	for _, cm := range raw.Commits {
 		cc := CompareCommit{SHA: cm.SHA, Message: cm.Commit.Message}
 		for _, p := range cm.Parents {

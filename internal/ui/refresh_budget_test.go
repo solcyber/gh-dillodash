@@ -232,6 +232,9 @@ func budgetFake(t *testing.T) *fake.Client {
 	gh.Runs = map[string][]model.WorkflowRun{}
 	gh.Releases = map[model.Repo]ghapi.ReleaseRepo{}
 	gh.Promote = map[model.Repo]ghapi.PromoteSet{}
+	gh.Paths = map[string]ghapi.ChangedPaths{}
+	gh.Heads = map[string]string{}
+	gh.BlobSHAs = map[string]string{}
 	gh.Tags = map[model.Repo][]string{}
 	gh.Compares = map[string]ghapi.CompareResult{}
 	gh.RepoRuns = map[model.Repo][]model.WorkflowRun{}
@@ -286,12 +289,25 @@ func budgetFake(t *testing.T) *fake.Client {
 		p1 := merged(31, "main", "release/2026-10-14", "release 2026-10-14", ago(7*24*time.Hour))
 		gh.Promote[r] = ghapi.PromoteSet{FirstMerged: []*model.PR{f1, f2, f3}, StageMerged: []*model.PR{s1}, StageOpen: []*model.PR{o1}, ProdMerged: []*model.PR{p1}}
 		gh.Tags[r] = []string{"go/21"}
-		stageCommits = append(stageCommits, ghapi.CompareCommit{SHA: s1.MergeCommit.Oid, Message: "Merge pull request #21 from acme/promote/11-stage"})
+		parent := "base"
+		if n := len(stageCommits); n > 0 {
+			parent = stageCommits[n-1].SHA
+		}
+		stageCommits = append(stageCommits, ghapi.CompareCommit{SHA: s1.MergeCommit.Oid, Message: "Merge pull request #21 from acme/promote/11-stage", Parents: []string{parent}})
+		// #13, which no staging PR names, is not on staging by its files
+		// either: the content proof reads its paths, its blobs and the
+		// first tier's tip, and it stays listed
+		gh.Paths[fmt.Sprintf("%s#13", r)] = ghapi.ChangedPaths{Head: f3.HeadRefOid, Base: "dev", Total: 1, Paths: []string{"c.txt"}}
+		gh.Heads[r.String()+"@dev"] = budgetSHA(name, "devtip")
+		gh.BlobSHAs[f3.MergeCommit.Oid+":c.txt"] = "c1"
+		gh.BlobSHAs[budgetSHA(name, "devtip")+":c.txt"] = "c1"
 		ran(f2.MergeCommit.Oid, "dev", t0.Add(-48*time.Hour))
 		ran(f3.MergeCommit.Oid, "dev", t0.Add(-24*time.Hour))
 		ran(s1.MergeCommit.Oid, "stage", t0.Add(-60*time.Hour))
 	}
-	gh.Compares["main...stage"] = ghapi.CompareResult{AheadBy: len(stageCommits), TotalCommits: len(stageCommits), Commits: stageCommits}
+	gh.Compares["main...stage"] = ghapi.CompareResult{AheadBy: len(stageCommits), TotalCommits: len(stageCommits), Commits: stageCommits,
+		BaseSHA: "base", MergeBaseSHA: "base"}
+	gh.BlobSHAs[stageCommits[len(stageCommits)-1].SHA+":c.txt"] = "c0"
 	for _, name := range budgetRelease {
 		r := acmeRepo(name)
 		open := &model.PR{Repo: r, Number: 40, Title: "release 2026-10-21", State: "OPEN", BaseRefName: "main", HeadRefName: "release/2026-10-21",
@@ -325,6 +341,7 @@ func budgetGraphQL() map[string]int {
 		"list": (len(budgetReview) + 3) / 4, "requested": 1, "requested_orgs": 1, "open_into": 1,
 		"releases": len(budgetRelease), "promote_prs": 1, "pr_detail": 1, "pr_head": 1, "issue_detail": 1,
 		"users": 1, "comments": 1, "labelled": 1, "fortress": 1, "since": 1,
+		"changed_paths": 1, "blob_oids": 1,
 	}
 }
 
@@ -398,13 +415,20 @@ func TestRefreshBudget(t *testing.T) {
 
 	// rules=2: the no-review reader reads each listed repo's base
 	// branch rules, every refresh (conditionally)
-	wantFirst := budget{graphql: 14, rest: 57, reads: map[string]int{
+	// changed_paths, blob_oids and branch_head: the content proof of each
+	// promote repo's #13, which no staging PR names. Its paths and blobs
+	// are read once (two blob rounds: staging's and the change's own,
+	// then the first tier's tip's); the tip moves, so it is read every
+	// refresh while a listed change needs it (conditionally)
+	wantFirst := budget{graphql: 26, rest: 61, reads: map[string]int{
 		"list": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
 		"compare": 5, "tags": 10, "pr_commits": 4, "repo_waiting_runs": 3, "workflow_runs": 33, "rules": 2,
+		"changed_paths": 4, "blob_oids": 8, "branch_head": 4,
 	}}
-	wantSteady := budget{graphql: 14, rest: 24, reads: map[string]int{
+	wantSteady := budget{graphql: 14, rest: 28, reads: map[string]int{
 		"list": 1, "requested_orgs": 1, "releases": 1, "labelled": 1, "since": 3, "promote_prs": 4,
 		"compare": 5, "tags": 10, "repo_waiting_runs": 3, "workflow_runs": 4, "rules": 2,
+		"branch_head": 4,
 	}}
 	check := func(what string, got, want budget) {
 		if got.graphql != want.graphql || got.rest != want.rest || !maps.Equal(got.reads, want.reads) {

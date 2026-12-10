@@ -82,6 +82,39 @@ type CompareResult struct {
 	BehindBy     int
 	TotalCommits int
 	Commits      []CompareCommit
+	// BaseSHA is the base's tip as the compare read it; MergeBaseSHA the
+	// two tips' merge base ("" when not read).
+	BaseSHA, MergeBaseSHA string
+}
+
+// HeadSHA is the head's tip as the compare read it, when the compare
+// shows it: the merge base when the head is not ahead (its tip is on the
+// base's history), else the one listed commit no other listed commit
+// has as a parent, when every commit ahead is listed. "" otherwise.
+func (c CompareResult) HeadSHA() string {
+	if c.AheadBy == 0 {
+		return c.MergeBaseSHA
+	}
+	if c.AheadBy > len(c.Commits) {
+		return ""
+	}
+	parent := make(map[string]bool, len(c.Commits))
+	for _, cm := range c.Commits {
+		for _, p := range cm.Parents {
+			parent[p] = true
+		}
+	}
+	tip := ""
+	for _, cm := range c.Commits {
+		if parent[cm.SHA] {
+			continue
+		}
+		if tip != "" {
+			return "" // two tips: not a history GitHub lists
+		}
+		tip = cm.SHA
+	}
+	return tip
 }
 
 // FortressBranch is a branch with its tip's commit date.
@@ -310,6 +343,10 @@ type Client interface {
 	PRCommits(ctx context.Context, repo model.Repo, number int) ([]CompareCommit, error)
 	CommitChange(ctx context.Context, repo model.Repo, sha string) (model.CommitChange, error)
 	BlobAt(ctx context.Context, repo model.Repo, path, ref string) (sha string, exists bool, err error)
+	// BlobOids is the object id each "<commit>:<path>" expression names
+	// ("" when it names nothing), many to a request; an expression not
+	// answered is absent.
+	BlobOids(ctx context.Context, repo model.Repo, exprs []string) (map[string]string, error)
 	BlobBase64(ctx context.Context, repo model.Repo, sha string) (string, error)
 	BranchHead(ctx context.Context, repo model.Repo, branch string) (string, error)
 	// CreateBranch, DeleteRef (without "refs/"), CommitOnBranch (GitHub-

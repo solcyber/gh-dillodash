@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **promote: a change staging already holds is no longer "on dev" for
+  good.** Staging takes changes as squashes and cherry-picks, so a
+  first-tier merge commit is never on staging's history, and a change
+  that no staging PR named stayed listed after it shipped. A first-tier
+  PR whose changed files staging's tip already holds (as the PR left
+  them, or as the first tier's tip has them) is no longer listed; it
+  counts as released when production holds them too.
+- **promote: a bot's twin into staging carries its first-tier PR.** A
+  bot that opens the same update into each tier names the branches
+  alike (`deps/npm/dev/lib-2`, `deps/npm/stage/lib-2`); when nothing
+  else names the first-tier PR, the staging PR by the same author opened
+  within six hours of it carries it.
+- **promote: a body that names a change it leaves out no longer carries
+  it.** "#206 is not part of this unit" in a staging PR's body linked
+  #206 as promoted. A body mention alone, in a merged staging PR, no
+  longer carries a change when staging still holds, on every file the
+  change touched, what was there before it.
+- **promote: a PR with no net change is no longer "on dev".** A
+  back-merge of what the first tier already holds has nothing to
+  promote.
+
 ## [2.22.0] — 2026-12-09
 
 A polish pass on what 2.21 added and on every write path: what a key

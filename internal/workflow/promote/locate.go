@@ -170,12 +170,16 @@ var promoTitleRE = regexp.MustCompile(`(?i)^\s*promote #(\d+)\b`)
 // (<branch_prefix><N>-<stage>). When several staging PRs reference one
 // change, the surest wins, so a "follow-up to #12" never takes #12 from
 // its promotion; a body mention alone still links when nothing surer
-// does (promotions opened by hand often name the change only there).
+// does (promotions opened by hand often name the change only there),
+// unless the files show a merged staging PR never brought it (absent).
+// A bot's twin PR into staging (twinOf) links only what nothing else
+// does.
 const (
 	linkBody = iota + 1
 	linkTitle
 	linkPromoteTitle
 	linkBranch
+	linkTwin
 )
 
 // linkRanks is, for each first-tier PR number staging PR s references,
@@ -284,6 +288,19 @@ type Inputs struct {
 	// (<prefix><N>-<stage>): a staging PR on it is #N's surest
 	// promotion (linkRanks).
 	BranchPrefix string
+	// StageHead and ProdHead are staging's and production's tips as this
+	// refresh's compare read them ("": not known); FirstTip the first
+	// tier's, read only when a proof needs it (known false: not read;
+	// nil: never). The content proof reads files at them (content.go).
+	StageHead, ProdHead string
+	FirstTip            func() (oid string, known bool)
+	// Paths is a merged first-tier PR's changed paths; ok false when they
+	// were not read or are not the whole list (nil: never known).
+	Paths func(p *model.PR) (paths []string, ok bool)
+	// Blob is the object id a "<rev>:<path>" expression names ("" when
+	// it names nothing); known false when it was not read (nil: never
+	// known).
+	Blob func(expr string) (oid string, known bool)
 }
 
 // backmerger tells a back-merge made through a side branch, whose head is
@@ -395,14 +412,37 @@ func (b *backmerger) is(p *model.PR, first bool) bool {
 	return proven
 }
 
-// Locate places every change of one repo: each first-tier PR merged in
-// view, linked to the staging PR that names it (#N in its title or body)
-// or, for a whole-tier promotion (a staging PR from the first tier
-// itself), that contains its merge commit; then every staging PR no
-// first-tier PR links to. Back-merges (a PR from staging or production,
-// or through a side branch: see backmerger) are not changes. released
-// counts what reached production.
+// Located is what Locate found in one repo: the changes still on their
+// way, how many reached production, and how many first-tier changes
+// staging already holds by their files though no staging PR names them
+// (content.go: carried), not listed.
+type Located struct {
+	Changes  []*Change
+	Released int
+	Carried  int
+}
+
+// Locate places every change of one repo (LocateAll); released counts
+// what reached production.
 func Locate(in Inputs) (changes []*Change, released int) {
+	l := LocateAll(in)
+	return l.Changes, l.Released
+}
+
+// LocateAll places every change of one repo: each first-tier PR merged
+// in view, linked to the staging PR that names it (#N in its title or
+// body), its bot twin into staging, or, for a whole-tier promotion (a
+// staging PR from the first tier itself), the one that contains its
+// merge commit; then every staging PR no first-tier PR links to.
+// Back-merges (a PR from staging or production, or through a side
+// branch: see backmerger) are not changes. A first-tier change no
+// staging PR carries, whose files staging already holds, is not listed
+// (carried).
+func LocateAll(in Inputs) Located {
+	var (
+		changes            []*Change
+		released, nCarried int
+	)
 	bm := newBackmerger(in)
 	var stage []*model.PR
 	for _, p := range append(append([]*model.PR(nil), in.Set.StageMerged...), in.Set.StageOpen...) {
@@ -445,6 +485,17 @@ func Locate(in Inputs) (changes []*Change, released int) {
 				best, bestRank = s, r
 			}
 		}
+		if best != nil && bestRank == linkBody && best.MergedAt != nil && absent(in, f) {
+			// the body of a merged staging PR names it, and the files
+			// show staging never got it (an open PR hasn't landed yet:
+			// its link stands)
+			best = nil
+		}
+		if best == nil {
+			if t := twinOf(f, stage, in); t != nil {
+				best, bestRank = t, linkTwin
+			}
+		}
 		if best == nil && !shipped[f.Number] && bm.intoFirst(f) {
 			// a back-merge through a side branch; asked before the
 			// whole-tier promotions, which carry it as they carry
@@ -467,6 +518,16 @@ func Locate(in Inputs) (changes []*Change, released int) {
 		}
 		if best == nil && shipped[f.Number] {
 			released++ // shipped to production by a PR that names it
+			continue
+		}
+		if best == nil && carried(in, f) {
+			// staging holds its files though no staging PR names it (a
+			// squash or cherry-pick that named something else)
+			if carriedToProd(in, f) {
+				released++
+			} else {
+				nCarried++
+			}
 			continue
 		}
 		firsts = append(firsts, c)
@@ -508,7 +569,7 @@ func Locate(in Inputs) (changes []*Change, released int) {
 		}
 		return a.Since().Before(b.Since())
 	})
-	return changes, released
+	return Located{Changes: changes, Released: released, Carried: nCarried}
 }
 
 // better prefers a merged staging PR over an open one, and among merged

@@ -131,6 +131,33 @@ a side branch, says so: `stage · go · after back-merge #307`.
   the first tier itself) carries every first-tier PR whose merge commit
   is on its head's history. dillodash asks GitHub's compare for that and
   keeps the answer.
+- **A bot's twin.** A bot that opens the same update into each tier
+  names the branches alike (`deps/npm/dev/lib-2` and
+  `deps/npm/stage/lib-2`). When no staging PR names a first-tier PR, a
+  staging PR by the same author, opened within six hours of it, whose
+  branch is the first-tier PR's with the first tier's path segment
+  changed to staging's carries it; of several, the one opened nearest.
+  The window keeps an older update on a reused branch name from
+  claiming a newer one. The branch's first segment never counts: `dev/x`
+  is not a twin of `stage/x`.
+- **By the files.** Staging takes changes as new commits (a squash, a
+  cherry-pick), so a first-tier merge commit never becomes an ancestor
+  of staging. A first-tier PR that no staging PR names is not listed
+  when staging already holds its files: every path it changed reads on
+  staging's tip as the PR left it, or as the first tier's tip reads it
+  when that tip contains the PR (a later change to the same file that
+  went to staging too). When production's tip reads the same, it counts
+  as released. A PR with no net change (a back-merge of what the tier
+  already holds) has nothing to promote and isn't listed. A file that
+  reads as missing after the change counts only when the change deleted
+  it: GitHub answers the same for a submodule or a commit it can't
+  read. The same reading answers a body that names a change it leaves
+  out (`#206 is not part of this unit`): a body mention alone, in a
+  merged staging PR, does not carry a change when staging's tip still
+  holds, on every path the change touched, what the first tier held
+  before it. An open staging PR's body link stands. Anything not proven
+  stays where the links put it: a PR with more changed files than one
+  read returns or with a rename, a file not read, or a tip not known.
 - **Staging to production.** A staging unit is the commit its PR left on
   staging (the merge or squash commit). The unit's tag is
   `go/<staging PR number>` or `hold/<staging PR number>`, as the release
@@ -214,6 +241,15 @@ Then, for each repo:
   commits carry a later tier's merge commit) costs an ancestry compare
   per commit of its own that isn't a merge, once, kept for good. A read
   that fails leaves the PR listed and is asked again next refresh.
+- **The changed paths and file versions** of each first-tier PR that no
+  staging PR names, or that only a body names (the files proof, above):
+  its paths once (ten PRs a request), then the file versions at its merge
+  commit, its merge commit's parent and staging's and production's tips
+  (a hundred a request). Staging's and production's tips come from the
+  compare above. A merged PR's paths and a file at a commit never
+  change, so they are kept while the PR is in view, and when staging
+  moves only the versions at its new tip are read. The first tier's tip
+  is read (conditionally) once a refresh, and only when a proof needs it.
 
 The repos are read side by side, and the workflow starts beside the
 dashboard's list rather than after it. Nothing else waits for it: the
